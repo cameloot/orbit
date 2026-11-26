@@ -14,6 +14,22 @@ Todas as versões ficam na [página de releases](https://github.com/Cameloot/orb
 
 Precisa de Windows 10 (1903 ou mais novo) ou Windows 11, 64 bits. Para mandar o som de um aplicativo só, é preciso Windows 11 ou Windows 10 build 20348. Todo mundo da sala tem que estar na mesma rede privada (Radmin VPN, Tailscale, ZeroTier...) e na mesma versão do Orbit.
 
+## Imagens
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="Tela inicial" width="800">
+</p>
+
+| Sala | Entrar em sala |
+|---|---|
+| <img src="docs/screenshots/room.png" alt="Sala com convite, participantes e controles"> | <img src="docs/screenshots/join.png" alt="Tela de entrar em sala"> |
+
+<p align="center">
+  <img src="docs/screenshots/about.png" alt="Configurações, página Sobre" width="800">
+</p>
+
+As imagens mostram a interface em inglês; ela também existe em português.
+
 ## Como funciona
 
 1. O anfitrião clica em **Criar sala**, escolhe o que compartilhar e por qual rede. O convite já vai para a área de transferência.

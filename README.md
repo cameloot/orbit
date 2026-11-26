@@ -14,6 +14,20 @@ Every release is on the [releases page](https://github.com/Cameloot/orbit/releas
 
 You need Windows 10 (1903 or newer) or Windows 11, 64 bit. Sending the sound of a single app needs Windows 11 or Windows 10 build 20348. Everyone in the room has to be on the same private network, like Radmin VPN, Tailscale or ZeroTier, and on the same Orbit version.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="Home screen" width="800">
+</p>
+
+| Room | Joining |
+|---|---|
+| <img src="docs/screenshots/room.png" alt="Room with the invite, people and controls"> | <img src="docs/screenshots/join.png" alt="Join room screen"> |
+
+<p align="center">
+  <img src="docs/screenshots/about.png" alt="Settings, About page" width="800">
+</p>
+
 ## How it works
 
 1. The host clicks **Criar sala** (Create room), picks what to share and which network to use. The invite is copied to the clipboard.
