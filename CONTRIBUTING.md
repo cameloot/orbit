@@ -22,7 +22,7 @@ For a typo or a small bug fix, just send the pull request. For anything bigger (
 
 ## Building
 
-You need Windows 10 or 11, a stable [Rust](https://rustup.rs) toolchain and the MSVC build tools.
+You need Windows 10 or 11, [rustup](https://rustup.rs) and the MSVC build tools. The Rust version is pinned in `rust-toolchain.toml` and installed automatically.
 
 ```powershell
 cargo build -p orbit-desktop

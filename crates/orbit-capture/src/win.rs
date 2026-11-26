@@ -492,7 +492,7 @@ impl ContentProbe {
         }
         // Evaluate the previous probe (never waits), then queue this one.
         if self.readback.try_take(&mut self.pixels) {
-            let bright = self.pixels.chunks_exact(4).filter(|p| p[0] > 12 || p[1] > 12 || p[2] > 12).count();
+            let bright = self.pixels.as_chunks::<4>().0.iter().filter(|p| p[0] > 12 || p[1] > 12 || p[2] > 12).count();
             if bright == 0 {
                 self.black_streak += 1;
             } else {
