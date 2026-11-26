@@ -1,0 +1,166 @@
+import { Theme } from "../theme.slint";
+import { Orbit, Screen } from "../state.slint";
+import { Icon, Icons } from "../widgets/icon.slint";
+import { Button, ButtonKind, IconButton, Notice, NoticeKind, TextField } from "../widgets/controls.slint";
+import { Field } from "../widgets/layout.slint";
+
+component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> text;
+
+    spacing: Theme.space-2;
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Theme.surface-raised;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        Text {
+            text: root.number;
+            color: Theme.text-muted;
+            font-size: Theme.text-xs;
+            font-weight: 600;
+        }
+    }
+    Text {
+        text: root.text;
+        color: Theme.text-muted;
+        font-size: Theme.text-s;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+    }
+}
+
+// Centered card: name, invite (pasted automatically when on the clipboard).
+export component JoinRoomScreen inherits Rectangle {
+    VerticalLayout {
+        alignment: center;
+        padding: Theme.space-6;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(460px, root.width - 2 * Theme.space-6);
+                spacing: Theme.space-4;
+
+                HorizontalLayout {
+                    alignment: start;
+                    IconButton {
+                        icon: Icons.arrow-left;
+                        tooltip: @tr("Voltar (Esc)");
+                        clicked => { Orbit.navigate(Screen.home); }
+                    }
+                }
+
+                Rectangle {
+                    border-radius: Theme.radius-l;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: Theme.space-6;
+                        spacing: Theme.space-5;
+
+                        HorizontalLayout {
+                            spacing: Theme.space-3;
+                            Rectangle {
+                                width: 44px;
+                                height: 44px;
+                                border-radius: 22px;
+                                background: Theme.accent-subtle;
+                                Icon { source: Icons.enter; color: Theme.accent-text; size: 20px; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: @tr("Entrar em sala");
+                                    color: Theme.text;
+                                    font-size: Theme.text-xl;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: @tr("Use o convite que o anfitrião enviou.");
+                                    color: Theme.text-muted;
+                                    font-size: Theme.text-s;
+                                }
+                            }
+                        }
+
+                        Field {
+                            label: @tr("Seu nome");
+                            name-field := TextField {
+                                text <=> Orbit.join-name;
+                                placeholder: @tr("Como os outros vão ver você");
+                                max-length: 32;
+                                accepted => { invite.focus(); }
+                            }
+                        }
+
+                        Field {
+                            label: @tr("Convite");
+                            HorizontalLayout {
+                                spacing: Theme.space-2;
+                                invite := TextField {
+                                    horizontal-stretch: 1;
+                                    text <=> Orbit.join-invite;
+                                    placeholder: "orbit://…";
+                                    monospace: true;
+                                    accepted => { Orbit.join-room(); }
+                                }
+                                Button {
+                                    horizontal-stretch: 0;
+                                    text: @tr("Colar");
+                                    icon: Icons.copy;
+                                    kind: ButtonKind.secondary;
+                                    clicked => { Orbit.paste-invite(); }
+                                }
+                            }
+                        }
+
+                        if Orbit.join-hint != "" && Orbit.join-error == "": HorizontalLayout {
+                            spacing: Theme.space-2;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon { source: Icons.check; color: Theme.success; size: 14px; }
+                            }
+                            Text {
+                                text: Orbit.join-hint;
+                                color: Theme.success;
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if Orbit.join-error != "": Notice {
+                            text: Orbit.join-error;
+                            kind: NoticeKind.error;
+                        }
+
+                        Button {
+                            text: Orbit.join-busy ? @tr("Entrando…") : @tr("Entrar");
+                            icon: Icons.enter;
+                            kind: ButtonKind.primary;
+                            enabled: !Orbit.join-busy && Orbit.join-name != "" && Orbit.join-invite != "";
+                            clicked => { Orbit.join-room(); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: Theme.space-2;
+                    padding-left: Theme.space-2;
+                    padding-right: Theme.space-2;
+                    Step { number: "1"; text: @tr("Conecte-se à mesma rede privada do anfitrião (Radmin VPN, Tailscale…)."); }
+                    Step { number: "2"; text: @tr("Copie o convite: ele é colado aqui sozinho ao abrir esta tela."); }
+                    Step { number: "3"; text: @tr("Na sala, escolha quais telas assistir no painel à direita."); }
+                }
+            }
+        }
+    }
+    init => {
+        if (Orbit.join-name == "") { name-field.focus(); } else { invite.focus(); }
+    }
+}

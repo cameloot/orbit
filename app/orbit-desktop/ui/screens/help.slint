@@ -1,0 +1,134 @@
+import { Theme } from "../theme.slint";
+import { Orbit } from "../state.slint";
+import { Icon, Icons } from "../widgets/icon.slint";
+import { IconButton } from "../widgets/controls.slint";
+
+component Tip inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+
+    spacing: Theme.space-3;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 30px;
+            height: 30px;
+            border-radius: Theme.radius-m;
+            background: Theme.accent-subtle;
+            Icon { source: root.icon; color: Theme.accent-text; size: 15px; }
+        }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        horizontal-stretch: 1;
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.text-m;
+            font-weight: 600;
+        }
+        Text {
+            text: root.text;
+            color: Theme.text-muted;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Quick tips (the "?" on the home screen, or F1 anywhere).
+export component HelpDialog inherits Rectangle {
+    background: #000000a6;
+    forward-focus: keys;
+    TouchArea {
+        clicked => { Orbit.help-open = false; }
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.F1) { Orbit.help-open = false; return accept; }
+            return reject;
+        }
+    }
+
+    Rectangle {
+        width: min(560px, root.width - 2 * Theme.space-6);
+        height: min(root.height - 2 * Theme.space-6, body.preferred-height + head.preferred-height);
+        border-radius: Theme.radius-l;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+        TouchArea { } // clicks inside do not close
+
+        VerticalLayout {
+            head := HorizontalLayout {
+                padding: Theme.space-4;
+                padding-left: Theme.space-5;
+                Text {
+                    text: @tr("Dicas do Orbit");
+                    color: Theme.text;
+                    font-size: Theme.text-l;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: Icons.close;
+                    tooltip: @tr("Fechar (Esc)");
+                    clicked => { Orbit.help-open = false; }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    padding: Theme.space-5;
+                    padding-top: 0px;
+                    spacing: Theme.space-4;
+                    Tip {
+                        icon: Icons.network;
+                        title: @tr("Ninguém consegue entrar?");
+                        text: @tr("Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…). Quem cria a sala clica em \"Liberar no Firewall\" uma vez.");
+                    }
+                    Tip {
+                        icon: Icons.share-screen;
+                        title: @tr("Jogos em tela cheia");
+                        text: @tr("Funcionam: o Orbit captura o monitor do jogo. Se ficar preto, use o modo \"janela sem bordas\" do jogo.");
+                    }
+                    Tip {
+                        icon: Icons.sliders;
+                        title: @tr("Imagem mais nítida");
+                        text: @tr("Em \"Prioridade\", escolha \"Qualidade máxima\" para texto, pixel art e jogos com muitos detalhes. \"Fluidez\" deixa o atraso mínimo.");
+                    }
+                    Tip {
+                        icon: Icons.volume;
+                        title: @tr("Só o som que você escolher");
+                        text: @tr("Selecione os aplicativos cujo áudio vai junto. Apps de chamada (Discord, WhatsApp…) nunca são capturados.");
+                    }
+                    Tip {
+                        icon: Icons.grid;
+                        title: @tr("Várias telas ao mesmo tempo");
+                        text: @tr("Todos podem compartilhar. Escolha o que assistir no painel; telas pequenas usam menos internet. 1 a 9 destacam uma tela.");
+                    }
+                    Tip {
+                        icon: Icons.fullscreen;
+                        title: @tr("Atalhos na sala");
+                        text: @tr("{0} tela cheia · {1} janela flutuante · {2} compartilhar · {3} silenciar · ↑/↓ volume. Mude em Configurações › Atalhos.", Orbit.keys[0], Orbit.keys[1], Orbit.keys[3], Orbit.keys[4]);
+                    }
+                    Tip {
+                        icon: Icons.lock;
+                        title: @tr("Tela preta em Netflix, Disney+…");
+                        text: @tr("Conteúdo protegido (DRM) é bloqueado pelo Windows em qualquer captura; o Orbit avisa quando isso acontece.");
+                    }
+                    Tip {
+                        icon: Icons.activity;
+                        title: @tr("Algo estranho?");
+                        text: @tr("Configurações › Diagnóstico › Abrir pasta: envie o orbit.log a quem for ajudar.");
+                    }
+                }
+            }
+        }
+    }
+}

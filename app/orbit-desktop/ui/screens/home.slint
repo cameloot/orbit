@@ -1,0 +1,270 @@
+import { Theme } from "../theme.slint";
+import { Orbit, Screen } from "../state.slint";
+import { Icon, Icons, OrbitLogo } from "../widgets/icon.slint";
+import { IconButton, Notice, NoticeKind } from "../widgets/controls.slint";
+
+// Large choice card (create / join).
+component ChoiceCard inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> emphasized;
+    callback clicked;
+
+    height: 148px;
+    border-radius: Theme.radius-l;
+    background: touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : Theme.surface;
+    border-width: 1px;
+    border-color: touch.has-hover ? (root.emphasized ? Theme.accent : Theme.border-strong) : Theme.border;
+    animate background, border-color { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: title;
+
+    VerticalLayout {
+        padding: Theme.space-5;
+        spacing: Theme.space-2;
+        alignment: start;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                background: root.emphasized ? Theme.accent : Theme.surface-raised;
+                border-width: root.emphasized ? 0px : 1px;
+                border-color: Theme.border-strong;
+                Icon {
+                    source: root.icon;
+                    color: root.emphasized ? Theme.on-accent : Theme.text;
+                    size: 19px;
+                }
+            }
+        }
+        Rectangle { height: Theme.space-1; }
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.text-l;
+            font-weight: 600;
+        }
+        Text {
+            text: root.description;
+            color: Theme.text-muted;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ActionRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> emphasized;
+    callback clicked;
+
+    height: 76px;
+    border-radius: Theme.radius-m;
+    background: touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : Theme.surface;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-strong : Theme.border;
+    animate background, border-color { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: title;
+
+    HorizontalLayout {
+        padding-left: Theme.space-4;
+        padding-right: Theme.space-4;
+        spacing: Theme.space-4;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                border-radius: Theme.radius-m;
+                background: root.emphasized ? Theme.accent : Theme.surface-raised;
+                border-width: root.emphasized ? 0px : 1px;
+                border-color: Theme.border-strong;
+                Icon {
+                    source: root.icon;
+                    color: root.emphasized ? Theme.on-accent : Theme.text;
+                    size: 18px;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: Theme.text-l;
+                font-weight: 600;
+            }
+            Text {
+                text: root.description;
+                color: Theme.text-muted;
+                font-size: Theme.text-m;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.chevron-right;
+                color: touch.has-hover ? Theme.text-muted : Theme.text-faint;
+                size: 16px;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component HomeScreen inherits Rectangle {
+    Text {
+        x: parent.width - self.width - 14px;
+        y: parent.height - self.height - 10px;
+        text: "v" + Orbit.version;
+        color: Theme.text-faint;
+        font-size: 10px;
+    }
+    VerticalLayout {
+        alignment: center;
+        padding: Theme.space-6;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(560px, root.width - 2 * Theme.space-6);
+                spacing: Theme.space-6;
+
+                VerticalLayout {
+                    spacing: Theme.space-3;
+                    HorizontalLayout {
+                        alignment: center;
+                        OrbitLogo { size: 112px; }
+                    }
+                    Text {
+                        text: "ORBIT";
+                        color: Theme.text;
+                        font-size: Theme.text-xxl;
+                        font-weight: 600;
+                        letter-spacing: 8px;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: Theme.space-1;
+                        Text {
+                            text: @tr("Assistam juntos, em uma conexão privada.");
+                            color: Theme.text-muted;
+                            font-size: Theme.text-l;
+                            vertical-alignment: center;
+                        }
+                        IconButton {
+                            icon: Icons.help;
+                            tooltip: @tr("Dicas (F1)");
+                            size: 28px;
+                            clicked => { Orbit.help-open = true; }
+                        }
+                    }
+                }
+
+                if Orbit.banner != "": HorizontalLayout {
+                    spacing: Theme.space-2;
+                    Notice {
+                        horizontal-stretch: 1;
+                        text: Orbit.banner;
+                        kind: Orbit.banner-error ? NoticeKind.error : NoticeKind.info;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.close;
+                            tooltip: @tr("Dispensar");
+                            clicked => { Orbit.dismiss-banner(); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: Theme.space-3;
+                    if Orbit.quick-room-available: ActionRow {
+                        icon: Icons.broadcast;
+                        title: @tr("Transmitir de novo");
+                        description: Orbit.quick-room-summary;
+                        emphasized: true;
+                        clicked => { Orbit.quick-room(); }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-3;
+                        ChoiceCard {
+                            horizontal-stretch: 1;
+                            icon: Icons.plus;
+                            title: @tr("Criar sala");
+                            description: @tr("Escolha o que compartilhar e envie o convite.");
+                            emphasized: true;
+                            clicked => { Orbit.navigate(Screen.create-room); }
+                        }
+                        ChoiceCard {
+                            horizontal-stretch: 1;
+                            icon: Icons.enter;
+                            title: @tr("Entrar em sala");
+                            description: @tr("Cole o convite que você recebeu.");
+                            clicked => { Orbit.navigate(Screen.join-room); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                spacing: Theme.space-2;
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.user; color: Theme.text-faint; size: 14px; }
+                    }
+                    Text {
+                        text: Orbit.profile-name != "" ? Orbit.profile-name : @tr("Sem nome");
+                        color: Theme.text-muted;
+                        font-size: Theme.text-s;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: @tr("trocar");
+                        color: edit.has-hover ? Theme.text : Theme.accent-text;
+                        font-size: Theme.text-s;
+                        vertical-alignment: center;
+                        edit := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Orbit.edit-name(); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.gear;
+                        size: 44px;
+                        icon-size: 24px;
+                        tooltip: @tr("Configurações");
+                        clicked => { Orbit.navigate(Screen.settings); }
+                    }
+                }
+                }
+            }
+        }
+    }
+}

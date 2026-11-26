@@ -1,0 +1,318 @@
+// UI <-> Rust contract. Screens read/write this global; Rust owns the logic.
+
+export enum Screen { home, welcome, create-room, join-room, room, settings }
+
+export enum SourceKind { monitor, window }
+
+export struct CaptureSource {
+    // Index into the full source list (selection key).
+    index: int,
+    title: string,
+    detail: string,
+    kind: SourceKind,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export struct AdapterItem {
+    name: string,
+    address: string,
+    recommended: bool,
+}
+
+export struct AudioAppItem {
+    name: string,
+    detail: string,
+    selected: bool,
+    blocked: bool,
+    active: bool,
+}
+
+export struct Participant {
+    id: int,
+    name: string,
+    initial: string,
+    is-host: bool,
+    is-self: bool,
+    // Sharing a screen right now.
+    presenting: bool,
+    // -1 unknown, 0 good, 1 fair, 2 poor
+    health: int,
+    detail: string,
+}
+
+export struct DiagLine {
+    label: string,
+    value: string,
+}
+
+export struct RoomStatus {
+    is-host: bool,
+    // 0 = ok, 1 = attention, 2 = problem
+    status-level: int,
+    status-text: string,
+    reconnecting: bool,
+    // Sharing the own screen.
+    live: bool,
+    busy: bool,
+    stream-summary: string,
+    capture-active: bool,
+    audio-active: bool,
+    audio-level: float,
+    // Why the shared picture may not be what the others see (empty = fine).
+    capture-warning: string,
+    // This participant may share (host always).
+    can-share: bool,
+    // Host setting: participants may share.
+    guests-can-share: bool,
+    waiting-title: string,
+    waiting-detail: string,
+}
+
+// One screen on the stage. Rectangle is normalized (0..1) to the stage area.
+export struct Swatch {
+    hex: string,
+    value: color,
+}
+
+// One row of Configurações › Atalhos.
+export struct ShortcutRow {
+    label: string,
+    key: string,
+    global: bool,
+}
+
+export struct Tile {
+    id: int,
+    name: string,
+    frame: image,
+    has-frame: bool,
+    focused: bool,
+    // Its audio is playing (not muted).
+    audio: bool,
+    // The screen is shared with audio.
+    has-audio: bool,
+    // This screen's own volume (0 = muted).
+    volume: float,
+    light: bool,
+    is-self: bool,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
+// A screen someone shares (panel list).
+export struct ScreenCard {
+    id: int,
+    name: string,
+    initial: string,
+    has-audio: bool,
+    watching: bool,
+    is-self: bool,
+    focused: bool,
+}
+
+export global Orbit {
+    in-out property <Screen> screen: Screen.home;
+    in property <bool> fullscreen;
+    // Floating always-on-top mini window.
+    in property <bool> compact;
+    // No chrome around the video (fullscreen or compact).
+    out property <bool> immersive: fullscreen || compact;
+    // Floating window frozen: a fullscreen program (a game) is in front.
+    in-out property <bool> compact-locked;
+    callback toggle-compact();
+    in property <string> version;
+    in property <string> config-path;
+    callback navigate(Screen);
+
+    // Home
+    in property <string> banner;
+    in property <bool> banner-error;
+    callback dismiss-banner();
+    in property <bool> quick-room-available;
+    in property <string> quick-room-summary;
+    callback quick-room();
+    callback allow-firewall();
+
+    // Create room (also used by the in-room stream settings sheet)
+    in-out property <string> create-name;
+    in property <[CaptureSource]> screen-sources;
+    in property <[CaptureSource]> window-sources;
+    in-out property <int> source-tab: 0;
+    in property <string> capture-sources-notice;
+    in-out property <int> create-source: -1;
+    callback refresh-sources();
+    in property <[AdapterItem]> adapters;
+    in property <string> adapters-notice;
+    in-out property <int> create-adapter: -1;
+    in-out property <int> create-resolution: 1;
+    in-out property <int> create-fps: 1;
+    in-out property <int> create-bitrate: 1;
+    in-out property <string> create-custom-mbps;
+    in-out property <int> create-profile;
+    in-out property <bool> create-cursor: true;
+    in-out property <bool> create-share-audio: true;
+    in property <[AudioAppItem]> audio-apps;
+    in property <string> audio-notice;
+    in property <bool> audio-supported: true;
+    callback toggle-audio-app(int);
+    callback refresh-audio-apps();
+    in-out property <bool> create-autostart: true;
+    in property <string> create-error;
+    in property <bool> create-busy;
+    callback create-room();
+
+    // Join room
+    in-out property <string> join-name;
+    in-out property <string> join-invite;
+    in property <string> join-error;
+    in property <string> join-hint;
+    in property <bool> join-busy;
+    callback join-room();
+
+    // Room
+    in property <RoomStatus> room;
+    in property <[Participant]> participants;
+    in property <[Tile]> tiles;
+    in property <[ScreenCard]> screens;
+    in-out property <bool> stage-grid;
+    callback toggle-watch(int);
+    callback focus-tile(int);
+    callback set-layout(bool);
+    callback tile-resized(int, length, length);
+    in property <string> invite;
+    in property <string> invite-expiry;
+    callback copy-invite();
+    callback regenerate-invite();
+    in property <string> toast;
+    in-out property <float> volume: 0.8;
+    callback volume-changed(float);
+    callback toggle-fullscreen();
+    in-out property <bool> panel-visible: true;
+    callback panel-toggled(bool);
+    in-out property <bool> diagnostics-visible;
+    callback diagnostics-toggled(bool);
+    in property <[DiagLine]> diagnostics;
+    // Configurable shortcuts: current key per room action (same order as
+    // Configurações › Atalhos), handled in Rust.
+    in property <[string]> keys: ["F", "I", "G", "S", "M", "D", "P", "C"];
+    callback room-key(string) -> bool;
+    in property <[ShortcutRow]> shortcut-rows;
+    in-out property <int> capturing-shortcut: -1;
+    in property <string> shortcut-error;
+    callback shortcut-captured(int, string, bool, bool, bool);
+    callback reset-shortcuts();
+    callback open-app-folder();
+    callback open-hevc-store();
+    // Window chrome (custom title bar).
+    in property <bool> window-maximized;
+    in property <bool> window-edge;
+    callback window-minimize();
+    callback window-maximize-toggle();
+    callback window-close();
+    callback window-resized();
+    // Welcome screen.
+    in-out property <string> welcome-name;
+    in property <string> welcome-error;
+    callback welcome-done();
+    // Personalization.
+    in-out property <int> ui-zoom: 1;
+    in-out property <int> ui-corners: 1;
+    in-out property <int> ui-font;
+    in-out property <bool> ui-motion: true;
+    in-out property <bool> ui-tile-names: true;
+    callback set-ui-zoom(int);
+    callback set-ui-corners(int);
+    callback set-ui-font(int);
+    callback set-ui-motion(bool);
+    callback set-ui-tile-names(bool);
+    in-out property <bool> ui-sounds: true;
+    in-out property <int> ui-sound-level: 1;
+    callback set-ui-sounds(bool);
+    callback set-ui-sound-level(int);
+    // 0 automatic (Windows), 1 Português, 2 English.
+    in-out property <int> ui-language;
+    callback set-ui-language(int);
+    callback edit-name();
+    callback paste-invite();
+    callback tile-volume(int, float);
+    callback tile-mute(int);
+    callback zoom-tile(int);
+    callback watch-all();
+    // Shared screens not on stage (the waiting mosaic).
+    in property <[ScreenCard]> idle-screens;
+    // Start-up: program opened together with Orbit, start with Windows.
+    in property <string> startup-program;
+    in property <string> startup-detected;
+    in-out property <bool> startup-prompt;
+    in property <bool> start-with-windows;
+    callback startup-accept();
+    callback startup-decline();
+    callback startup-pick();
+    callback startup-clear();
+    callback set-start-with-windows(bool);
+    // Windows Firewall lets Orbit receive connections.
+    in property <bool> firewall-ok;
+    in-out property <bool> firewall-prompt;
+    callback firewall-answer(bool);
+    in-out property <bool> help-open;
+    in property <string> profile-name;
+    // This PC cannot decode HEVC in hardware (Windows extension missing).
+    in property <bool> hevc-missing;
+    // Appearance (applied and saved immediately)
+    in-out property <int> theme-index;
+    in property <string> custom-accent: "#3b78e0";
+    in property <color> custom-tint: #3b78e0;
+    in-out property <bool> custom-light;
+    in property <[Swatch]> accent-swatches;
+    callback set-theme(int);
+    callback set-custom-accent(string);
+    callback set-custom-light(bool);
+    in-out property <int> set-codec;
+    in-out property <bool> set-close-to-tray: true;
+    callback toggle-share();
+    callback stop-presenter(int);
+    callback set-guest-sharing(bool);
+    in-out property <bool> stream-settings-open;
+    callback open-stream-settings();
+    callback apply-stream-settings();
+    callback remove-participant(int);
+    callback leave-room();
+    callback close-room();
+
+    // Confirmation dialog (Rust decides when one is needed)
+    in property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-action;
+    // Optional gentler choice (e.g. hand the room over instead of ending it).
+    in property <string> confirm-alt;
+    callback confirm-alt-accepted();
+    callback confirm-accepted();
+    callback confirm-dismissed();
+
+    // Settings
+    in-out property <int> settings-page: 0;
+    in-out property <int> set-resolution: 1;
+    in-out property <int> set-fps: 1;
+    in-out property <int> set-bitrate: 1;
+    in-out property <string> set-custom-mbps;
+    in-out property <int> set-profile;
+    in-out property <int> set-encoder: 0;
+    in-out property <bool> set-share-audio: true;
+    in-out property <int> set-audio-bitrate: 2;
+    in-out property <string> set-port;
+    in-out property <string> set-max-viewers;
+    in-out property <int> set-invite-lifetime: 1;
+    in-out property <string> set-timeout;
+    in-out property <bool> set-overlay;
+    in-out property <bool> set-preview: true;
+    in-out property <int> set-latency: 1;
+    in property <[string]> encoders;
+    in property <string> gpu-name;
+    in property <string> settings-error;
+    in property <string> settings-status;
+    callback save-settings();
+}

@@ -1,0 +1,125 @@
+//! Local network adapter discovery, used by the host to pick which address
+//! (e.g. the Radmin VPN or Tailscale adapter) a room listens on.
+
+use std::net::{IpAddr, Ipv4Addr};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AdapterKind {
+    /// Known private-network overlay (Radmin VPN, Tailscale, ZeroTier, Hamachi).
+    PrivateVpn,
+    /// Physical or other virtual LAN adapter.
+    Lan,
+    Loopback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetAdapter {
+    pub name: String,
+    pub ip: IpAddr,
+    pub kind: AdapterKind,
+}
+
+const VPN_MARKERS: [&str; 5] = ["radmin", "tailscale", "zerotier", "hamachi", "wireguard"];
+
+fn classify(name: &str, description: &str, ip: Ipv4Addr) -> AdapterKind {
+    if ip.is_loopback() {
+        return AdapterKind::Loopback;
+    }
+    let text = format!("{name} {description}").to_lowercase();
+    // Tailscale uses the CGNAT range 100.64.0.0/10.
+    let tailscale_range = ip.octets()[0] == 100 && (ip.octets()[1] & 0xC0) == 64;
+    if tailscale_range || VPN_MARKERS.iter().any(|m| text.contains(m)) {
+        AdapterKind::PrivateVpn
+    } else {
+        AdapterKind::Lan
+    }
+}
+
+/// Up adapters with an IPv4 address, private VPNs first.
+pub fn list_adapters() -> Vec<NetAdapter> {
+    let mut v = platform::list();
+    v.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.name.cmp(&b.name)));
+    v
+}
+
+#[cfg(windows)]
+mod platform {
+    use super::*;
+    use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
+        IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+    pub fn list() -> Vec<NetAdapter> {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+        let mut size: u32 = 16 * 1024;
+        for _ in 0..3 {
+            // u64 storage keeps the buffer aligned for IP_ADAPTER_ADDRESSES_LH.
+            let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+            let head = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+            // SAFETY: `head` points to `size` writable, aligned bytes; `size` is in/out.
+            #[allow(unsafe_code)]
+            let rc = unsafe { GetAdaptersAddresses(u32::from(AF_INET.0), flags, None, Some(head), &mut size) };
+            if rc == ERROR_BUFFER_OVERFLOW.0 {
+                continue;
+            }
+            if rc != 0 {
+                tracing::warn!(rc, "GetAdaptersAddresses failed");
+                return Vec::new();
+            }
+            let mut out = Vec::new();
+            let mut cur = head as *const IP_ADAPTER_ADDRESSES_LH;
+            // SAFETY: the API returned a valid singly linked list inside `buf`,
+            // which stays alive (and unmodified) for the whole traversal.
+            #[allow(unsafe_code)]
+            unsafe {
+                while let Some(a) = cur.as_ref() {
+                    if a.OperStatus == IfOperStatusUp {
+                        let name = a.FriendlyName.to_string().unwrap_or_default();
+                        let desc = a.Description.to_string().unwrap_or_default();
+                        let mut ua = a.FirstUnicastAddress as *const _;
+                        while let Some(u) = (ua
+                            as *const windows::Win32::NetworkManagement::IpHelper::IP_ADAPTER_UNICAST_ADDRESS_LH)
+                            .as_ref()
+                        {
+                            let sa = u.Address.lpSockaddr;
+                            if !sa.is_null() && (*sa).sa_family == AF_INET {
+                                let sin = &*(sa as *const SOCKADDR_IN);
+                                let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.S_un.S_addr));
+                                if !ip.is_link_local() {
+                                    out.push(NetAdapter {
+                                        name: name.clone(),
+                                        ip: IpAddr::V4(ip),
+                                        kind: classify(&name, &desc, ip),
+                                    });
+                                }
+                            }
+                            ua = u.Next;
+                        }
+                    }
+                    cur = a.Next;
+                }
+            }
+            out.retain(|a| a.kind != AdapterKind::Loopback);
+            return out;
+        }
+        Vec::new()
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    use super::*;
+
+    /// Development fallback: loopback only.
+    pub fn list() -> Vec<NetAdapter> {
+        vec![NetAdapter {
+            name: "Loopback".into(),
+            ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            kind: classify("Loopback", "", Ipv4Addr::LOCALHOST),
+        }]
+    }
+}

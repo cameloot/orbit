@@ -1,0 +1,1567 @@
+//! Application controller.
+//!
+//! All state lives on the UI thread in [`App`]. Background threads (network,
+//! capture, encode, decode, audio) never touch it directly: they `post`
+//! closures that run on the UI thread.
+
+use std::cell::RefCell;
+use std::time::Duration;
+
+use orbit_config::{AppConfig, ConfigStore, Corners, UiConfig, UiFont};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use crate::forms::{self, SettingsForm, VideoForm};
+use crate::lists::Lists;
+use crate::{AppWindow, Orbit, Screen};
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with the application state (UI thread only). Returns `None` if
+/// the state is unavailable or already borrowed (re-entrant call).
+pub fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|cell| {
+        let mut guard = cell.try_borrow_mut().ok()?;
+        guard.as_mut().map(f)
+    })
+}
+
+/// Schedules `f` on the UI thread. Safe to call from any thread.
+pub fn post(f: impl FnOnce(&mut App) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let mut f = Some(f);
+        if with_app(|app| (f.take().expect("once"))(app)).is_none()
+            && let Some(f) = f
+        {
+            // State was busy (nested event): retry on the next loop turn.
+            post(f);
+        }
+    });
+}
+
+/// Actions that need explicit confirmation when viewers would be affected.
+#[derive(Clone, Copy)]
+pub enum Confirm {
+    CloseRoom,
+    ExitApp,
+}
+
+#[cfg(windows)]
+pub use crate::sounds::Sound as SoundKind;
+/// Stand-in so callers compile everywhere; sounds play on Windows only.
+#[cfg(not(windows))]
+#[derive(Debug, Clone, Copy)]
+pub enum SoundKind {
+    Join,
+    Leave,
+    Share,
+}
+
+#[derive(Clone, Copy)]
+pub struct Sounds(Option<usize>);
+
+impl Sounds {
+    pub fn play(self, _sound: SoundKind) {
+        #[cfg(windows)]
+        if let Some(level) = self.0 {
+            crate::sounds::play(_sound, level);
+        }
+    }
+}
+
+pub enum Mode {
+    Idle,
+    #[cfg(windows)]
+    Host(Box<crate::host::Hosting>),
+    #[cfg(windows)]
+    Viewer(Box<crate::viewer::Viewing>),
+}
+
+pub struct App {
+    pub ui: slint::Weak<AppWindow>,
+    pub rt: tokio::runtime::Runtime,
+    store: Option<ConfigStore>,
+    pub config: AppConfig,
+    pub lists: Lists,
+    pub mode: Mode,
+    fullscreen: bool,
+    toast_timer: slint::Timer,
+    tick_timer: slint::Timer,
+    #[cfg(windows)]
+    gpu: Option<orbit_gpu::GpuDevice>,
+    encoders: Option<Vec<String>>,
+    #[cfg(windows)]
+    hevc: Option<(bool, bool)>,
+    pending_confirm: Option<Confirm>,
+    /// Volume before the mute shortcut, restored by pressing it again.
+    muted_volume: f32,
+    tray_hint_shown: bool,
+    compact: bool,
+    /// Normal window placement while the floating window is up.
+    #[cfg(windows)]
+    floating: Option<crate::floating::Saved>,
+    /// Floating window upkeep (fullscreen program in front, proportion).
+    floating_timer: slint::Timer,
+    was_maximized: bool,
+    styled: bool,
+    /// System DPI scale and the scale applied with the interface zoom.
+    system_scale: f32,
+    applied_scale: f32,
+}
+
+impl App {
+    pub fn ui(&self) -> AppWindow {
+        self.ui.upgrade().expect("UI alive while the event loop runs")
+    }
+
+    pub fn orbit_set(&self, f: impl FnOnce(&Orbit)) {
+        if let Some(ui) = self.ui.upgrade() {
+            f(&ui.global::<Orbit>());
+        }
+    }
+
+    pub fn persist(&self) {
+        if let Some(store) = &self.store
+            && let Err(e) = store.save(&self.config)
+        {
+            tracing::warn!(error = %e, "configuration not saved");
+        }
+    }
+
+    /// Short, non-intrusive message in the room's status line.
+    pub fn toast(&mut self, msg: impl Into<SharedString>) {
+        self.orbit_set(|o| o.set_toast(msg.into()));
+        self.toast_timer.start(slint::TimerMode::SingleShot, Duration::from_secs(4), || {
+            with_app(|app| app.orbit_set(|o| o.set_toast(SharedString::new())));
+        });
+    }
+
+    pub fn banner(&self, msg: &str, error: bool) {
+        self.orbit_set(|o| {
+            o.set_banner(msg.into());
+            o.set_banner_error(error);
+        });
+    }
+
+    /// HEVC hardware support on this PC: (decode, encode). Probed once.
+    #[cfg(windows)]
+    pub fn hevc_caps(&mut self) -> (bool, bool) {
+        if let Some(c) = self.hevc {
+            return c;
+        }
+        let caps = match self.gpu() {
+            Ok(g) => (orbit_decoder::hevc_supported(&g), orbit_video::hevc_encoder_available(&g)),
+            Err(_) => (false, false),
+        };
+        tracing::info!(decode = caps.0, encode = caps.1, "HEVC support");
+        self.hevc = Some(caps);
+        caps
+    }
+
+    #[cfg(windows)]
+    pub fn gpu(&mut self) -> Result<orbit_gpu::GpuDevice, String> {
+        if let Some(g) = &self.gpu {
+            return Ok(g.clone());
+        }
+        let g = orbit_gpu::GpuDevice::create().map_err(|_| {
+            tr!("Nenhuma GPU compatível com Direct3D 11 e vídeo por hardware foi encontrada.").to_owned()
+        })?;
+        self.orbit_set(|o| o.set_gpu_name(g.adapter_name.clone().into()));
+        self.gpu = Some(g.clone());
+        Ok(g)
+    }
+
+    pub fn set_fullscreen(&mut self, on: bool) {
+        if self.fullscreen == on {
+            return;
+        }
+        if on {
+            self.set_compact(false);
+        }
+        self.fullscreen = on;
+        let ui = self.ui();
+        let window = ui.window();
+        if on {
+            // Going fullscreen from maximized can leave the taskbar on top:
+            // restore first, and maximize again on the way out.
+            self.was_maximized = window.is_maximized();
+            if self.was_maximized {
+                window.set_maximized(false);
+            }
+            window.set_fullscreen(true);
+        } else {
+            window.set_fullscreen(false);
+            if std::mem::take(&mut self.was_maximized) {
+                window.set_maximized(true);
+            }
+        }
+        #[cfg(windows)]
+        crate::shell::mark_fullscreen(&ui, on);
+        ui.global::<Orbit>().set_fullscreen(on);
+    }
+
+    /// Small always-on-top window showing only one screen
+    /// (picture-in-picture): the focused one.
+    pub fn set_compact(&mut self, on: bool) {
+        if self.compact == on {
+            return;
+        }
+        if on {
+            self.set_fullscreen(false);
+        }
+        self.compact = on;
+        #[cfg(windows)]
+        let ratio = crate::stage::stage_mut(self).map_or(16.0 / 9.0, |s| {
+            s.set_pip(on);
+            s.pip_ratio()
+        });
+        #[cfg(not(windows))]
+        let ratio = 16.0_f32 / 9.0;
+        let ui = self.ui();
+        let o = ui.global::<Orbit>();
+        o.set_compact(on);
+        o.set_compact_locked(false);
+        if on {
+            // Placed once the UI has dropped the normal window's minimum
+            // size (it would clamp the small one).
+            slint::Timer::single_shot(Duration::from_millis(40), move || {
+                with_app(|app| {
+                    #[cfg(windows)]
+                    if app.compact {
+                        app.floating = crate::floating::enter(&app.ui(), ratio);
+                    }
+                    let _ = (app, ratio);
+                });
+            });
+            self.floating_timer.start(slint::TimerMode::Repeated, Duration::from_millis(300), || {
+                with_app(|app| app.floating_tick());
+            });
+        } else {
+            self.floating_timer.stop();
+            #[cfg(windows)]
+            crate::floating::leave(&ui, self.floating.take());
+        }
+    }
+
+    /// Floating window: frozen while a fullscreen program is in front, and
+    /// in the proportion of the screen it shows.
+    fn floating_tick(&mut self) {
+        #[cfg(windows)]
+        if self.compact {
+            let ui = self.ui();
+            let locked = crate::floating::fullscreen_in_front(&ui);
+            if crate::floating::set_locked(&ui, locked) {
+                ui.global::<Orbit>().set_compact_locked(locked);
+            }
+            if let Some(ratio) = crate::stage::stage_mut(self).map(|s| s.pip_ratio()) {
+                crate::floating::set_ratio(&ui, ratio);
+            }
+        }
+    }
+
+    pub fn open_create_with_notice(&mut self, msg: &str) {
+        self.navigate(Screen::CreateRoom);
+        self.orbit_set(|o| o.set_create_error(msg.into()));
+    }
+
+    /// Home screen "Transmitir de novo" entry.
+    pub fn refresh_home(&self) {
+        let c = &self.config;
+        let summary = c.last_room.as_ref().map(|l| {
+            let res = match c.video.resolution {
+                orbit_core::Resolution::Hd720 => "720p",
+                orbit_core::Resolution::FullHd1080 => "1080p",
+                orbit_core::Resolution::Source => tr!("nativa"),
+            };
+            let fps = c.video.frame_rate.fixed().map_or(tr!("FPS da origem").to_owned(), |f| format!("{f} FPS"));
+            let title = l.source_title.replace([' ', '\u{2014}', '\u{2013}'], " ");
+            let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{title} · {res} · {fps} · {}", crate::text::mbps(c.video.bitrate_kbps.kbps()))
+        });
+        let available = summary.is_some() && c.profile.display_name.is_some() && c.network.bind_address.is_some();
+        self.orbit_set(|o| {
+            o.set_quick_room_available(cfg!(windows) && available);
+            o.set_quick_room_summary(summary.unwrap_or_default().into());
+        });
+    }
+
+    /// Ends hosting/viewing and returns to the home screen.
+    pub fn go_home(&mut self) {
+        self.set_compact(false);
+        self.set_fullscreen(false);
+        // Replacing the mode drops the old one: pipelines, sessions and the
+        // room shut down in their Drop impls.
+        self.mode = Mode::Idle;
+        self.tick_timer.stop();
+        #[cfg(windows)]
+        crate::shell::hide_from_capture(&self.ui(), false);
+        #[cfg(windows)]
+        crate::system::precise_timers(false);
+        self.persist();
+        self.orbit_set(|o| {
+            o.set_participants(ModelRc::default());
+            o.set_tiles(ModelRc::default());
+            o.set_screens(ModelRc::default());
+            o.set_idle_screens(ModelRc::default());
+            o.set_invite(SharedString::new());
+            o.set_stream_settings_open(false);
+            o.set_diagnostics(ModelRc::default());
+            o.set_toast(SharedString::new());
+            o.set_room(Default::default());
+            o.set_create_busy(false);
+            o.set_join_busy(false);
+            o.set_screen(Screen::Home);
+        });
+        self.refresh_home();
+        self.publish_profile();
+        self.sync_tray();
+    }
+
+    /// Starts the 1 Hz room tick (invite expiry, diagnostics, reports).
+    /// Room started: once-a-second housekeeping, and 1 ms timer resolution
+    /// for the room's lifetime.
+    pub fn start_tick(&self) {
+        #[cfg(windows)]
+        crate::system::precise_timers(true);
+        self.tick_timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), || {
+            with_app(|app| app.tick());
+        });
+    }
+
+    fn tick(&mut self) {
+        // Nothing to draw while minimized or in the tray: video pauses
+        // its on-screen conversion (audio keeps playing).
+        #[cfg(windows)]
+        if let Some(ui) = self.ui.upgrade() {
+            let w = ui.window();
+            let hidden = !w.is_visible() || w.is_minimized();
+            if let Some(stage) = crate::stage::stage_mut(self) {
+                stage.set_suspended(hidden);
+            }
+        }
+        match &self.mode {
+            Mode::Idle => {}
+            #[cfg(windows)]
+            Mode::Host(_) => crate::host::tick(self),
+            #[cfg(windows)]
+            Mode::Viewer(_) => crate::viewer::tick(self),
+        }
+    }
+
+    /// Asks for confirmation when hosting with viewers connected; otherwise
+    /// performs the action immediately.
+    pub fn request(&mut self, action: Confirm) {
+        #[cfg(windows)]
+        let viewers = crate::host::viewer_count(self);
+        #[cfg(not(windows))]
+        let viewers = 0usize;
+        if viewers == 0 {
+            return self.perform(action);
+        }
+        let who = if viewers == 1 {
+            tr!("1 participante está na sala").to_owned()
+        } else {
+            tr!("{} participantes estão na sala", viewers)
+        };
+        let (title, action_label, alt) = match action {
+            Confirm::CloseRoom => (tr!("Sair da sala?"), tr!("Encerrar para todos"), tr!("Passar a sala")),
+            Confirm::ExitApp => (tr!("Fechar o Orbit?"), tr!("Encerrar e fechar"), tr!("Passar a sala e fechar")),
+        };
+        self.pending_confirm = Some(action);
+        self.orbit_set(|o| {
+            o.set_confirm_title(title.into());
+            o.set_confirm_text(
+                format!(
+                    "{who}. Você pode passar a sala para quem tem a melhor conexão (ela continua sem você, \
+                     todos são levados sozinhos) ou encerrá-la para todos."
+                )
+                .into(),
+            );
+            o.set_confirm_action(action_label.into());
+            o.set_confirm_alt(alt.into());
+            o.set_confirm_open(true);
+        });
+    }
+
+    fn perform(&mut self, action: Confirm) {
+        self.pending_confirm = None;
+        self.orbit_set(|o| o.set_confirm_open(false));
+        #[cfg(windows)]
+        let hosting = matches!(self.mode, Mode::Host(_));
+        #[cfg(not(windows))]
+        let hosting = false;
+        self.go_home();
+        match action {
+            Confirm::CloseRoom => {
+                if hosting {
+                    self.banner(tr!("Sala encerrada."), false);
+                } else {
+                    self.banner(tr!("Você saiu da sala."), false);
+                }
+            }
+            Confirm::ExitApp => {
+                let _ = slint::quit_event_loop();
+            }
+        }
+    }
+
+    pub fn diagnostics_visible(&self) -> bool {
+        self.ui.upgrade().is_some_and(|u| u.global::<Orbit>().get_diagnostics_visible())
+    }
+
+    pub fn publish_diagnostics(&self, lines: Vec<(String, String)>) {
+        let model: Vec<crate::DiagLine> =
+            lines.into_iter().map(|(l, v)| crate::DiagLine { label: l.into(), value: v.into() }).collect();
+        self.orbit_set(|o| {
+            if !same(&o.get_diagnostics(), &model) {
+                o.set_diagnostics(ModelRc::new(VecModel::from(model)));
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ screens
+
+    fn navigate(&mut self, screen: Screen) {
+        let ui = self.ui();
+        let o = ui.global::<Orbit>();
+        // Leaving the join screen while still connecting cancels that attempt.
+        #[cfg(windows)]
+        if screen != Screen::Room && matches!(&self.mode, Mode::Viewer(v) if !v.has_joined()) {
+            self.mode = Mode::Idle;
+            o.set_join_busy(false);
+        }
+        match screen {
+            Screen::CreateRoom => {
+                self.refresh_firewall();
+                let name = self.config.profile.display_name.as_ref().map(|n| n.to_string()).unwrap_or_default();
+                o.set_create_name(name.into());
+                o.set_create_autostart(self.config.ui.auto_start);
+                self.load_stream_form(
+                    &ui,
+                    forms::video_from_config(&self.config),
+                    self.config.video.capture_cursor,
+                    self.config.audio.share_audio,
+                );
+                self.lists.audio_selected = self.config.audio.apps.iter().map(|a| a.to_lowercase()).collect();
+                self.refresh_sources(None);
+                self.lists.refresh_adapters(&ui, self.config.network.bind_address);
+                self.lists.refresh_audio(&ui);
+                o.set_create_error(SharedString::new());
+            }
+            Screen::JoinRoom => {
+                let name = self.config.profile.display_name.as_ref().map(|n| n.to_string()).unwrap_or_default();
+                o.set_join_name(name.into());
+                o.set_join_error(SharedString::new());
+                // An invite already on the clipboard is pasted for the user.
+                let pasted = clipboard_invite();
+                o.set_join_hint(if pasted.is_some() {
+                    tr!("Convite colado da área de transferência.").into()
+                } else {
+                    SharedString::new()
+                });
+                o.set_join_invite(pasted.unwrap_or_default().into());
+            }
+            Screen::Settings => {
+                self.load_settings(&o);
+                self.refresh_firewall();
+            }
+            Screen::Home => self.publish_profile(),
+            Screen::Welcome | Screen::Room => {}
+        }
+        o.set_screen(screen);
+    }
+
+    /// Re-enumerates capture sources and fills their thumbnails in the background.
+    pub fn refresh_sources(&mut self, keep: Option<orbit_capture::SourceId>) {
+        let ui = self.ui();
+        self.lists.refresh_sources(&ui, keep);
+        #[cfg(windows)]
+        {
+            let Ok(gpu) = self.gpu() else { return };
+            let gen_ref = self.lists.thumb_gen.clone();
+            let generation = gen_ref.load(std::sync::atomic::Ordering::Relaxed);
+            let ids: Vec<(usize, orbit_capture::SourceId)> =
+                self.lists.sources.iter().enumerate().map(|(i, s)| (i, s.id)).collect();
+            let _ = std::thread::Builder::new().name("orbit-thumbnails".into()).spawn(move || {
+                orbit_capture::init_thread();
+                for (i, id) in ids {
+                    if gen_ref.load(std::sync::atomic::Ordering::Relaxed) != generation {
+                        return; // a newer refresh started
+                    }
+                    if let Ok((w, h, rgba)) = orbit_capture::snapshot(&gpu, id, (480, 270)) {
+                        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h);
+                        post(move |app| app.lists.set_thumb(generation, i, slint::Image::from_rgba8(buf)));
+                    }
+                }
+            });
+        }
+    }
+
+    pub fn load_stream_form(&self, ui: &AppWindow, video: forms::VideoChoice, cursor: bool, audio: bool) {
+        let o = ui.global::<Orbit>();
+        let v = forms::video_to_form(video);
+        o.set_create_resolution(v.resolution);
+        o.set_create_fps(v.fps);
+        o.set_create_bitrate(v.bitrate);
+        o.set_create_custom_mbps(v.custom_mbps.into());
+        o.set_create_profile(v.profile);
+        o.set_create_cursor(cursor);
+        o.set_create_share_audio(audio);
+    }
+
+    pub fn read_video_form(&self, ui: &AppWindow) -> Result<forms::VideoChoice, String> {
+        let o = ui.global::<Orbit>();
+        forms::video_from_form(&VideoForm {
+            resolution: o.get_create_resolution(),
+            fps: o.get_create_fps(),
+            bitrate: o.get_create_bitrate(),
+            custom_mbps: o.get_create_custom_mbps().to_string(),
+            profile: o.get_create_profile(),
+        })
+    }
+
+    fn load_settings(&mut self, o: &Orbit<'_>) {
+        let f = forms::settings_to_form(&self.config);
+        o.set_set_resolution(f.video.resolution);
+        o.set_set_fps(f.video.fps);
+        o.set_set_bitrate(f.video.bitrate);
+        o.set_set_custom_mbps(f.video.custom_mbps.into());
+        o.set_set_profile(f.video.profile);
+        o.set_set_encoder(f.encoder);
+        o.set_set_share_audio(f.share_audio);
+        o.set_set_audio_bitrate(f.audio_bitrate);
+        o.set_set_port(f.port.into());
+        o.set_set_max_viewers(f.max_viewers.into());
+        o.set_set_invite_lifetime(f.invite_lifetime);
+        o.set_set_timeout(f.timeout.into());
+        o.set_set_overlay(f.overlay);
+        o.set_set_preview(f.preview);
+        o.set_set_latency(f.latency);
+        o.set_set_codec(f.codec);
+        o.set_set_close_to_tray(f.close_to_tray);
+        o.set_settings_error(SharedString::new());
+        o.set_settings_status(SharedString::new());
+        if self.encoders.is_none() {
+            #[cfg(windows)]
+            {
+                let _ = self.gpu();
+                self.encoders = Some(orbit_video::detect_encoders().into_iter().map(|e| e.name).collect());
+            }
+            #[cfg(not(windows))]
+            {
+                self.encoders = Some(Vec::new());
+            }
+        }
+        #[cfg(windows)]
+        o.set_hevc_missing(!self.hevc_caps().0);
+        let enc: Vec<SharedString> = self.encoders.iter().flatten().map(|s| s.as_str().into()).collect();
+        o.set_encoders(ModelRc::new(VecModel::from(enc)));
+    }
+
+    fn save_settings(&mut self) {
+        let ui = self.ui();
+        let o = ui.global::<Orbit>();
+        let form = SettingsForm {
+            video: VideoForm {
+                resolution: o.get_set_resolution(),
+                fps: o.get_set_fps(),
+                bitrate: o.get_set_bitrate(),
+                custom_mbps: o.get_set_custom_mbps().to_string(),
+                profile: o.get_set_profile(),
+            },
+            encoder: o.get_set_encoder(),
+            share_audio: o.get_set_share_audio(),
+            audio_bitrate: o.get_set_audio_bitrate(),
+            port: o.get_set_port().to_string(),
+            max_viewers: o.get_set_max_viewers().to_string(),
+            invite_lifetime: o.get_set_invite_lifetime(),
+            timeout: o.get_set_timeout().to_string(),
+            overlay: o.get_set_overlay(),
+            preview: o.get_set_preview(),
+            latency: o.get_set_latency(),
+            codec: o.get_set_codec(),
+            close_to_tray: o.get_set_close_to_tray(),
+        };
+        match forms::settings_from_form(&self.config, &form) {
+            Ok(c) => {
+                let Some(store) = &self.store else {
+                    o.set_settings_error(tr!("Diretório de configuração indisponível.").into());
+                    return;
+                };
+                match store.save(&c) {
+                    Ok(()) => {
+                        self.config = c;
+                        o.set_settings_error(SharedString::new());
+                        o.set_settings_status(tr!("Configurações salvas.").into());
+                    }
+                    Err(e) => o.set_settings_error(forms::config_error_message(&e).into()),
+                }
+            }
+            Err(msg) => {
+                o.set_settings_status(SharedString::new());
+                o.set_settings_error(msg.into());
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn not_supported(&self) -> &'static str {
+        tr!("O Orbit transmite e reproduz somente no Windows.")
+    }
+}
+
+/// An invite currently on the clipboard, if any.
+fn clipboard_invite() -> Option<String> {
+    #[cfg(windows)]
+    {
+        crate::clipboard::get_text()
+            .map(|t| t.trim().to_owned())
+            .filter(|t| t.to_ascii_lowercase().starts_with(orbit_security::INVITE_PREFIX))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Once the window exists: its chrome, maximized state and interface zoom.
+pub fn after_show() {
+    with_app(|app| app.style_window());
+}
+
+pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
+    let (store, config) = match ConfigStore::default_location() {
+        Ok(store) => {
+            let outcome = store.load();
+            (Some(store), outcome.config)
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "no configuration directory; settings will not persist");
+            (None, AppConfig::default())
+        }
+    };
+    let mut config = config;
+    crate::shortcuts::sanitize(&mut config.ui.shortcuts);
+    crate::theme::apply(ui, &config.ui);
+    crate::i18n::set(crate::i18n::Language::resolve(&config.ui.language));
+    let o = ui.global::<Orbit>();
+    o.set_ui_language(UiConfig::LANGUAGES.iter().position(|l| *l == config.ui.language).unwrap_or(0) as i32);
+    o.set_version(orbit_core::APP_VERSION.into());
+    o.set_config_path(store.as_ref().map(|s| s.path().display().to_string()).unwrap_or_default().into());
+    o.set_volume(config.playback.volume);
+    o.set_panel_visible(config.ui.side_panel);
+    o.set_diagnostics_visible(config.diagnostics.show_overlay);
+    if let Some(w) = config.ui.window
+        && w.width >= 640
+        && w.height >= 400
+    {
+        ui.window().set_size(slint::PhysicalSize::new(w.width, w.height));
+        if w.maximized {
+            ui.window().set_maximized(true);
+        }
+    }
+
+    APP.with(|cell| {
+        *cell.borrow_mut() = Some(App {
+            ui: ui.as_weak(),
+            rt,
+            store,
+            config,
+            lists: Lists::default(),
+            mode: Mode::Idle,
+            fullscreen: false,
+            toast_timer: slint::Timer::default(),
+            tick_timer: slint::Timer::default(),
+            #[cfg(windows)]
+            gpu: None,
+            #[cfg(windows)]
+            hevc: None,
+            encoders: None,
+            pending_confirm: None,
+            muted_volume: 0.0,
+            tray_hint_shown: false,
+            compact: false,
+            #[cfg(windows)]
+            floating: None,
+            floating_timer: slint::Timer::default(),
+            was_maximized: false,
+            styled: false,
+            system_scale: 0.0,
+            applied_scale: 0.0,
+        });
+    });
+    wire(&o);
+    with_app(|app| {
+        app.refresh_home();
+        app.publish_profile();
+        let onboarded = app.config.ui.onboarded || app.config.profile.display_name.is_some();
+        if !onboarded {
+            app.orbit_set(|o| o.set_screen(Screen::Welcome));
+        }
+        app.publish_startup();
+        app.maybe_ask_startup();
+        #[cfg(windows)]
+        if let Some(program) = app.config.startup.open_with.clone() {
+            let _ =
+                std::thread::Builder::new().name("orbit-startup".into()).spawn(move || crate::startup::open(&program));
+        }
+    });
+
+    with_app(|app| {
+        app.publish_appearance();
+        app.publish_shortcuts();
+    });
+
+    // Tray icon + global share/stop hotkey (shell thread).
+    #[cfg(windows)]
+    {
+        crate::shell::start(|| post(crate::share::toggle), |cmd| post(move |app| app.on_tray(cmd)));
+        // The shell window is created asynchronously: register shortly after.
+        slint::Timer::single_shot(Duration::from_millis(400), || {
+            with_app(|app| {
+                let combo = app.config.ui.shortcuts.global_share.clone();
+                if !app.register_global(&combo) {
+                    tracing::info!(hotkey = %combo, "global hotkey unavailable (in use by another app)");
+                }
+            });
+        });
+    }
+
+    // Closing the window: during a room it can go to the tray; with people
+    // connected to the own room it asks first; otherwise the app exits.
+    ui.window().on_close_requested(|| {
+        let r = with_app(|app| app.on_close_requested()).unwrap_or(CloseAction::Exit);
+        match r {
+            CloseAction::Exit => {
+                let _ = slint::quit_event_loop();
+                slint::CloseRequestResponse::HideWindow
+            }
+            CloseAction::Tray => slint::CloseRequestResponse::HideWindow,
+            CloseAction::Ask => slint::CloseRequestResponse::KeepWindowShown,
+        }
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CloseAction {
+    Exit,
+    Tray,
+    Ask,
+}
+
+impl App {
+    fn on_close_requested(&mut self) -> CloseAction {
+        let in_room = !matches!(self.mode, Mode::Idle);
+        #[cfg(windows)]
+        if in_room && self.config.ui.close_to_tray {
+            if !self.tray_hint_shown {
+                self.tray_hint_shown = true;
+                crate::shell::notify(
+                    tr!("O Orbit continua aberto"),
+                    tr!("A sala segue rodando. Clique no ícone perto do relógio para voltar."),
+                );
+            }
+            return CloseAction::Tray;
+        }
+        #[cfg(windows)]
+        let viewers = crate::host::viewer_count(self);
+        #[cfg(not(windows))]
+        let viewers = 0usize;
+        let _ = in_room;
+        if viewers > 0 {
+            self.request(Confirm::ExitApp);
+            CloseAction::Ask
+        } else {
+            CloseAction::Exit
+        }
+    }
+
+    /// Brings the window back (from the tray or behind other windows).
+    pub fn show_window(&mut self) {
+        if let Some(ui) = self.ui.upgrade() {
+            let _ = ui.show();
+            ui.window().set_minimized(false);
+        }
+        self.style_window();
+    }
+
+    /// First time the window exists (it may start hidden in the tray): the
+    /// frameless chrome, Windows 11 rounds it and Windows 10 gets a drawn
+    /// edge; then the zoom and maximized state.
+    fn style_window(&mut self) {
+        if !self.styled {
+            self.styled = true;
+            let ui = self.ui();
+            #[cfg(windows)]
+            let rounded = crate::shell::round_main_window(&ui);
+            #[cfg(not(windows))]
+            let rounded = false;
+            ui.global::<Orbit>().set_window_edge(!rounded);
+        }
+        self.window_changed();
+    }
+
+    #[cfg(windows)]
+    fn on_tray(&mut self, cmd: crate::shell::TrayCommand) {
+        use crate::shell::TrayCommand;
+        match cmd {
+            TrayCommand::Open => self.show_window(),
+            TrayCommand::ToggleShare => crate::share::toggle(self),
+            TrayCommand::LeaveRoom => {
+                self.show_window();
+                self.request(Confirm::CloseRoom);
+            }
+            TrayCommand::Quit => {
+                if crate::host::viewer_count(self) > 0 {
+                    self.show_window();
+                    self.request(Confirm::ExitApp);
+                } else {
+                    let _ = slint::quit_event_loop();
+                }
+            }
+        }
+    }
+
+    /// Mirrors the room state into the tray icon (tooltip and menu).
+    pub fn sync_tray(&self) {
+        #[cfg(windows)]
+        {
+            let (in_room, sharing) = match &self.mode {
+                Mode::Idle => (false, false),
+                Mode::Host(h) => (true, h.share.live()),
+                Mode::Viewer(v) => (true, v.share.live()),
+            };
+            let tip = match (in_room, sharing) {
+                (false, _) => "Orbit",
+                (true, false) => tr!("Orbit · na sala"),
+                (true, true) => tr!("Orbit · compartilhando sua tela"),
+            };
+            crate::shell::update(in_room, sharing, tip);
+        }
+    }
+
+    pub fn publish_appearance(&self) {
+        let ui = self.ui();
+        let o = ui.global::<Orbit>();
+        let u = &self.config.ui;
+        o.set_ui_zoom(UiConfig::ZOOMS.iter().position(|z| *z == u.zoom).unwrap_or(1) as i32);
+        o.set_ui_corners(Corners::ALL.iter().position(|c| *c == u.corners).unwrap_or(1) as i32);
+        o.set_ui_font(UiFont::ALL.iter().position(|f| *f == u.font).unwrap_or(0) as i32);
+        o.set_ui_motion(u.motion);
+        o.set_ui_tile_names(u.tile_names);
+        o.set_ui_sounds(u.sounds);
+        o.set_ui_sound_level(i32::from(u.sound_level.min(2)));
+        o.set_theme_index(orbit_config::ThemeChoice::ALL.iter().position(|t| *t == u.theme).unwrap_or(0) as i32);
+        o.set_custom_accent(u.custom_accent.clone().into());
+        let tint = crate::theme::parse_hex(&u.custom_accent).unwrap_or(0x3b78e0);
+        o.set_custom_tint(slint::Color::from_rgb_u8((tint >> 16) as u8, (tint >> 8) as u8, tint as u8));
+        o.set_custom_light(u.custom_light);
+        let swatches: Vec<crate::Swatch> = crate::theme::SWATCHES
+            .iter()
+            .map(|h| {
+                let c = crate::theme::parse_hex(h).unwrap_or(0);
+                crate::Swatch {
+                    hex: (*h).into(),
+                    value: slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8),
+                }
+            })
+            .collect();
+        o.set_accent_swatches(ModelRc::new(VecModel::from(swatches)));
+    }
+
+    /// Switches the interface language at once: the Slint text follows by
+    /// itself, the text built here is published again.
+    fn set_language(&mut self, index: i32) {
+        let Some(lang) = usize::try_from(index).ok().and_then(|i| UiConfig::LANGUAGES.get(i)) else { return };
+        self.config.ui.language = (*lang).to_owned();
+        self.persist();
+        crate::i18n::set(crate::i18n::Language::resolve(lang));
+        self.orbit_set(|o| o.set_ui_language(index));
+        self.refresh_home();
+        self.publish_shortcuts();
+        let ui = self.ui();
+        self.lists.refresh_adapters(&ui, self.config.network.bind_address);
+        self.lists.refresh_audio(&ui);
+        #[cfg(windows)]
+        if !matches!(self.mode, Mode::Idle) {
+            crate::room::refresh(self);
+        }
+    }
+
+    fn set_theme(&mut self, index: i32) {
+        let Some(t) = usize::try_from(index).ok().and_then(|i| orbit_config::ThemeChoice::ALL.get(i)) else { return };
+        self.config.ui.theme = *t;
+        self.apply_theme();
+    }
+
+    fn set_custom_accent(&mut self, hex: &str) {
+        let hex = hex.trim().to_ascii_lowercase();
+        let hex = if hex.starts_with('#') { hex } else { format!("#{hex}") };
+        if crate::theme::parse_hex(&hex).is_none() {
+            self.toast(tr!("Cor inválida: use o formato #rrggbb (ex.: #e0679a)."));
+            return self.publish_appearance();
+        }
+        self.config.ui.custom_accent = hex;
+        self.config.ui.theme = orbit_config::ThemeChoice::Custom;
+        self.apply_theme();
+    }
+
+    fn set_custom_light(&mut self, on: bool) {
+        self.config.ui.custom_light = on;
+        self.config.ui.theme = orbit_config::ThemeChoice::Custom;
+        self.apply_theme();
+    }
+
+    fn set_ui_zoom(&mut self, index: i32) {
+        let Some(z) = usize::try_from(index).ok().and_then(|i| UiConfig::ZOOMS.get(i)) else { return };
+        self.config.ui.zoom = *z;
+        self.apply_zoom();
+        self.persist();
+    }
+
+    fn set_ui_corners(&mut self, index: i32) {
+        let Some(c) = usize::try_from(index).ok().and_then(|i| Corners::ALL.get(i)) else { return };
+        self.config.ui.corners = *c;
+        self.apply_theme();
+    }
+
+    fn set_ui_font(&mut self, index: i32) {
+        let Some(f) = usize::try_from(index).ok().and_then(|i| UiFont::ALL.get(i)) else { return };
+        self.config.ui.font = *f;
+        self.apply_theme();
+    }
+
+    /// Interface size: Slint's scale factor is the system's times the
+    /// chosen zoom. The system's is re-read whenever it changes underneath
+    /// (another monitor, a DPI change).
+    pub fn apply_zoom(&mut self) {
+        let ui = self.ui();
+        let window = ui.window();
+        let current = window.scale_factor();
+        if (current - self.applied_scale).abs() > 1e-3 {
+            self.system_scale = current;
+        }
+        let zoom = f32::from(self.config.ui.zoom.clamp(80, 150)) / 100.0;
+        let wanted = self.system_scale * zoom;
+        if (current - wanted).abs() > 1e-3 {
+            // Same physical size, new logical size: the layout reflows.
+            let physical = window.size();
+            window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: wanted });
+            window.dispatch_event(slint::platform::WindowEvent::Resized {
+                size: slint::LogicalSize::new(physical.width as f32 / wanted, physical.height as f32 / wanted),
+            });
+        }
+        self.applied_scale = wanted;
+    }
+
+    /// Window resized or (un)maximized: keep the title bar's state and the
+    /// interface zoom in step.
+    fn window_changed(&mut self) {
+        let ui = self.ui();
+        let maximized = ui.window().is_maximized();
+        ui.global::<Orbit>().set_window_maximized(maximized);
+        self.apply_zoom();
+    }
+
+    fn window_maximize_toggle(&mut self) {
+        let ui = self.ui();
+        let on = !ui.window().is_maximized();
+        ui.window().set_maximized(on);
+        ui.global::<Orbit>().set_window_maximized(on);
+    }
+
+    /// The title bar's close button behaves like the system one.
+    fn window_close(&mut self) {
+        match self.on_close_requested() {
+            CloseAction::Exit => {
+                let _ = slint::quit_event_loop();
+            }
+            CloseAction::Tray => {
+                if let Some(ui) = self.ui.upgrade() {
+                    let _ = ui.hide();
+                }
+            }
+            CloseAction::Ask => {}
+        }
+    }
+
+    /// Room notification sound, when enabled.
+    pub fn sound(&self, sound: SoundKind) {
+        self.sounds().play(sound);
+    }
+
+    /// Sound settings, copied so event handlers can play while they hold
+    /// the room state.
+    pub fn sounds(&self) -> Sounds {
+        Sounds(self.config.ui.sounds.then_some(usize::from(self.config.ui.sound_level)))
+    }
+
+    /// Start-up options for the settings page.
+    fn publish_startup(&self) {
+        #[cfg(windows)]
+        let program = self.config.startup.open_with.as_deref().map(crate::startup::name_of).unwrap_or_default();
+        #[cfg(not(windows))]
+        let program = String::new();
+        let with_windows = self.config.startup.with_windows;
+        self.orbit_set(|o| {
+            o.set_startup_program(program.into());
+            o.set_start_with_windows(with_windows);
+        });
+    }
+
+    /// Asks Windows (UAC) to add the firewall rule, then re-checks a few
+    /// times while the user answers the prompt.
+    fn allow_firewall(&mut self) {
+        #[cfg(windows)]
+        {
+            let ok = crate::system::allow_through_firewall();
+            let msg = if ok {
+                tr!("Confirme a janela do Windows para liberar o Orbit no Firewall.")
+            } else {
+                tr!("Não foi possível abrir o pedido de permissão do Firewall.")
+            };
+            self.orbit_set(|o| match o.get_screen() {
+                Screen::CreateRoom => o.set_create_error(msg.into()),
+                Screen::Settings => o.set_settings_status(msg.into()),
+                _ => {}
+            });
+            self.toast(msg);
+            if ok {
+                for secs in [3u64, 8, 20] {
+                    slint::Timer::single_shot(Duration::from_secs(secs), || {
+                        with_app(|app| {
+                            if app.refresh_firewall() {
+                                app.orbit_set(|o| {
+                                    o.set_create_error(SharedString::new());
+                                    o.set_settings_status(SharedString::new());
+                                });
+                            }
+                        });
+                    });
+                }
+            }
+        }
+    }
+
+    /// Re-reads whether Windows Firewall lets Orbit in (cheap COM query).
+    pub fn refresh_firewall(&self) -> bool {
+        #[cfg(windows)]
+        let ok = crate::system::firewall_allowed();
+        #[cfg(not(windows))]
+        let ok = false;
+        self.orbit_set(|o| o.set_firewall_ok(ok));
+        ok
+    }
+
+    /// First-run setup, once, after the name is chosen: allow Orbit through
+    /// the firewall (if not yet), then offer to open the private-network
+    /// client together with Orbit.
+    fn maybe_ask_startup(&self) {
+        let onboarded = self.config.ui.onboarded || self.config.profile.display_name.is_some();
+        if !onboarded {
+            return;
+        }
+        if !self.config.startup.firewall_asked && !self.refresh_firewall() {
+            self.orbit_set(|o| o.set_firewall_prompt(true));
+        }
+        if self.config.startup.asked {
+            return;
+        }
+        #[cfg(windows)]
+        let detected = crate::startup::detect().map(|p| crate::startup::name_of(&p)).unwrap_or_default();
+        #[cfg(not(windows))]
+        let detected = String::new();
+        self.orbit_set(|o| {
+            o.set_startup_detected(detected.into());
+            o.set_startup_prompt(true);
+        });
+    }
+
+    fn startup_answer(&mut self, program: Option<std::path::PathBuf>) {
+        self.config.startup.asked = true;
+        if program.is_some() {
+            self.config.startup.open_with = program;
+        }
+        self.persist();
+        self.publish_startup();
+        self.orbit_set(|o| o.set_startup_prompt(false));
+    }
+
+    #[cfg(windows)]
+    fn pick_startup_program(&mut self) -> Option<std::path::PathBuf> {
+        let ui = self.ui();
+        let owner = {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let handle = ui.window().window_handle();
+            handle.window_handle().ok().and_then(|h| match h.as_raw() {
+                RawWindowHandle::Win32(w) => Some(windows::Win32::Foundation::HWND(w.hwnd.get() as *mut _)),
+                _ => None,
+            })
+        };
+        crate::startup::pick_program(owner)
+    }
+
+    pub fn publish_profile(&self) {
+        let name = self.config.profile.display_name.as_ref().map(|n| n.to_string()).unwrap_or_default();
+        self.orbit_set(|o| o.set_profile_name(name.into()));
+    }
+
+    fn edit_name(&mut self) {
+        let name = self.config.profile.display_name.as_ref().map(|n| n.to_string()).unwrap_or_default();
+        self.orbit_set(|o| {
+            o.set_welcome_name(name.into());
+            o.set_welcome_error(SharedString::new());
+            o.set_screen(Screen::Welcome);
+        });
+    }
+
+    fn welcome_done(&mut self) {
+        let raw = self.ui().global::<Orbit>().get_welcome_name().to_string();
+        match forms::parse_display_name(&raw) {
+            Ok(name) => {
+                self.config.profile.display_name = Some(name);
+                self.config.ui.onboarded = true;
+                self.persist();
+                self.publish_profile();
+                self.refresh_home();
+                self.orbit_set(|o| o.set_screen(Screen::Home));
+                self.maybe_ask_startup();
+            }
+            Err(msg) => self.orbit_set(|o| o.set_welcome_error(msg.into())),
+        }
+    }
+
+    fn apply_theme(&mut self) {
+        let ui = self.ui();
+        crate::theme::apply(&ui, &self.config.ui);
+        self.publish_appearance();
+        self.persist();
+    }
+
+    pub fn publish_shortcuts(&self) {
+        use crate::shortcuts::{GLOBAL_ACTION, ROOM_ACTIONS, display_key, room_key};
+        let s = &self.config.ui.shortcuts;
+        let mut rows: Vec<crate::ShortcutRow> = ROOM_ACTIONS
+            .iter()
+            .enumerate()
+            .map(|(i, l)| crate::ShortcutRow {
+                label: tr!(*l).into(),
+                key: display_key(&room_key(s, i)).into(),
+                global: false,
+            })
+            .collect();
+        rows.push(crate::ShortcutRow {
+            label: tr!(GLOBAL_ACTION).into(),
+            key: display_key(&s.global_share).into(),
+            global: true,
+        });
+        let keys: Vec<SharedString> = (0..ROOM_ACTIONS.len()).map(|i| display_key(&room_key(s, i)).into()).collect();
+        self.orbit_set(|o| {
+            o.set_shortcut_rows(ModelRc::new(VecModel::from(rows)));
+            o.set_keys(ModelRc::new(VecModel::from(keys)));
+        });
+    }
+
+    /// Registers the global combination; false if another app owns it.
+    #[cfg(windows)]
+    fn register_global(&self, combo: &str) -> bool {
+        let Some((mods, key)) = crate::shortcuts::parse_global(combo) else { return false };
+        let Some(vk) = crate::shortcuts::virtual_key(&key) else { return false };
+        let ok = crate::shell::set_hotkey(mods, vk);
+        if ok {
+            tracing::info!(hotkey = combo, "global hotkey registered");
+        }
+        ok
+    }
+
+    fn shortcut_captured(&mut self, index: i32, text: &str, ctrl: bool, alt: bool, shift: bool) {
+        use crate::shortcuts::{ROOM_ACTIONS, format_global, key_name, set_room_key};
+        let error = |app: &App, m: &str| app.orbit_set(|o| o.set_shortcut_error(m.into()));
+        let Some(key) = key_name(text) else {
+            return error(self, tr!("Essa tecla não pode ser usada. Use letras, números, F1 a F12 ou Espaço."));
+        };
+        let i = usize::try_from(index).unwrap_or(usize::MAX);
+        if i < ROOM_ACTIONS.len() {
+            if ctrl || alt {
+                return error(self, tr!("Na sala, use uma tecla sem Ctrl ou Alt."));
+            }
+            if let Err(m) = set_room_key(&mut self.config.ui.shortcuts, i, &key) {
+                return error(self, &m);
+            }
+        } else if i == ROOM_ACTIONS.len() {
+            if !ctrl && !alt {
+                return error(self, tr!("O atalho global precisa de Ctrl e/ou Alt (ex.: Ctrl+Alt+O)."));
+            }
+            let mut mods = 0;
+            for (on, bit) in
+                [(ctrl, crate::shortcuts::CTRL), (alt, crate::shortcuts::ALT), (shift, crate::shortcuts::SHIFT)]
+            {
+                if on {
+                    mods |= bit;
+                }
+            }
+            let combo = format_global(mods, &key);
+            #[cfg(windows)]
+            if !self.register_global(&combo) {
+                let old = self.config.ui.shortcuts.global_share.clone();
+                let _ = self.register_global(&old);
+                return error(self, &tr!("{} já é usado por outro aplicativo. Escolha outra combinação.", combo));
+            }
+            self.config.ui.shortcuts.global_share = combo;
+        } else {
+            return;
+        }
+        self.persist();
+        self.publish_shortcuts();
+        self.orbit_set(|o| {
+            o.set_capturing_shortcut(-1);
+            o.set_shortcut_error(SharedString::new());
+        });
+    }
+
+    fn reset_shortcuts(&mut self) {
+        self.config.ui.shortcuts = orbit_config::Shortcuts::default();
+        #[cfg(windows)]
+        {
+            let combo = self.config.ui.shortcuts.global_share.clone();
+            let _ = self.register_global(&combo);
+        }
+        self.persist();
+        self.publish_shortcuts();
+        self.orbit_set(|o| {
+            o.set_capturing_shortcut(-1);
+            o.set_shortcut_error(SharedString::new());
+        });
+    }
+
+    /// Room keys (configurable). Returns whether the key was used.
+    /// Free "HEVC Video Extensions from Device Manufacturer" Store page.
+    fn open_hevc_store(&mut self) {
+        const URI: &str = "ms-windows-store://pdp/?ProductId=9n4wgh0z6vhq";
+        if std::process::Command::new("explorer").arg(URI).spawn().is_err() {
+            self.toast(tr!("Não foi possível abrir a Microsoft Store."));
+        }
+    }
+
+    /// Opens the folder that holds the config and logs.
+    fn open_app_folder(&mut self) {
+        let dir = self.store.as_ref().and_then(|s| s.path().parent().map(std::path::Path::to_path_buf));
+        let opened = dir.is_some_and(|d| std::process::Command::new("explorer").arg(d).spawn().is_ok());
+        if !opened {
+            self.toast(tr!("Não foi possível abrir a pasta do aplicativo."));
+        }
+    }
+
+    /// 1-9 bring the n-th screen on stage into focus.
+    fn focus_by_number(&mut self, text: &str) -> bool {
+        let Some(n) = text.parse::<usize>().ok().filter(|n| (1..=9).contains(n) && text.len() == 1) else {
+            return false;
+        };
+        #[cfg(windows)]
+        {
+            let Some(id) = crate::stage::stage_mut(self).and_then(|s| s.tile_at(n - 1)) else { return false };
+            crate::stage::focus_tile(self, id);
+            true
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = n;
+            false
+        }
+    }
+
+    fn room_key(&mut self, text: &str) -> bool {
+        use crate::shortcuts::{RoomAction, action_for};
+        let Some(action) = action_for(&self.config.ui.shortcuts, text) else { return self.focus_by_number(text) };
+        let ui = self.ui();
+        let o = ui.global::<Orbit>();
+        match action {
+            RoomAction::Fullscreen => {
+                let on = !self.fullscreen;
+                self.set_fullscreen(on);
+            }
+            RoomAction::Compact => {
+                let on = !self.compact;
+                self.set_compact(on);
+            }
+            RoomAction::Layout => {
+                let grid = !o.get_stage_grid();
+                o.set_stage_grid(grid);
+                #[cfg(windows)]
+                crate::stage::set_layout(self, grid);
+            }
+            RoomAction::Share => {
+                if !o.get_room().can_share {
+                    return false;
+                }
+                #[cfg(windows)]
+                crate::share::toggle(self);
+            }
+            RoomAction::Mute => {
+                let v = o.get_volume();
+                let next = if v > 0.001 {
+                    self.muted_volume = v;
+                    0.0
+                } else if self.muted_volume > 0.001 {
+                    self.muted_volume
+                } else {
+                    0.8
+                };
+                o.set_volume(next);
+                self.config.playback.volume = next;
+                #[cfg(windows)]
+                if let Some(stage) = crate::stage::stage_mut(self) {
+                    stage.set_volume(next);
+                }
+            }
+            RoomAction::Diagnostics => {
+                let on = !o.get_diagnostics_visible();
+                o.set_diagnostics_visible(on);
+                self.config.diagnostics.show_overlay = on;
+                if !on {
+                    self.publish_diagnostics(Vec::new());
+                }
+            }
+            RoomAction::Panel => {
+                let on = !o.get_panel_visible();
+                o.set_panel_visible(on);
+                self.config.ui.side_panel = on;
+            }
+            RoomAction::CopyInvite => {
+                if !o.get_room().is_host {
+                    return false;
+                }
+                #[cfg(windows)]
+                crate::host::copy_invite(self);
+            }
+        }
+        true
+    }
+}
+
+pub fn shutdown() {
+    with_app(|app| {
+        if !app.fullscreen
+            && !app.compact
+            && let Some(ui) = app.ui.upgrade()
+        {
+            let w = ui.window();
+            let size = w.size();
+            app.config.ui.window =
+                Some(orbit_config::WindowState { width: size.width, height: size.height, maximized: w.is_maximized() });
+        }
+        app.go_home();
+    });
+    APP.with(|cell| {
+        if let Some(app) = cell.borrow_mut().take() {
+            app.rt.shutdown_timeout(Duration::from_millis(500));
+        }
+    });
+}
+
+macro_rules! on {
+    ($o:expr, $setter:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {
+        $o.$setter(move |$($arg),*| {
+            with_app(|$app: &mut App| { $body; });
+        });
+    };
+}
+
+fn wire(o: &Orbit<'_>) {
+    on!(o, on_navigate, |app, screen| app.navigate(screen));
+    on!(o, on_dismiss_banner, |app| app.banner("", false));
+    on!(o, on_refresh_sources, |app| {
+        let ui = app.ui();
+        let keep = app.lists.selected_source(&ui).map(|s| s.id);
+        app.refresh_sources(keep);
+    });
+    on!(o, on_refresh_audio_apps, |app| {
+        let ui = app.ui();
+        app.lists.refresh_audio(&ui);
+    });
+    on!(o, on_toggle_audio_app, |app, index| {
+        let ui = app.ui();
+        app.lists.toggle_audio(&ui, index);
+    });
+    on!(o, on_save_settings, |app| app.save_settings());
+    on!(o, on_set_theme, |app, i| app.set_theme(i));
+    on!(o, on_set_custom_accent, |app, hex| app.set_custom_accent(&hex));
+    on!(o, on_set_custom_light, |app, on| app.set_custom_light(on));
+    on!(o, on_shortcut_captured, |app, i, text, ctrl, alt, shift| app.shortcut_captured(i, &text, ctrl, alt, shift));
+    on!(o, on_reset_shortcuts, |app| app.reset_shortcuts());
+    on!(o, on_open_app_folder, |app| app.open_app_folder());
+    on!(o, on_open_hevc_store, |app| app.open_hevc_store());
+    on!(o, on_window_minimize, |app| app.ui().window().set_minimized(true));
+    on!(o, on_window_maximize_toggle, |app| app.window_maximize_toggle());
+    on!(o, on_window_close, |app| app.window_close());
+    on!(o, on_window_resized, |app| app.window_changed());
+    on!(o, on_welcome_done, |app| app.welcome_done());
+    on!(o, on_edit_name, |app| app.edit_name());
+    on!(o, on_startup_accept, |app| {
+        #[cfg(windows)]
+        let found = crate::startup::detect();
+        #[cfg(not(windows))]
+        let found = None;
+        app.startup_answer(found);
+    });
+    on!(o, on_startup_decline, |app| app.startup_answer(None));
+    on!(o, on_firewall_answer, |app, allow| {
+        app.config.startup.firewall_asked = true;
+        app.persist();
+        app.orbit_set(|o| o.set_firewall_prompt(false));
+        if allow {
+            app.allow_firewall();
+        }
+    });
+    on!(o, on_startup_pick, |app| {
+        #[cfg(windows)]
+        if let Some(p) = app.pick_startup_program() {
+            app.startup_answer(Some(p));
+        }
+    });
+    on!(o, on_startup_clear, |app| {
+        app.config.startup.open_with = None;
+        app.persist();
+        app.publish_startup();
+    });
+    on!(o, on_set_start_with_windows, |app, on| {
+        #[cfg(windows)]
+        let ok = crate::startup::set_with_windows(on);
+        #[cfg(not(windows))]
+        let ok = false;
+        if ok {
+            app.config.startup.with_windows = on;
+            app.persist();
+        } else {
+            app.toast(tr!("Não foi possível alterar a inicialização com o Windows."));
+        }
+        app.publish_startup();
+    });
+    on!(o, on_paste_invite, |app| match clipboard_invite() {
+        Some(invite) => app.orbit_set(|o| {
+            o.set_join_invite(invite.into());
+            o.set_join_error(SharedString::new());
+            o.set_join_hint(tr!("Convite colado.").into());
+        }),
+        None => app.orbit_set(|o| {
+            o.set_join_hint(SharedString::new());
+            o.set_join_error(tr!("A área de transferência não tem um convite do Orbit (orbit://…).").into());
+        }),
+    });
+    on!(o, on_set_ui_zoom, |app, i| app.set_ui_zoom(i));
+    on!(o, on_set_ui_corners, |app, i| app.set_ui_corners(i));
+    on!(o, on_set_ui_font, |app, i| app.set_ui_font(i));
+    on!(o, on_set_ui_motion, |app, on| {
+        app.config.ui.motion = on;
+        app.apply_theme();
+    });
+    on!(o, on_set_ui_sounds, |app, on| {
+        app.config.ui.sounds = on;
+        app.persist();
+        app.sound(SoundKind::Join);
+    });
+    on!(o, on_set_ui_language, |app, i| app.set_language(i));
+    on!(o, on_set_ui_sound_level, |app, i| {
+        app.config.ui.sound_level = i.clamp(0, 2) as u8;
+        app.persist();
+        app.sound(SoundKind::Join);
+    });
+    on!(o, on_set_ui_tile_names, |app, on| {
+        app.config.ui.tile_names = on;
+        app.publish_appearance();
+        app.persist();
+    });
+    o.on_room_key(|text| with_app(|app| app.room_key(&text)).unwrap_or(false));
+    on!(o, on_volume_changed, |app, v| {
+        let v = v.clamp(0.0, 1.0);
+        app.config.playback.volume = v;
+        #[cfg(windows)]
+        if let Some(stage) = crate::stage::stage_mut(app) {
+            stage.set_volume(v);
+        }
+    });
+    on!(o, on_toggle_fullscreen, |app| {
+        let on = !app.fullscreen;
+        app.set_fullscreen(on);
+    });
+    on!(o, on_panel_toggled, |app, visible| app.config.ui.side_panel = visible);
+    on!(o, on_diagnostics_toggled, |app, visible| {
+        app.config.diagnostics.show_overlay = visible;
+        if !visible {
+            app.publish_diagnostics(Vec::new());
+        }
+    });
+    on!(o, on_toggle_compact, |app| {
+        let on = !app.compact;
+        app.set_compact(on);
+    });
+    on!(o, on_allow_firewall, |app| app.allow_firewall());
+    on!(o, on_confirm_accepted, |app| {
+        if let Some(a) = app.pending_confirm.take() {
+            app.perform(a);
+        }
+    });
+    on!(o, on_confirm_alt_accepted, |app| {
+        let Some(action) = app.pending_confirm.take() else { return };
+        app.orbit_set(|o| o.set_confirm_open(false));
+        #[cfg(windows)]
+        crate::host::hand_over(app, matches!(action, Confirm::ExitApp));
+        #[cfg(not(windows))]
+        let _ = action;
+    });
+    on!(o, on_confirm_dismissed, |app| {
+        app.pending_confirm = None;
+        app.orbit_set(|o| o.set_confirm_open(false));
+    });
+    on!(o, on_tile_resized, |app, id, w, h| {
+        #[cfg(windows)]
+        crate::stage::tile_resized(app, id, w, h);
+        let _ = (id, w, h);
+    });
+
+    #[cfg(windows)]
+    {
+        on!(o, on_create_room, |app| crate::host::create(app));
+        on!(o, on_regenerate_invite, |app| crate::host::regenerate_invite(app));
+        on!(o, on_toggle_share, |app| crate::share::toggle(app));
+        on!(o, on_open_stream_settings, |app| crate::share::open_settings(app));
+        on!(o, on_apply_stream_settings, |app| crate::share::apply_settings(app));
+        on!(o, on_toggle_watch, |app, id| crate::stage::toggle_watch(app, id));
+        on!(o, on_tile_volume, |app, id, v| crate::stage::tile_volume(app, id, v));
+        on!(o, on_tile_mute, |app, id| crate::stage::tile_mute(app, id));
+        on!(o, on_zoom_tile, |app, id| crate::stage::zoom_tile(app, id));
+        on!(o, on_watch_all, |app| crate::stage::watch_all(app));
+        on!(o, on_focus_tile, |app, id| crate::stage::focus_tile(app, id));
+        on!(o, on_set_layout, |app, grid| crate::stage::set_layout(app, grid));
+        on!(o, on_stop_presenter, |app, id| crate::host::stop_presenter(app, id));
+        on!(o, on_set_guest_sharing, |app, on| crate::host::set_guest_sharing(app, on));
+        on!(o, on_remove_participant, |app, id| crate::host::remove(app, id));
+        on!(o, on_copy_invite, |app| crate::host::copy_invite(app));
+        on!(o, on_quick_room, |app| crate::host::quick(app));
+        on!(o, on_close_room, |app| app.request(Confirm::CloseRoom));
+        on!(o, on_join_room, |app| crate::viewer::join(app));
+        on!(o, on_leave_room, |app| app.request(Confirm::CloseRoom));
+    }
+    #[cfg(not(windows))]
+    {
+        on!(o, on_create_room, |app| {
+            let msg = app.not_supported();
+            app.orbit_set(|o| o.set_create_error(msg.into()));
+        });
+        on!(o, on_join_room, |app| {
+            let msg = app.not_supported();
+            app.orbit_set(|o| o.set_join_error(msg.into()));
+        });
+        on!(o, on_leave_room, |app| app.go_home());
+        on!(o, on_close_room, |app| app.go_home());
+    }
+}
+
+/// The model already shows exactly these rows. Replacing a model rebuilds
+/// its elements (and drops their hover state), so the once-a-second refresh
+/// only swaps what changed.
+pub fn same<T: Clone + PartialEq + 'static>(model: &slint::ModelRc<T>, rows: &[T]) -> bool {
+    use slint::Model;
+    model.row_count() == rows.len() && rows.iter().enumerate().all(|(i, r)| model.row_data(i).as_ref() == Some(r))
+}

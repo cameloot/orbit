@@ -1,0 +1,72 @@
+// Design tokens. All colors, sizes and spacing come from here.
+// Colors are set at startup from the chosen theme (src/theme.rs); the values
+// below are the default dark palette.
+
+export global Theme {
+    // Surfaces (graphite)
+    in-out property <color> bg: #111214;
+    in-out property <color> surface: #17181b;
+    in-out property <color> surface-raised: #1c1e22;
+    in-out property <color> surface-hover: #22242a;
+    in-out property <color> surface-pressed: #272a30;
+    in-out property <color> video-bg: #0a0a0b;
+
+    // Lines
+    in-out property <color> border: #26292e;
+    in-out property <color> border-strong: #33373d;
+    in-out property <color> focus: #4a83e8;
+
+    // Text
+    in-out property <color> text: #e8e9eb;
+    in-out property <color> text-muted: #9a9ea6;
+    in-out property <color> text-faint: #676c74;
+
+    // Accent and status
+    in-out property <color> accent: #3b78e0;
+    in-out property <color> accent-hover: #4a85ea;
+    in-out property <color> accent-pressed: #326bcc;
+    in-out property <color> accent-subtle: #3b78e01f;
+    in-out property <color> on-accent: #ffffff;
+    in-out property <color> danger: #e0574f;
+    in-out property <color> danger-subtle: #e0574f1a;
+    in-out property <color> success: #3aa876;
+    in-out property <color> warning: #c99a2e;
+    in-out property <color> idle: #5a5f67;
+    // Accent-tinted text on subtle accent backgrounds (badges, tags).
+    in-out property <color> accent-text: #8db3f5;
+    in-out property <color> selection: #3b78e066;
+    in-out property <color> knob: #c9cbcf;
+
+    // Personalization (Configurações › Aparência)
+    in-out property <float> roundness: 1;
+    in-out property <bool> motion: true;
+    in-out property <string> font-family: "Segoe UI";
+
+    // Radii
+    out property <length> radius-s: 4px * roundness;
+    out property <length> radius-m: 6px * roundness;
+    out property <length> radius-l: 12px * roundness;
+
+    // Spacing scale
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 24px;
+    out property <length> space-6: 32px;
+    out property <length> space-7: 48px;
+
+    // Type scale
+    out property <length> text-xs: 11px;
+    out property <length> text-s: 12px;
+    out property <length> text-m: 13px;
+    out property <length> text-l: 15px;
+    out property <length> text-xl: 20px;
+    out property <length> text-xxl: 26px;
+
+    // Control metrics
+    out property <length> control-height: 34px;
+    out property <length> topbar-height: 44px;
+
+    out property <duration> quick: motion ? 110ms : 0ms;
+}

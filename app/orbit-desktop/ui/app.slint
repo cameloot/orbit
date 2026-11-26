@@ -1,0 +1,371 @@
+import { Theme } from "theme.slint";
+import { Orbit, Screen, CaptureSource, Participant, RoomStatus, SourceKind, AdapterItem, AudioAppItem, DiagLine, Tile, ScreenCard, ShortcutRow, Swatch } from "state.slint";
+import { Button, ButtonKind, IconButton } from "widgets/controls.slint";
+import { Icon, Icons, OrbitMark } from "widgets/icon.slint";
+import { HomeScreen } from "screens/home.slint";
+import { WelcomeScreen } from "screens/welcome.slint";
+import { HelpDialog } from "screens/help.slint";
+import { CreateRoomScreen } from "screens/create-room.slint";
+import { JoinRoomScreen } from "screens/join-room.slint";
+import { RoomScreen } from "screens/room.slint";
+import { SettingsScreen } from "screens/settings.slint";
+
+export { Theme, Orbit, Screen, CaptureSource, Participant, RoomStatus, SourceKind, AdapterItem, AudioAppItem, DiagLine, Tile, ScreenCard, ShortcutRow, Swatch }
+
+component TitleButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tooltip;
+    in property <bool> danger;
+    callback clicked;
+
+    width: 46px;
+    background: touch.pressed
+        ? (root.danger ? #c50f1f : Theme.surface-pressed)
+        : touch.has-hover ? (root.danger ? #e81123 : Theme.surface-hover) : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: tooltip;
+
+    Icon {
+        source: root.icon;
+        size: 16px;
+        color: touch.has-hover && root.danger ? #ffffff : touch.has-hover ? Theme.text : Theme.text-muted;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Orbit's own title bar (the window has no system frame): drag to move,
+// double-click to maximize, Windows snap still works.
+component TitleBar inherits Rectangle {
+    height: Theme.topbar-height;
+    background: Theme.bg;
+
+    // Home and welcome show the big logo: the bar stays empty there.
+    property <bool> bare: Orbit.screen == Screen.home || Orbit.screen == Screen.welcome;
+
+    WindowMoveArea {
+        width: 100%;
+        height: 100%;
+
+        TouchArea {
+            double-clicked => { Orbit.window-maximize-toggle(); }
+        }
+
+        HorizontalLayout {
+            padding-left: Theme.space-4;
+            spacing: Theme.space-2;
+
+            HorizontalLayout {
+                spacing: Theme.space-2 + 2px;
+                alignment: start;
+                horizontal-stretch: 1;
+                visible: !root.bare;
+                VerticalLayout {
+                    alignment: center;
+                    OrbitMark { size: 18px; }
+                }
+                Text {
+                    text: "ORBIT";
+                    color: Theme.text;
+                    font-size: Theme.text-m;
+                    font-weight: 600;
+                    letter-spacing: 2.4px;
+                    vertical-alignment: center;
+                }
+                if Orbit.screen == Screen.room && Orbit.room.live: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 20px;
+                        width: chip.preferred-width + 16px;
+                        border-radius: 10px;
+                        background: Orbit.room.is-host ? Theme.danger-subtle : Theme.accent-subtle;
+                        chip := Text {
+                            text: Orbit.room.is-host ? @tr("transmitindo") : @tr("assistindo");
+                            color: Orbit.room.is-host ? Theme.danger : Theme.accent-text;
+                            font-size: Theme.text-xs;
+                            font-weight: 600;
+                        }
+                    }
+                }
+            }
+
+            if Orbit.screen == Screen.create-room || Orbit.screen == Screen.join-room: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.gear;
+                    tooltip: @tr("Configurações");
+                    clicked => { Orbit.navigate(Screen.settings); }
+                }
+            }
+
+            HorizontalLayout {
+                TitleButton {
+                    icon: Icons.win-minimize;
+                    tooltip: @tr("Minimizar");
+                    clicked => { Orbit.window-minimize(); }
+                }
+                TitleButton {
+                    icon: Orbit.window-maximized ? Icons.win-restore : Icons.win-maximize;
+                    tooltip: Orbit.window-maximized ? @tr("Restaurar") : @tr("Maximizar");
+                    clicked => { Orbit.window-maximize-toggle(); }
+                }
+                TitleButton {
+                    icon: Icons.close;
+                    tooltip: @tr("Fechar");
+                    danger: true;
+                    clicked => { Orbit.window-close(); }
+                }
+            }
+        }
+    }
+}
+
+// One-time question with up to three answers (first-run setup).
+component AskDialog inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    in property <string> primary;
+    in property <string> secondary;
+    in property <string> dismiss;
+    callback primary-clicked();
+    callback secondary-clicked();
+    callback dismissed();
+
+    background: #000000a6;
+    TouchArea { }
+    Rectangle {
+        width: min(460px, root.width - 2 * Theme.space-6);
+        height: body.preferred-height;
+        border-radius: Theme.radius-l;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+        body := VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-3;
+            HorizontalLayout {
+                spacing: Theme.space-3;
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: Theme.accent-subtle;
+                    Icon { source: root.icon; color: Theme.accent-text; size: 18px; }
+                }
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: Theme.text-l;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+            Text {
+                text: root.text;
+                color: Theme.text-muted;
+                font-size: Theme.text-m;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                padding-top: Theme.space-2;
+                spacing: Theme.space-2;
+                alignment: end;
+                Button {
+                    text: root.dismiss;
+                    kind: ButtonKind.ghost;
+                    clicked => { root.dismissed(); }
+                }
+                if root.secondary != "": Button {
+                    text: root.secondary;
+                    kind: ButtonKind.secondary;
+                    clicked => { root.secondary-clicked(); }
+                }
+                if root.primary != "": Button {
+                    text: root.primary;
+                    kind: ButtonKind.primary;
+                    clicked => { root.primary-clicked(); }
+                }
+            }
+        }
+    }
+}
+
+component ConfirmDialog inherits Rectangle {
+    background: #000000a6;
+    forward-focus: keys;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { Orbit.confirm-dismissed(); return accept; }
+            if (e.text == Key.Return) { Orbit.confirm-accepted(); return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        width: min(480px, root.width - 2 * Theme.space-6);
+        height: body.preferred-height;
+        border-radius: 8px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+        body := VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-3;
+            Text {
+                text: Orbit.confirm-title;
+                color: Theme.text;
+                font-size: Theme.text-l;
+                font-weight: 600;
+            }
+            Text {
+                text: Orbit.confirm-text;
+                color: Theme.text-muted;
+                font-size: Theme.text-m;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                padding-top: Theme.space-3;
+                spacing: Theme.space-3;
+                alignment: end;
+                Button {
+                    text: @tr("Cancelar");
+                    kind: ButtonKind.ghost;
+                    clicked => { Orbit.confirm-dismissed(); }
+                }
+                Button {
+                    text: Orbit.confirm-action;
+                    kind: ButtonKind.danger;
+                    clicked => { Orbit.confirm-accepted(); }
+                }
+                if Orbit.confirm-alt != "": Button {
+                    text: Orbit.confirm-alt;
+                    kind: ButtonKind.primary;
+                    clicked => { Orbit.confirm-alt-accepted(); }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: Orbit.screen == Screen.room && Orbit.room.live ? (Orbit.room.is-host ? @tr("Orbit · transmitindo") : @tr("Orbit · assistindo")) : "Orbit";
+    icon: @image-url("../assets/orbit.png");
+    preferred-width: 1180px;
+    preferred-height: 740px;
+    // The floating window keeps its own limits (proportion, max size).
+    min-width: Orbit.compact ? 200px : 940px;
+    min-height: Orbit.compact ? 100px : 600px;
+    always-on-top: Orbit.compact;
+    background: Theme.bg;
+    no-frame: true;
+    resize-border-width: Orbit.window-maximized || Orbit.fullscreen ? 0px : 6px;
+    default-font-family: Theme.font-family;
+    default-font-size: Theme.text-m;
+
+    // Keyboard navigation for the non-room screens: Esc goes back,
+    // Enter confirms, Ctrl+S saves settings.
+    changed width => { Orbit.window-resized(); }
+    changed height => { Orbit.window-resized(); }
+
+    property <Screen> current: Orbit.screen;
+    changed current => {
+        if (self.current != Screen.room) { nav.focus(); }
+    }
+    init => { nav.focus(); }
+
+    nav := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape && Orbit.screen != Screen.home && Orbit.screen != Screen.room) {
+                if (!Orbit.create-busy && !Orbit.join-busy) { Orbit.navigate(Screen.home); }
+                return accept;
+            }
+            if (e.text == Key.Return) {
+                if (Orbit.screen == Screen.create-room && !Orbit.create-busy) { Orbit.create-room(); return accept; }
+                if (Orbit.screen == Screen.join-room && !Orbit.join-busy) { Orbit.join-room(); return accept; }
+            }
+            if (e.text == Key.F1) {
+                Orbit.help-open = !Orbit.help-open;
+                return accept;
+            }
+            if (e.modifiers.control && (e.text == "s" || e.text == "S") && Orbit.screen == Screen.settings) {
+                Orbit.save-settings();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            if !Orbit.immersive: TitleBar { }
+
+            Rectangle {
+                vertical-stretch: 1;
+                if Orbit.screen == Screen.welcome: WelcomeScreen { }
+                if Orbit.screen == Screen.home: HomeScreen { }
+                if Orbit.screen == Screen.create-room: CreateRoomScreen { }
+                if Orbit.screen == Screen.join-room: JoinRoomScreen { }
+                if Orbit.screen == Screen.room: RoomScreen {
+                    init => { self.grab-focus(); }
+                }
+                if Orbit.screen == Screen.settings: SettingsScreen { }
+            }
+        }
+    }
+
+    // Thin edge where the system does not round and outline the window
+    // (Windows 10).
+    if Orbit.window-edge && !Orbit.window-maximized && !Orbit.fullscreen: Rectangle {
+        border-width: 1px;
+        border-color: Theme.border-strong;
+    }
+
+    if Orbit.firewall-prompt && Orbit.screen == Screen.home: AskDialog {
+        width: parent.width;
+        height: parent.height;
+        icon: Icons.lock;
+        title: @tr("Liberar o Orbit no Firewall?");
+        text: @tr("Para seus amigos conseguirem entrar nas salas que você criar, o Firewall do Windows precisa permitir o Orbit. O Windows vai pedir uma confirmação de administrador, só desta vez. A regra vale só para o Orbit; dá para fazer depois em Configurações › Rede.");
+        primary: @tr("Liberar agora");
+        dismiss: @tr("Agora não");
+        primary-clicked => { Orbit.firewall-answer(true); }
+        dismissed => { Orbit.firewall-answer(false); }
+    }
+
+    if Orbit.startup-prompt && !Orbit.firewall-prompt && Orbit.screen == Screen.home: AskDialog {
+        width: parent.width;
+        height: parent.height;
+        icon: Icons.network;
+        title: Orbit.startup-detected != ""
+            ? @tr("Abrir o {} junto com o Orbit?", Orbit.startup-detected)
+            : @tr("Usa um programa de rede privada?");
+        text: Orbit.startup-detected != ""
+            ? @tr("Assim a rede já fica pronta quando você abre o Orbit. Se ele já estiver aberto, nada acontece. Dá para mudar em Configurações › Aplicativo.")
+            : @tr("O Orbit pode abri-lo junto (Radmin VPN, Tailscale…), para a rede já estar pronta. Dá para mudar em Configurações › Aplicativo.");
+        primary: Orbit.startup-detected != "" ? @tr("Sim, abrir junto") : "";
+        secondary: Orbit.startup-detected != "" ? @tr("Outro programa…") : @tr("Escolher programa…");
+        dismiss: @tr("Não, obrigado");
+        primary-clicked => { Orbit.startup-accept(); }
+        secondary-clicked => { Orbit.startup-pick(); }
+        dismissed => { Orbit.startup-decline(); }
+    }
+
+    if Orbit.help-open: HelpDialog {
+        width: parent.width;
+        height: parent.height;
+        init => { self.focus(); }
+    }
+
+    if Orbit.confirm-open: ConfirmDialog {
+        width: parent.width;
+        height: parent.height;
+        init => { self.focus(); }
+    }
+}

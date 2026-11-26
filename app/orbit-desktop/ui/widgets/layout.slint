@@ -1,0 +1,117 @@
+import { Theme } from "../theme.slint";
+import { IconButton } from "controls.slint";
+import { Icons } from "icon.slint";
+
+export component PageHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    callback back();
+
+    spacing: Theme.space-3;
+    alignment: start;
+
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.arrow-left;
+            tooltip: @tr("Voltar");
+            clicked => { root.back(); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.text-xl;
+            font-weight: 600;
+        }
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            color: Theme.text-muted;
+            font-size: Theme.text-m;
+        }
+    }
+}
+
+// A titled group of fields, separated from the previous group by a hairline.
+export component Section inherits VerticalLayout {
+    in property <string> title;
+    in property <bool> first;
+
+    spacing: Theme.space-4;
+    padding-top: first ? 0px : Theme.space-5;
+
+    if !root.first: Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+    Text {
+        text: root.title;
+        color: Theme.text-faint;
+        font-size: Theme.text-xs;
+        font-weight: 600;
+        letter-spacing: 0.8px;
+    }
+    @children
+}
+
+// Label + optional helper text above a control.
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> helper;
+
+    spacing: Theme.space-2;
+
+    Text {
+        text: root.label;
+        color: Theme.text;
+        font-size: Theme.text-m;
+        font-weight: 500;
+    }
+    @children
+    if root.helper != "": Text {
+        text: root.helper;
+        color: Theme.text-faint;
+        font-size: Theme.text-s;
+        wrap: word-wrap;
+    }
+}
+
+// Label on the left, control on the right. For toggles and read-only values.
+export component InlineField inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> helper;
+
+    spacing: Theme.space-4;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: Theme.text-m;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+        if root.helper != "": Text {
+            text: root.helper;
+            color: Theme.text-faint;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+export component ReadOnlyValue inherits Text {
+    color: Theme.text-muted;
+    font-size: Theme.text-m;
+    horizontal-alignment: right;
+}

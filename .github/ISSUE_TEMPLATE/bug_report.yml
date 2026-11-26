@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Portuguese is fine. For security problems, do not open an issue: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a room on network ...
+        2. Share ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Orbit version
+      description: Shown in the bottom right corner of the home screen.
+      placeholder: "0.16.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows version and GPU
+      placeholder: "Windows 11 24H2, RTX 3060"
+    validations:
+      required: true
+  - type: input
+    id: network
+    attributes:
+      label: Network
+      placeholder: "Radmin VPN, Tailscale, same LAN..."
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or recording
+      description: If the problem is visible or audible, a print or a short video helps a lot.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Attach orbit.log from %APPDATA%\Orbit (Settings › Diagnostics › Open folder). It never contains invites or keys.

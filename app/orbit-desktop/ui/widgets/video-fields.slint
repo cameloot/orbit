@@ -1,0 +1,67 @@
+import { Theme } from "../theme.slint";
+import { Segmented, TextField } from "controls.slint";
+import { Field } from "layout.slint";
+
+// Resolution / frame rate / bitrate controls shared by Create Room and Settings.
+export component VideoFields inherits VerticalLayout {
+    in-out property <int> resolution;
+    in-out property <int> fps;
+    in-out property <int> bitrate;
+    in-out property <string> custom-mbps;
+    in-out property <int> profile;
+
+    spacing: Theme.space-5;
+
+    Field {
+        label: @tr("Resolução");
+        Segmented {
+            options: ["1280 × 720", "1920 × 1080", @tr("Nativa")];
+            selected <=> root.resolution;
+        }
+    }
+    Field {
+        label: @tr("Taxa de quadros");
+        helper: root.fps == 2 ? @tr("Acompanha a taxa da fonte quando a captura permitir.") : "";
+        Segmented {
+            options: ["30 FPS", "60 FPS", @tr("Origem")];
+            selected <=> root.fps;
+        }
+    }
+    Field {
+        label: @tr("Taxa de bits");
+        helper: root.bitrate == 3 ? @tr("Entre 2 e 100 Mbps. Taxa máxima, ajustada sozinha se a conexão apertar.") : @tr("Taxa máxima. Se a conexão de alguém apertar, ela é ajustada sozinha.");
+        Segmented {
+            options: ["12 Mbps", "20 Mbps", "35 Mbps", @tr("Personalizada")];
+            selected <=> root.bitrate;
+        }
+        if root.bitrate == 3: HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            TextField {
+                width: 120px;
+                text <=> root.custom-mbps;
+                placeholder: @tr("Ex.: 25");
+                input-type: number;
+                max-length: 3;
+            }
+            Text {
+                text: "Mbps";
+                color: Theme.text-muted;
+                font-size: Theme.text-m;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Field {
+        label: @tr("Prioridade");
+        helper: root.profile == 1
+            ? @tr("Mantém a resolução e a nitidez (ótimo para texto e pixel art). Com internet fraca, reduz a taxa antes de reduzir a imagem e aceita um pouco mais de atraso.")
+            : root.profile == 2
+            ? @tr("Menor atraso possível: reage na hora quando a conexão de alguém aperta.")
+            : @tr("Reduz um pouco a taxa quando a conexão aperta e só então passa para a versão leve.");
+        Segmented {
+            options: [@tr("Equilibrado"), @tr("Qualidade máxima"), @tr("Fluidez")];
+            selected <=> root.profile;
+        }
+    }
+}

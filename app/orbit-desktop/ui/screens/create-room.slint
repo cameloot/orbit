@@ -1,0 +1,153 @@
+import { Theme } from "../theme.slint";
+import { Orbit, Screen } from "../state.slint";
+import { Button, ButtonKind, TextField, Toggle } from "../widgets/controls.slint";
+import { PageHeader, Section, Field, InlineField } from "../widgets/layout.slint";
+import { VideoFields } from "../widgets/video-fields.slint";
+import { AdapterPicker, AudioPicker, SourcePicker } from "../widgets/pickers.slint";
+
+export component CreateRoomScreen inherits Rectangle {
+    VerticalLayout {
+        Flickable {
+            vertical-stretch: 1;
+            content-height: column.preferred-height;
+
+            HorizontalLayout {
+                alignment: center;
+                column := VerticalLayout {
+                    width: min(640px, root.width - 2 * Theme.space-6);
+                    padding-top: Theme.space-5;
+                    padding-bottom: Theme.space-6;
+                    spacing: Theme.space-5;
+                    alignment: start;
+
+                    PageHeader {
+                        title: @tr("Criar sala");
+                        back => { Orbit.navigate(Screen.home); }
+                    }
+
+                    Section {
+                        title: @tr("VOCÊ");
+                        first: true;
+                        Field {
+                            label: @tr("Seu nome");
+                            helper: @tr("Exibido para os participantes. Não é usado como identificação.");
+                            TextField {
+                                text <=> Orbit.create-name;
+                                placeholder: @tr("Como os outros vão ver você");
+                                max-length: 32;
+                                accepted => { Orbit.create-room(); }
+                            }
+                        }
+                    }
+
+                    Section {
+                        title: @tr("O QUE COMPARTILHAR");
+                        SourcePicker { }
+                        InlineField {
+                            label: @tr("Mostrar o cursor do mouse");
+                            Toggle { checked <=> Orbit.create-cursor; }
+                        }
+                    }
+
+                    Section {
+                        title: @tr("REDE");
+                        Text {
+                            text: @tr("Escolha a rede pela qual seus amigos vão se conectar. A sala só aceita conexões neste endereço e apenas enquanto estiver aberta.");
+                            color: Theme.text-muted;
+                            font-size: Theme.text-s;
+                            wrap: word-wrap;
+                        }
+                        AdapterPicker { }
+                        HorizontalLayout {
+                            spacing: Theme.space-3;
+                            Text {
+                                text: Orbit.firewall-ok
+                                    ? @tr("O Firewall do Windows já permite que seus amigos entrem.")
+                                    : @tr("Se seus amigos não conseguirem entrar, libere o Orbit no Firewall do Windows (a Radmin VPN costuma ser tratada como rede pública).");
+                                color: Theme.text-faint;
+                                font-size: Theme.text-xs;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            if !Orbit.firewall-ok: Button {
+                                text: @tr("Liberar no Firewall");
+                                kind: ButtonKind.secondary;
+                                clicked => { Orbit.allow-firewall(); }
+                            }
+                            if Orbit.firewall-ok: Text {
+                                text: @tr("✓ Liberado no Firewall");
+                                color: Theme.success;
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Section {
+                        title: @tr("VÍDEO");
+                        VideoFields {
+                            resolution <=> Orbit.create-resolution;
+                            fps <=> Orbit.create-fps;
+                            bitrate <=> Orbit.create-bitrate;
+                            custom-mbps <=> Orbit.create-custom-mbps;
+                            profile <=> Orbit.create-profile;
+                        }
+                    }
+
+                    Section {
+                        title: @tr("ÁUDIO");
+                        AudioPicker { }
+                    }
+
+                    Section {
+                        title: @tr("AO CRIAR");
+                        InlineField {
+                            label: @tr("Começar a transmitir imediatamente");
+                            helper: @tr("O convite é copiado automaticamente para você colar no chat.");
+                            Toggle { checked <=> Orbit.create-autostart; }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 64px;
+            background: Theme.bg;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    width: min(640px, root.width - 2 * Theme.space-6);
+                    spacing: Theme.space-3;
+                    padding-top: (64px - Theme.control-height) / 2;
+                    padding-bottom: (64px - Theme.control-height) / 2;
+                    Text {
+                        text: Orbit.create-error;
+                        color: Theme.danger;
+                        font-size: Theme.text-s;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: @tr("Cancelar");
+                        kind: ButtonKind.ghost;
+                        clicked => { Orbit.navigate(Screen.home); }
+                    }
+                    Button {
+                        text: Orbit.create-busy ? @tr("Criando…") : @tr("Criar sala");
+                        kind: ButtonKind.primary;
+                        enabled: !Orbit.create-busy;
+                        clicked => { Orbit.create-room(); }
+                    }
+                }
+            }
+        }
+    }
+}

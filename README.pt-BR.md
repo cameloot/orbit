@@ -1,0 +1,64 @@
+# Orbit
+
+[English](README.md)
+
+O Orbit serve para assistir à tela de um amigo como se vocês estivessem lado a lado. Uma pessoa cria a sala e manda o convite; quem entra pode compartilhar uma tela, uma janela ou um jogo, com o som do aplicativo que escolher. O vídeo vai direto de um PC para os outros pela rede privada de vocês, sem conta e sem servidor no meio do caminho.
+
+Ele só compartilha tela. Não tem chat de voz e nunca mexe no microfone, não manda dados de uso para lugar nenhum e ninguém que esteja assistindo consegue controlar o seu computador.
+
+## Download
+
+**[Orbit para Windows (instalador)](https://github.com/Cameloot/orbit/releases/latest/download/Orbit-Setup.exe)**
+
+Todas as versões ficam na [página de releases](https://github.com/Cameloot/orbit/releases), com um zip portátil e o SHA-256 do instalador, caso você queira conferir o arquivo antes de abrir. A instalação é só para o seu usuário e não pede permissão de administrador.
+
+Precisa de Windows 10 (1903 ou mais novo) ou Windows 11, 64 bits. Para mandar o som de um aplicativo só, é preciso Windows 11 ou Windows 10 build 20348. Todo mundo da sala tem que estar na mesma rede privada (Radmin VPN, Tailscale, ZeroTier...) e na mesma versão do Orbit.
+
+## Como funciona
+
+1. O anfitrião clica em **Criar sala**, escolhe o que compartilhar e por qual rede. O convite já vai para a área de transferência.
+2. Os amigos colam o convite em **Entrar em sala**.
+3. Dentro da sala, qualquer um pode compartilhar. As telas aparecem como cartões: dá para assistir uma, várias lado a lado ou todas. Cada tela tem o próprio volume.
+
+Na primeira vez que você abre o Orbit, ele pergunta se pode criar uma regra no Firewall do Windows, para os amigos conseguirem entrar nas suas salas. O Windows pede confirmação uma vez só.
+
+## O que ele faz
+
+- Captura um monitor, uma janela ou um jogo pelo Windows Graphics Capture e codifica na placa de vídeo (NVENC, AMF ou Quick Sync, em H.264 ou HEVC).
+- Manda só o som dos aplicativos que você marcar. Apps de conversa como Discord e WhatsApp nunca entram, e se não der para isolar o som o Orbit avisa em vez de pegar mais.
+- Se adapta à internet de cada um. Uma conexão fraca primeiro recebe menos bits na mesma resolução e depois uma versão mais leve, sem atrapalhar os outros.
+- Três prioridades ao compartilhar: Equilibrado, Qualidade máxima (mantém a nitidez para texto e pixel art) e Fluidez (menor atraso).
+- Criptografa tudo com TLS 1.3 sobre QUIC. O convite carrega a impressão digital da chave do anfitrião, então ninguém consegue se passar pela sala. O anfitrião pode remover qualquer pessoa e trocar o convite.
+- Janela flutuante, tela cheia, atalhos de teclado, temas, ícone na bandeja e interface em português ou inglês, seguindo o Windows (dá para trocar nas configurações).
+
+O que ele não faz: não burla DRM. Netflix, Disney+ e parecidos aparecem pretos em qualquer captura, e o Orbit avisa quando isso acontece.
+
+## Compilando
+
+Você precisa de Windows 10 ou 11, do [Rust](https://rustup.rs) estável e das ferramentas de compilação do MSVC.
+
+```powershell
+cargo build -p orbit-desktop --release
+```
+
+O programa sai em `target\release\orbit.exe`. Para gerar o zip e, com o [Inno Setup](https://jrsoftware.org/isinfo.php) instalado, o instalador:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+```
+
+Mais detalhes em [docs/BUILD.md](docs/BUILD.md). A arquitetura está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), e as decisões de rede e segurança em [docs/NETWORK.md](docs/NETWORK.md) e [docs/SECURITY.md](docs/SECURITY.md).
+
+## Contribuindo
+
+Relatos de bug, ideias e pull requests são bem-vindos. Antes, dê uma lida no [CONTRIBUTING.md](CONTRIBUTING.md): ele explica o que cabe no projeto, como propor uma mudança e o que um PR precisa ter (prints ou um vídeo curto para qualquer coisa que dê para ver ou sentir). Toda mudança passa por revisão antes de entrar.
+
+Problemas de segurança devem ser relatados em particular, como explica o [SECURITY.md](SECURITY.md).
+
+## Licença
+
+O Orbit é software livre sob a [GNU General Public License v3.0](LICENSE). Você pode usar, estudar, modificar e compartilhar; se distribuir uma versão modificada, o código dela precisa ficar disponível sob a mesma licença.
+
+A interface é feita com [Slint](https://slint.dev), usado sob a licença Slint Royalty-free.
+
+<a href="https://slint.dev"><img alt="Made with Slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg#gh-light-mode-only" height="60"><img alt="Made with Slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg#gh-dark-mode-only" height="60"></a>

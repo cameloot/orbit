@@ -1,0 +1,27 @@
+//! Security primitives for Orbit rooms.
+//!
+//! Trust model:
+//! - The host generates a fresh certificate and a 256-bit secret per room.
+//! - The invite carries the certificate fingerprint (pinned by viewers) and the
+//!   secret. Whoever holds a valid, unexpired invite is authorized by the host.
+//! - Viewers prove possession of the secret with an HMAC over a TLS exporter
+//!   value, so the proof is bound to that TLS session and cannot be replayed
+//!   or relayed. The secret itself never crosses the wire.
+
+mod auth;
+mod cert;
+mod credential;
+mod invite;
+mod rate;
+mod tls;
+
+pub use auth::{AUTH_TAG_LEN, EXPORTER_LABEL, auth_tag, verify_auth_tag};
+pub use cert::{Fingerprint, HostIdentity};
+pub use credential::{RoomId, RoomSecret, SessionToken, random_bytes};
+pub use invite::{INVITE_PREFIX, Invite, InviteError};
+pub use rate::AdmissionLimiter;
+pub use tls::{ALPN, TlsError, client_config, server_config, server_name};
+
+#[derive(Debug, thiserror::Error)]
+#[error("secure random number generator failure")]
+pub struct RandomError;

@@ -1,0 +1,64 @@
+# Orbit
+
+[Português](README.pt-BR.md)
+
+Orbit lets you watch a friend's screen as if you were sitting next to them. One person opens a room, sends an invite, and everyone who joins can share a screen, a window or a game, with the sound of the app they picked. The video goes straight from one PC to the others over your private network. There are no accounts and no servers in the middle.
+
+It is a screen sharing app and nothing else. It has no voice chat and never touches the microphone, it sends no usage data anywhere, and nobody watching can control your computer.
+
+## Download
+
+**[Orbit for Windows (installer)](https://github.com/Cameloot/orbit/releases/latest/download/Orbit-Setup.exe)**
+
+Every release is on the [releases page](https://github.com/Cameloot/orbit/releases), with a portable zip and the SHA-256 of the installer if you want to check the file before running it. The installer works per user and does not ask for administrator rights.
+
+You need Windows 10 (1903 or newer) or Windows 11, 64 bit. Sending the sound of a single app needs Windows 11 or Windows 10 build 20348. Everyone in the room has to be on the same private network, like Radmin VPN, Tailscale or ZeroTier, and on the same Orbit version.
+
+## How it works
+
+1. The host clicks **Criar sala** (Create room), picks what to share and which network to use. The invite is copied to the clipboard.
+2. Friends paste the invite in **Entrar em sala** (Join room).
+3. In the room, anyone can share. Shared screens show up as cards; watch one, several side by side, or all of them. Each screen has its own volume.
+
+The first time you open Orbit it asks to add a Windows Firewall rule, so friends can reach the rooms you host. Windows asks for confirmation once.
+
+## What it does
+
+- Captures a monitor, a window or a game with Windows Graphics Capture, and encodes it on the GPU (NVENC, AMF or Quick Sync, H.264 or HEVC).
+- Sends only the sound of the apps you tick. Chat apps like Discord or WhatsApp are never captured, and if the sound cannot be isolated Orbit tells you instead of grabbing more.
+- Adjusts to each person's connection. A slow link first gets fewer bits at the same resolution, then a lighter version of the stream, and the others are not affected.
+- Three priorities when sharing: Balanced, Best quality (keeps sharpness for text and pixel art) and Smooth (lowest delay).
+- Encrypts everything with TLS 1.3 over QUIC. The invite carries the host's key fingerprint, so nobody can pretend to be the room. The host can remove anyone and replace the invite.
+- Floating window, fullscreen, keyboard shortcuts, themes, tray icon, and a Portuguese or English interface that follows Windows (changeable in the settings).
+
+What it does not do: it does not get around DRM. Netflix, Disney+ and similar apps show up black in any capture, and Orbit says so.
+
+## Building from source
+
+You need Windows 10 or 11, a recent stable [Rust](https://rustup.rs) toolchain and the MSVC build tools.
+
+```powershell
+cargo build -p orbit-desktop --release
+```
+
+The program ends up in `target\release\orbit.exe`. To produce the zip and, with [Inno Setup](https://jrsoftware.org/isinfo.php) installed, the installer:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+```
+
+More detail is in [docs/BUILD.md](docs/BUILD.md). The design is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the network and security choices in [docs/NETWORK.md](docs/NETWORK.md) and [docs/SECURITY.md](docs/SECURITY.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it explains what fits the project, how to propose a change and what a pull request needs (screenshots or a short recording for anything you can see or feel). Every change is reviewed before it is merged.
+
+Security problems should be reported privately, as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+Orbit is free software under the [GNU General Public License v3.0](LICENSE). You can use it, study it, change it and share it; if you distribute a modified version, its source has to be available under the same license.
+
+The interface is built with [Slint](https://slint.dev), used under the Slint Royalty-free License.
+
+<a href="https://slint.dev"><img alt="Made with Slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg#gh-light-mode-only" height="60"><img alt="Made with Slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg#gh-dark-mode-only" height="60"></a>
