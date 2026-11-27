@@ -24,7 +24,7 @@ pub struct AppConfig {
 }
 
 /// What happens when Orbit starts.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StartupConfig {
     /// Program opened together with Orbit (usually the private-network
@@ -36,6 +36,23 @@ pub struct StartupConfig {
     pub with_windows: bool,
     /// The "allow Orbit through the firewall?" question was answered.
     pub firewall_asked: bool,
+    /// Ask GitHub for a newer version when Orbit opens (only then).
+    pub check_updates: bool,
+    /// Version that ran last, to say "updated to X" once after an update.
+    pub last_version: String,
+}
+
+impl Default for StartupConfig {
+    fn default() -> Self {
+        Self {
+            open_with: None,
+            asked: false,
+            with_windows: false,
+            firewall_asked: false,
+            check_updates: true,
+            last_version: String::new(),
+        }
+    }
 }
 
 impl AppConfig {

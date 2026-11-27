@@ -252,15 +252,8 @@ impl Shared {
         (self.on_event)(HostEvent::Roster(roster));
     }
 
-    fn make_invite(&self, secret: &RoomSecret, expires_unix: u64) -> String {
-        Invite {
-            addr: self.local_addr,
-            room_id: self.room_id,
-            fingerprint: self.identity.fingerprint,
-            secret: secret.clone(),
-            expires_unix,
-        }
-        .encode()
+    fn make_invite(&self, secret: &RoomSecret) -> String {
+        Invite { addr: self.local_addr, pin: self.identity.pin(), secret: secret.clone() }.encode()
     }
 
     fn name_of(&self, st: &HostState, id: u32) -> String {
@@ -509,7 +502,8 @@ pub struct HostRoom {
 impl HostRoom {
     pub fn start(rt: &Handle, settings: HostSettings, on_event: EventSink<HostEvent>) -> Result<Self, HostError> {
         let identity = HostIdentity::generate().map_err(|_| HostError::Credentials)?;
-        let room_id = RoomId::generate().map_err(|_| HostError::Credentials)?;
+        // Derived from the certificate pin, so the invite need not carry it.
+        let room_id = identity.pin().room_id();
         let secret = RoomSecret::generate().map_err(|_| HostError::Credentials)?;
         let tuning = TransportTuning { idle_timeout: settings.idle_timeout };
         let endpoint = {
@@ -547,7 +541,7 @@ impl HostRoom {
         });
         {
             let mut st = shared.lock();
-            st.invite = shared.make_invite(&secret, expires);
+            st.invite = shared.make_invite(&secret);
             st.secrets.push(secret);
         }
         tracing::info!(addr = %local_addr, room = ?room_id, "room listening");
@@ -573,7 +567,7 @@ impl HostRoom {
     pub fn regenerate_invite(&self) -> Result<(), HostError> {
         let secret = RoomSecret::generate().map_err(|_| HostError::Credentials)?;
         let expires = unix_now() + self.shared.settings.invite_lifetime.as_secs();
-        let invite = self.shared.make_invite(&secret, expires);
+        let invite = self.shared.make_invite(&secret);
         {
             let mut st = self.shared.lock();
             st.secrets.push(secret);

@@ -108,6 +108,9 @@ pub struct App {
     /// System DPI scale and the scale applied with the interface zoom.
     system_scale: f32,
     applied_scale: f32,
+    /// A newer version found when Orbit opened.
+    #[cfg(windows)]
+    pub update: Option<crate::update::Pending>,
 }
 
 impl App {
@@ -119,6 +122,11 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             f(&ui.global::<Orbit>());
         }
+    }
+
+    /// Folder of the settings file (%APPDATA%\Orbit).
+    pub fn config_dir(&self) -> Option<std::path::PathBuf> {
+        self.store.as_ref().and_then(|s| s.path().parent().map(|p| p.to_path_buf()))
     }
 
     pub fn persist(&self) {
@@ -685,6 +693,8 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
             #[cfg(windows)]
             floating: None,
             floating_timer: slint::Timer::default(),
+            #[cfg(windows)]
+            update: None,
             was_maximized: false,
             styled: false,
             system_scale: 0.0,
@@ -701,6 +711,8 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
         }
         app.publish_startup();
         app.maybe_ask_startup();
+        #[cfg(windows)]
+        crate::update::on_startup(app);
         #[cfg(windows)]
         if let Some(program) = app.config.startup.open_with.clone() {
             let _ =
@@ -1004,9 +1016,11 @@ impl App {
         #[cfg(not(windows))]
         let program = String::new();
         let with_windows = self.config.startup.with_windows;
+        let check_updates = self.config.startup.check_updates;
         self.orbit_set(|o| {
             o.set_startup_program(program.into());
             o.set_start_with_windows(with_windows);
+            o.set_check_updates(check_updates);
         });
     }
 
@@ -1424,6 +1438,26 @@ fn wire(o: &Orbit<'_>) {
         app.config.startup.open_with = None;
         app.persist();
         app.publish_startup();
+    });
+    on!(o, on_set_check_updates, |app, on| {
+        app.config.startup.check_updates = on;
+        app.persist();
+        app.publish_startup();
+    });
+    on!(o, on_update_now, |app| {
+        #[cfg(windows)]
+        crate::update::update_now(app);
+        let _ = app;
+    });
+    on!(o, on_update_notes, |app| {
+        #[cfg(windows)]
+        crate::update::open_notes(app);
+        let _ = app;
+    });
+    on!(o, on_update_dismiss, |app| {
+        #[cfg(windows)]
+        crate::update::dismiss(app);
+        let _ = app;
     });
     on!(o, on_set_start_with_windows, |app, on| {
         #[cfg(windows)]

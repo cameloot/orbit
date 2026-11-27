@@ -5,7 +5,7 @@ use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms, verify_tls13_sig
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, DistinguishedName, SignatureScheme};
 
-use crate::{Fingerprint, HostIdentity};
+use crate::{CertPin, HostIdentity};
 
 /// QUIC application protocol identifier.
 pub const ALPN: &[u8] = b"orbit/1";
@@ -31,8 +31,8 @@ pub fn server_config(identity: &HostIdentity) -> Result<rustls::ServerConfig, Tl
     Ok(cfg)
 }
 
-/// Viewer TLS config pinned to the host certificate fingerprint from the invite.
-pub fn client_config(pinned: Fingerprint) -> Result<rustls::ClientConfig, TlsError> {
+/// Viewer TLS config pinned to the host certificate from the invite.
+pub fn client_config(pinned: CertPin) -> Result<rustls::ClientConfig, TlsError> {
     let provider = provider();
     let verifier = Arc::new(PinnedVerifier { pinned, algorithms: provider.signature_verification_algorithms });
     let mut cfg = rustls::ClientConfig::builder_with_provider(provider)
@@ -53,7 +53,7 @@ pub fn server_name() -> ServerName<'static> {
 
 #[derive(Debug)]
 struct PinnedVerifier {
-    pinned: Fingerprint,
+    pinned: CertPin,
     algorithms: WebPkiSupportedAlgorithms,
 }
 
@@ -69,7 +69,7 @@ impl ServerCertVerifier for PinnedVerifier {
         if !intermediates.is_empty() {
             return Err(rustls::Error::InvalidCertificate(rustls::CertificateError::BadEncoding));
         }
-        if Fingerprint::of(end_entity).matches(&self.pinned) {
+        if self.pinned.matches_cert(end_entity) {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(rustls::Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))

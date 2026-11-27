@@ -81,9 +81,27 @@ git tag v0.16.0
 git push origin v0.16.0
 ```
 
-The workflow builds the installer and the zip on Windows and attaches them,
+The workflow builds the installer and the zip on Windows, signs the update
+manifest (`orbit-update.txt`) and attaches them,
 with the installer's SHA-256 and a copy named `Orbit-Setup.exe` (the stable
 download link in the README), to a draft release. Review the notes and publish it.
+If `docs/release-notes/v<version>.md` exists it becomes the release text.
+
+### Update signing key (once)
+
+Installed copies only accept updates signed with the project's key. Create it
+once, on your own PC:
+
+```powershell
+cargo run -p orbit-sign -- keygen
+```
+
+It writes the public key to `app/orbit-desktop/assets/update-key.txt` (commit
+it) and prints the secret key. Add the secret on GitHub as the repository
+secret `ORBIT_UPDATE_KEY` (Settings › Secrets and variables › Actions) and keep
+a copy in a password manager. Without it the release workflow fails, and if it
+is lost, installed copies stop accepting updates until people reinstall by
+hand. Builds with an empty key file simply never check for updates (forks).
 
 ## Translations
 

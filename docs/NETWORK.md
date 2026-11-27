@@ -11,7 +11,8 @@ external service. The host picks the adapter; Orbit suggests known VPN adapters
 ## Connection
 
 1. Viewer parses the invite and opens a QUIC connection (ALPN `orbit/1`), pinning
-   the host certificate fingerprint.
+   the first 96 bits of the host certificate fingerprint. The room id is derived
+   from those bits.
 2. Viewer opens one bidirectional control stream and sends `Hello`
    (protocol version, room id, HMAC proof, display name, optional resume token).
 3. Host replies `Welcome` (participant id, session token, whether participants

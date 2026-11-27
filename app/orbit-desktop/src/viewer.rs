@@ -67,10 +67,6 @@ fn viewing(app: &mut App) -> Option<&mut Viewing> {
     }
 }
 
-fn unix_now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
 pub fn join(app: &mut App) {
     let ui = app.ui();
     let o = ui.global::<Orbit>();
@@ -86,9 +82,6 @@ pub fn join(app: &mut App) {
         Ok(i) => i,
         Err(e) => return fail(text::invite_error(&e)),
     };
-    if invite.is_expired(unix_now()) {
-        return fail(tr!("Este convite expirou. Peça um novo ao anfitrião."));
-    }
     if let Err(m) = app.gpu() {
         return fail(&m);
     }

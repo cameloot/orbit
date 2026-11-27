@@ -253,6 +253,16 @@ export global Orbit {
     callback startup-pick();
     callback startup-clear();
     callback set-start-with-windows(bool);
+    in property <bool> check-updates;
+    callback set-check-updates(bool);
+    // A newer version found when Orbit opened: 0 none, 1 available,
+    // 2 downloading, 3 downloaded (waiting for the room to end), 4 failed.
+    in property <int> update-state;
+    in property <string> update-version;
+    in property <float> update-progress;
+    callback update-now();
+    callback update-notes();
+    callback update-dismiss();
     // Windows Firewall lets Orbit receive connections.
     in property <bool> firewall-ok;
     in-out property <bool> firewall-prompt;

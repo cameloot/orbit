@@ -42,7 +42,8 @@ The first time you open Orbit it asks to add a Windows Firewall rule, so friends
 - Sends only the sound of the apps you tick. Chat apps like Discord or WhatsApp are never captured, and if the sound cannot be isolated Orbit tells you instead of grabbing more.
 - Adjusts to each person's connection. A slow link first gets fewer bits at the same resolution, then a lighter version of the stream, and the others are not affected.
 - Three priorities when sharing: Balanced, Best quality (keeps sharpness for text and pixel art) and Smooth (lowest delay).
-- Encrypts everything with TLS 1.3 over QUIC. The invite carries the host's key fingerprint, so nobody can pretend to be the room. The host can remove anyone and replace the invite.
+- Encrypts everything with TLS 1.3 over QUIC. The invite is short (about 48 characters) and carries part of the host's key fingerprint, so nobody can pretend to be the room. The host can remove anyone and replace the invite.
+- Updates itself: when Orbit opens it checks GitHub once for a newer version, and installs it only after checking its signature. This can be turned off in the settings, and it never checks again while running.
 - Floating window, fullscreen, keyboard shortcuts, themes, tray icon, and a Portuguese or English interface that follows Windows (changeable in the settings).
 
 What it does not do: it does not get around DRM. Netflix, Disney+ and similar apps show up black in any capture, and Orbit says so.

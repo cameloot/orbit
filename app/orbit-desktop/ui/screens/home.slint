@@ -1,7 +1,95 @@
 import { Theme } from "../theme.slint";
 import { Orbit, Screen } from "../state.slint";
 import { Icon, Icons, OrbitLogo } from "../widgets/icon.slint";
-import { IconButton, Notice, NoticeKind } from "../widgets/controls.slint";
+import { Button, ButtonKind, IconButton, Notice, NoticeKind } from "../widgets/controls.slint";
+
+// A newer version found when Orbit opened.
+component UpdateBanner inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Orbit.update-state == 4 ? Theme.danger : Theme.accent;
+    height: row.preferred-height;
+
+    row := HorizontalLayout {
+        padding: Theme.space-3;
+        padding-left: Theme.space-4;
+        spacing: Theme.space-3;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                background: Theme.accent;
+                Icon { source: Icons.download; color: Theme.on-accent; size: 17px; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: Orbit.update-state == 2 ? @tr("Baixando a versão {}… {}%", Orbit.update-version, round(Orbit.update-progress * 100))
+                    : Orbit.update-state == 3 ? @tr("Versão {} pronta para instalar", Orbit.update-version)
+                    : Orbit.update-state == 4 ? @tr("Não deu para atualizar agora")
+                    : @tr("Nova versão {} disponível", Orbit.update-version);
+                color: Theme.text;
+                font-size: Theme.text-m;
+                font-weight: 600;
+            }
+            Text {
+                text: Orbit.update-state == 2 ? @tr("O Orbit fecha e abre de novo sozinho quando terminar.")
+                    : Orbit.update-state == 3 ? @tr("Instale quando sair da sala: leva poucos segundos.")
+                    : Orbit.update-state == 4 ? @tr("Verifique a internet e tente de novo. Detalhes em orbit.log.")
+                    : @tr("Leva poucos segundos. O Orbit fecha e abre de novo sozinho.");
+                color: Theme.text-muted;
+                font-size: Theme.text-s;
+                wrap: word-wrap;
+            }
+            if Orbit.update-state == 2: Rectangle {
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.border-strong;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * Orbit.update-progress;
+                    border-radius: 1.5px;
+                    background: Theme.accent;
+                }
+            }
+        }
+        if Orbit.update-state != 2: HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: @tr("Novidades");
+                    kind: ButtonKind.ghost;
+                    clicked => { Orbit.update-notes(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: Orbit.update-state == 4 ? @tr("Tentar de novo") : Orbit.update-state == 3 ? @tr("Instalar") : @tr("Atualizar");
+                    icon: Icons.download;
+                    kind: ButtonKind.primary;
+                    clicked => { Orbit.update-now(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.close;
+                    tooltip: @tr("Agora não");
+                    clicked => { Orbit.update-dismiss(); }
+                }
+            }
+        }
+    }
+}
 
 // Large choice card (create / join).
 component ChoiceCard inherits Rectangle {
@@ -180,6 +268,8 @@ export component HomeScreen inherits Rectangle {
                         }
                     }
                 }
+
+                if Orbit.update-state != 0: UpdateBanner {}
 
                 if Orbit.banner != "": HorizontalLayout {
                     spacing: Theme.space-2;

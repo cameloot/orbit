@@ -34,6 +34,8 @@ mod startup;
 mod system;
 mod theme;
 #[cfg(windows)]
+mod update;
+#[cfg(windows)]
 mod viewer;
 
 slint::include_modules!();

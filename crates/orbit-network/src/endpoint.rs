@@ -2,7 +2,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use orbit_security::{Fingerprint, HostIdentity, TlsError};
+use orbit_security::{CertPin, HostIdentity, TlsError};
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 
 #[derive(Debug, thiserror::Error)]
@@ -59,7 +59,7 @@ pub fn server_endpoint(
 /// Viewer endpoint pinned to the host certificate.
 pub fn client_endpoint(
     remote: SocketAddr,
-    pinned: Fingerprint,
+    pinned: CertPin,
     tuning: TransportTuning,
 ) -> Result<quinn::Endpoint, EndpointError> {
     let tls = orbit_security::client_config(pinned)?;

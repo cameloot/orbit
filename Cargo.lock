@@ -3337,7 +3337,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-audio"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "bytes",
  "opus",
@@ -3351,7 +3351,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-capture"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "orbit-gpu",
  "thiserror 2.0.21",
@@ -3361,7 +3361,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-config"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "orbit-core",
  "serde",
@@ -3372,7 +3372,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-core"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "bytes",
  "serde",
@@ -3381,7 +3381,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-decoder"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "orbit-core",
  "orbit-gpu",
@@ -3392,7 +3392,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-desktop"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "orbit-audio",
  "orbit-capture",
@@ -3416,7 +3416,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-gpu"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -3425,7 +3425,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-network"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "bytes",
  "orbit-core",
@@ -3442,7 +3442,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-security"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "base64 0.22.1",
  "rcgen",
@@ -3453,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-session"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "bytes",
  "orbit-core",
@@ -3466,8 +3466,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orbit-sign"
+version = "0.17.0"
+dependencies = [
+ "orbit-security",
+]
+
+[[package]]
 name = "orbit-video"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "bytes",
  "orbit-capture",

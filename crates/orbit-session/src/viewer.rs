@@ -19,11 +19,11 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+use crate::EventSink;
 use crate::link::{LITE_MAX_KBPS, LITE_MIN_KBPS, Link};
 use crate::reorder::{Reorder, Step};
 use crate::router::{Delivery, MediaRouter};
 use crate::sender::{Flow, Outgoing, lock_link, run_sender};
-use crate::{EventSink, unix_now};
 
 const RECONNECT_BACKOFF: [u64; 6] = [500, 1_000, 2_000, 3_000, 5_000, 8_000];
 const RECONNECT_BUDGET: Duration = Duration::from_secs(60);
@@ -340,10 +340,6 @@ async fn run(
     mut commands: mpsc::UnboundedReceiver<Command>,
 ) {
     let mut subs: Vec<Subscription> = Vec::new();
-    if settings.invite.is_expired(unix_now()) {
-        on_event(ViewerEvent::Ended(EndReason::Expired));
-        return;
-    }
     let mut token: Option<[u8; 16]> = None;
     let mut attempt = 0u32;
     let mut lost_at: Option<Instant> = None;
@@ -412,7 +408,7 @@ async fn session(
 ) -> Outcome {
     let inv = &settings.invite;
     let tuning = TransportTuning { idle_timeout: settings.idle_timeout };
-    let Ok(endpoint) = orbit_network::client_endpoint(inv.addr, inv.fingerprint, tuning) else {
+    let Ok(endpoint) = orbit_network::client_endpoint(inv.addr, inv.pin, tuning) else {
         return Outcome::Ended(EndReason::Unreachable);
     };
     let server_name = orbit_security::server_name();
@@ -432,12 +428,13 @@ async fn session(
         return Outcome::Retry { connected: false };
     };
     let mut exporter = [0u8; AUTH_TAG_LEN];
-    if conn.export_keying_material(&mut exporter, EXPORTER_LABEL, &inv.room_id.0).is_err() {
+    let room_id = inv.room_id();
+    if conn.export_keying_material(&mut exporter, EXPORTER_LABEL, &room_id.0).is_err() {
         return Outcome::Ended(EndReason::Unreachable);
     }
     let hello = ClientMessage::Hello {
         protocol: PROTOCOL_VERSION,
-        room_id: inv.room_id.0,
+        room_id: room_id.0,
         auth: auth_tag(&inv.secret, &exporter),
         name: settings.name.to_string(),
         resume: *token,
@@ -801,7 +798,7 @@ async fn stats_loop(conn: quinn::Connection, uplink: Uplink, on_event: EventSink
 pub fn probe_room(rt: &Handle, invite: Invite, wait: Duration, done: impl FnOnce(bool) + Send + 'static) {
     rt.spawn(async move {
         let tuning = TransportTuning { idle_timeout: wait };
-        let ok = match orbit_network::client_endpoint(invite.addr, invite.fingerprint, tuning) {
+        let ok = match orbit_network::client_endpoint(invite.addr, invite.pin, tuning) {
             Ok(endpoint) => {
                 let name = orbit_security::server_name();
                 let ok = match endpoint.connect(invite.addr, &name.to_str()) {

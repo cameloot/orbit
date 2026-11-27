@@ -1,4 +1,4 @@
-﻿; Orbit installer for Inno Setup 6 or 7, in Portuguese and English (picked from the Windows language). Installs per user without admin rights, asks to close a running Orbit, and on uninstall removes the startup entry and offers to delete %APPDATA%\Orbit. Built by scripts\package.ps1 with ISCC /DAppVersion=<version> /DSourceDir=<folder with Orbit.exe>.
+﻿; Orbit installer for Inno Setup 6 or 7, in Portuguese and English (picked from the Windows language). Installs per user without admin rights, waits for or asks to close a running Orbit, reopens Orbit after an in-app update (/VERYSILENT /RELAUNCH=1), and on uninstall removes the startup entry and offers to delete %APPDATA%\Orbit. Built by scripts\package.ps1 with ISCC /DAppVersion=<version> /DSourceDir=<folder with Orbit.exe>.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -34,7 +34,6 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
-AppMutex=Orbit.SingleInstance
 CloseApplications=yes
 RestartApplications=no
 ChangesAssociations=yes
@@ -67,11 +66,13 @@ ptbr.DesktopIcon=Criar atalho na área de trabalho
 ptbr.Shortcuts=Atalhos:
 ptbr.OpenOrbit=Abrir o Orbit
 ptbr.RemoveData=Remover também as configurações e os registros do Orbit?
+ptbr.CloseOrbit=O Orbit está aberto. Feche-o (inclusive o ícone perto do relógio) e clique em Repetir.
 en.AppComments=Private screen sharing, from PC to PC.
 en.DesktopIcon=Create a desktop shortcut
 en.Shortcuts=Shortcuts:
 en.OpenOrbit=Open Orbit
 en.RemoveData=Also remove Orbit's settings and logs?
+en.CloseOrbit=Orbit is open. Close it (including the icon next to the clock) and click Retry.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"
@@ -86,8 +87,43 @@ Name: "{userdesktop}\Orbit"; Filename: "{app}\Orbit.exe"; Comment: "{cm:AppComme
 
 [Run]
 Filename: "{app}\Orbit.exe"; Description: "{cm:OpenOrbit}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Orbit.exe"; Flags: nowait; Check: Relaunch
 
 [Code]
+function OrbitRunning(): Boolean;
+begin
+  Result := CheckForMutexes('Orbit.SingleInstance');
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Waited: Integer;
+begin
+  Result := True;
+  if WizardSilent then
+  begin
+    Waited := 0;
+    while OrbitRunning and (Waited < 20000) do
+    begin
+      Sleep(250);
+      Waited := Waited + 250;
+    end;
+    Result := not OrbitRunning;
+    exit;
+  end;
+  while OrbitRunning do
+    if MsgBox(CustomMessage('CloseOrbit'), mbError, MB_RETRYCANCEL) = IDCANCEL then
+    begin
+      Result := False;
+      exit;
+    end;
+end;
+
+function Relaunch(): Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Data: String;

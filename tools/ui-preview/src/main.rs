@@ -152,6 +152,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     o.set_profile_name("Celso".into());
     o.set_screen(Screen::Home);
     render("01-home")?;
+    o.set_update_version("0.17.0".into());
+    o.set_update_state(1);
+    render("01d-home-update")?;
+    o.set_update_state(2);
+    o.set_update_progress(0.45);
+    render("01e-home-updating")?;
+    o.set_update_state(0);
     o.set_quick_room_available(true);
     o.set_quick_room_summary("Monitor 1 · DELL U2720Q · 1080p · 60 FPS · 20 Mbps".into());
     render("01b-home-quick")?;

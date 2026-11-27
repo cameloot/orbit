@@ -28,20 +28,25 @@ impl fmt::Debug for RoomId {
     }
 }
 
-/// 256-bit room secret. Never logged, wiped on drop.
+/// Bytes of the room secret (96 bits). Guessing it only works online, against
+/// a host that rate-limits attempts and rotates the secret, so 96 bits is far
+/// more than enough and keeps the invite short.
+pub const SECRET_LEN: usize = 12;
+
+/// Room secret. Never logged, wiped on drop.
 #[derive(Clone)]
-pub struct RoomSecret([u8; 32]);
+pub struct RoomSecret([u8; SECRET_LEN]);
 
 impl RoomSecret {
     pub fn generate() -> Result<Self, RandomError> {
         random_bytes().map(Self)
     }
 
-    pub(crate) fn from_bytes(bytes: [u8; 32]) -> Self {
+    pub(crate) fn from_bytes(bytes: [u8; SECRET_LEN]) -> Self {
         Self(bytes)
     }
 
-    pub(crate) fn expose(&self) -> &[u8; 32] {
+    pub(crate) fn expose(&self) -> &[u8; SECRET_LEN] {
         &self.0
     }
 }

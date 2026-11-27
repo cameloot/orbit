@@ -3,25 +3,30 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
-use crate::{Fingerprint, RoomId, RoomSecret};
+use crate::{CertPin, PIN_LEN, RoomId, RoomSecret, SECRET_LEN};
 
 pub const INVITE_PREFIX: &str = "orbit://";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
+/// Same as the default in orbit-config: invites for it leave the port out.
+pub const DEFAULT_PORT: u16 = 47_800;
+const FLAG_IPV6: u8 = 0b01;
+const FLAG_PORT: u8 = 0b10;
 /// Upper bound on accepted invite text before any decoding work.
 const MAX_INVITE_CHARS: usize = 256;
 
-/// Everything a viewer needs to reach and authenticate to a room.
+/// Everything a viewer needs to reach and authenticate to a room, as short as
+/// it can be: an IPv4 room on the default port fits in 48 characters.
 ///
-/// Binary layout (v1), base64url without padding after `orbit://`:
-/// `version:u8 | family:u8 (4|6) | ip:4|16 | port:u16be | room_id:16 |
-///  fingerprint:32 | secret:32 | expires_unix:u64be | check:u8`
+/// Binary layout (v2), base64url without padding after `orbit://`:
+/// `version<<4 | flags:u8 | ip:4|16 | [port:u16be] | pin:12 | secret:12 | check:u8`
+///
+/// The room id is derived from the pin and the expiry is enforced by the host,
+/// so neither travels in the invite.
 #[derive(Debug, Clone)]
 pub struct Invite {
     pub addr: SocketAddr,
-    pub room_id: RoomId,
-    pub fingerprint: Fingerprint,
+    pub pin: CertPin,
     pub secret: RoomSecret,
-    pub expires_unix: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -43,24 +48,25 @@ pub enum InviteError {
 }
 
 impl Invite {
+    pub fn room_id(&self) -> RoomId {
+        self.pin.room_id()
+    }
+
     pub fn encode(&self) -> String {
-        let mut b = Vec::with_capacity(112);
-        b.push(VERSION);
+        let mut b = Vec::with_capacity(48);
+        let v6 = matches!(self.addr.ip(), IpAddr::V6(_));
+        let custom_port = self.addr.port() != DEFAULT_PORT;
+        let flags = if v6 { FLAG_IPV6 } else { 0 } | if custom_port { FLAG_PORT } else { 0 };
+        b.push(VERSION << 4 | flags);
         match self.addr.ip() {
-            IpAddr::V4(ip) => {
-                b.push(4);
-                b.extend_from_slice(&ip.octets());
-            }
-            IpAddr::V6(ip) => {
-                b.push(6);
-                b.extend_from_slice(&ip.octets());
-            }
+            IpAddr::V4(ip) => b.extend_from_slice(&ip.octets()),
+            IpAddr::V6(ip) => b.extend_from_slice(&ip.octets()),
         }
-        b.extend_from_slice(&self.addr.port().to_be_bytes());
-        b.extend_from_slice(&self.room_id.0);
-        b.extend_from_slice(&self.fingerprint.0);
+        if custom_port {
+            b.extend_from_slice(&self.addr.port().to_be_bytes());
+        }
+        b.extend_from_slice(&self.pin.0);
         b.extend_from_slice(self.secret.expose());
-        b.extend_from_slice(&self.expires_unix.to_be_bytes());
         b.push(checksum(&b));
         let s = format!("{INVITE_PREFIX}{}", URL_SAFE_NO_PAD.encode(&b));
         b.iter_mut().for_each(|x| *x = 0);
@@ -86,34 +92,34 @@ impl Invite {
 
     fn parse(b: &[u8]) -> Result<Self, InviteError> {
         let (&check, data) = b.split_last().ok_or(InviteError::Structure)?;
+        let mut r = Reader(data);
+        let head = r.u8()?;
+        // Version first: an invite from another version gets its own message.
+        if head >> 4 != VERSION {
+            return Err(InviteError::Version);
+        }
         if checksum(data) != check {
             return Err(InviteError::Checksum);
         }
-        let mut r = Reader(data);
-        if r.u8()? != VERSION {
-            return Err(InviteError::Version);
+        let flags = head & 0x0f;
+        if flags & !(FLAG_IPV6 | FLAG_PORT) != 0 {
+            return Err(InviteError::Structure);
         }
-        let ip = match r.u8()? {
-            4 => IpAddr::V4(Ipv4Addr::from(r.array::<4>()?)),
-            6 => IpAddr::V6(Ipv6Addr::from(r.array::<16>()?)),
-            _ => return Err(InviteError::Structure),
+        let ip = if flags & FLAG_IPV6 != 0 {
+            IpAddr::V6(Ipv6Addr::from(r.array::<16>()?))
+        } else {
+            IpAddr::V4(Ipv4Addr::from(r.array::<4>()?))
         };
-        let port = u16::from_be_bytes(r.array()?);
-        let room_id = RoomId(r.array()?);
-        let fingerprint = Fingerprint(r.array()?);
-        let secret = RoomSecret::from_bytes(r.array()?);
-        let expires_unix = u64::from_be_bytes(r.array()?);
+        let port = if flags & FLAG_PORT != 0 { u16::from_be_bytes(r.array()?) } else { DEFAULT_PORT };
+        let pin = CertPin(r.array::<PIN_LEN>()?);
+        let secret = RoomSecret::from_bytes(r.array::<SECRET_LEN>()?);
         if !r.0.is_empty() {
             return Err(InviteError::Structure);
         }
         if ip.is_unspecified() || ip.is_multicast() || port == 0 {
             return Err(InviteError::Address);
         }
-        Ok(Self { addr: SocketAddr::new(ip, port), room_id, fingerprint, secret, expires_unix })
-    }
-
-    pub fn is_expired(&self, now_unix: u64) -> bool {
-        now_unix >= self.expires_unix
+        Ok(Self { addr: SocketAddr::new(ip, port), pin, secret })
     }
 }
 

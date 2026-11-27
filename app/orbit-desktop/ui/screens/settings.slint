@@ -548,6 +548,14 @@ export component SettingsScreen inherits Rectangle {
                                 }
                             }
                             InlineField {
+                                label: @tr("Procurar atualizações ao abrir");
+                                helper: @tr("Só ao abrir o Orbit, ele pergunta ao GitHub se há versão nova. É a única conexão fora das salas, e cada atualização é verificada pela assinatura antes de instalar.");
+                                Toggle {
+                                    checked: Orbit.check-updates;
+                                    toggled(on) => { Orbit.set-check-updates(on); }
+                                }
+                            }
+                            InlineField {
                                 label: @tr("Pré-visualização para o anfitrião");
                                 helper: @tr("Mostra o que está sendo transmitido, no tamanho da área de vídeo. Desative para economizar recursos.");
                                 Toggle { checked <=> Orbit.set-preview; }
@@ -580,7 +588,7 @@ export component SettingsScreen inherits Rectangle {
                             }
                             AboutText {
                                 title: @tr("O que ele nunca faz");
-                                text: @tr("• Não tem chat de voz: nunca usa nem pede acesso ao microfone.\n• Só transmite o som da fonte que você escolheu. Se não der para isolá-la, ele avisa em vez de capturar mais.\n• Não envia dados de uso (telemetria) e não guarda nada fora do seu PC.\n• Não permite controle remoto: quem assiste só vê e ouve.");
+                                text: @tr("• Não tem chat de voz: nunca usa nem pede acesso ao microfone.\n• Só transmite o som da fonte que você escolheu. Se não der para isolá-la, ele avisa em vez de capturar mais.\n• Não envia dados de uso (telemetria) e não guarda nada fora do seu PC. A única conexão fora das salas é, ao abrir, perguntar ao GitHub se há versão nova (dá para desligar em Configurações › Aplicativo).\n• Não permite controle remoto: quem assiste só vê e ouve.");
                             }
                             AboutText {
                                 title: @tr("Segurança");
