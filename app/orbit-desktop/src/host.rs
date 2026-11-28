@@ -8,14 +8,16 @@ use std::time::{Duration, Instant};
 
 use orbit_core::DisplayName;
 use orbit_network::NetAdapter;
-use orbit_session::{HostError, HostEvent, HostRoom, HostSettings, LeaveReason, MediaRouter, PeerInfo, ViewerStat};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use orbit_session::{
+    HostError, HostEvent, HostRoom, HostSettings, InternetStatus, LeaveReason, MediaRouter, PeerInfo, ViewerStat,
+};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, Mode, SoundKind, post};
 use crate::forms;
 use crate::share::{self, Share, ShareSink, StreamChoice};
 use crate::stage::{self, Stage};
-use crate::{Orbit, Participant, Screen, ScreenCard, text};
+use crate::{JoinRequest, Orbit, Participant, Screen, ScreenCard, text};
 
 pub struct Hosting {
     pub room: HostRoom,
@@ -31,6 +33,10 @@ pub struct Hosting {
     last_suggestion: Option<std::time::Instant>,
     ticks: u32,
     handover: Option<Handover>,
+    /// Internet room: the invite is copied once the router answered.
+    copy_when_ready: bool,
+    /// People waiting to join over the internet: (request, name).
+    requests: Vec<(u64, String)>,
 }
 
 /// Passing the room to a participant when the host leaves.
@@ -87,7 +93,8 @@ pub fn create(app: &mut App) {
         return fail(tr!("Escolha a rede pela qual seus amigos vão se conectar."));
     };
     app.config.ui.auto_start = o.get_create_autostart();
-    if let Err(m) = start_room(app, name, stream, adapter) {
+    let internet = app.config.network.internet_option && o.get_create_internet() == 1;
+    if let Err(m) = start_room(app, name, stream, adapter, internet) {
         fail(&m);
     }
 }
@@ -120,23 +127,39 @@ pub fn quick(app: &mut App) {
         cursor: c.video.capture_cursor,
         audio: c.audio.share_audio && orbit_audio::process_loopback_supported() && !c.audio.apps.is_empty(),
         apps: c.audio.apps.clone(),
+        crop: last.crop.filter(|_| matches!(source.id, orbit_capture::SourceId::Monitor(_))),
     };
-    if let Err(m) = start_room(app, name, stream, adapter) {
+    let internet = last.internet && app.config.network.internet_option;
+    if let Err(m) = start_room(app, name, stream, adapter, internet) {
         app.open_create_with_notice(&m);
     }
 }
 
-fn start_room(app: &mut App, name: DisplayName, stream: StreamChoice, adapter: NetAdapter) -> Result<(), String> {
+fn start_room(
+    app: &mut App,
+    name: DisplayName,
+    stream: StreamChoice,
+    adapter: NetAdapter,
+    internet: bool,
+) -> Result<(), String> {
     app.config.profile.display_name = Some(name.clone());
     app.config.network.bind_address = Some(adapter.ip);
-    share::remember(app, &stream);
-    let room = open_room(app, &name, adapter.ip)?;
+    share::remember(app, &stream, internet);
+    let room = open_room(app, &name, adapter.ip, internet)?;
     let invite = install_room(app, room, name, adapter, Some(stream));
     app.orbit_set(|o| o.set_create_error("".into()));
-    let copied = crate::clipboard::set_text(&invite);
     if app.config.ui.auto_start {
         share::start(app);
     }
+    if internet {
+        // The invite gains the internet addresses once the router answers.
+        if let Some(h) = hosting(app) {
+            h.copy_when_ready = true;
+        }
+        app.toast(tr!("Sala criada. Preparando a entrada pela internet…"));
+        return Ok(());
+    }
+    let copied = crate::clipboard::set_text(&invite);
     app.toast(if copied {
         tr!("Sala criada. Convite copiado: cole no chat com seus amigos (Ctrl+V).")
     } else {
@@ -147,7 +170,7 @@ fn start_room(app: &mut App, name: DisplayName, stream: StreamChoice, adapter: N
 
 /// Opens the network room on `ip` with the configured port (retrying the
 /// next few ports if it is still held by a room closed a moment ago).
-pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr) -> Result<HostRoom, String> {
+pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr, internet: bool) -> Result<HostRoom, String> {
     let (hevc_decode, _) = app.hevc_caps();
     let net = &app.config.network;
     let settings = HostSettings {
@@ -158,6 +181,7 @@ pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr) -> Res
         idle_timeout: Duration::from_secs(u64::from(net.connect_timeout_secs)),
         allow_presenting: net.allow_guest_sharing,
         hevc: hevc_decode,
+        internet,
     };
     let port = net.port;
     let on_event: Arc<dyn Fn(HostEvent) + Send + Sync> =
@@ -241,9 +265,13 @@ pub fn install_room(
         last_suggestion: None,
         ticks: 0,
         handover: None,
+        copy_when_ready: false,
+        requests: Vec::new(),
     };
     o.set_invite(invite.clone().into());
     o.set_invite_expiry(text::expiry(expires as i64 - unix_now() as i64).into());
+    o.set_internet_status(SharedString::new());
+    o.set_join_requests(ModelRc::default());
     o.set_tiles(ModelRc::from(tiles));
     o.set_stage_grid(false);
     app.mode = Mode::Host(Box::new(h));
@@ -480,6 +508,94 @@ fn on_host_event(app: &mut App, e: HostEvent) {
                 next_candidate(app);
             }
         }
+        HostEvent::Internet(status) => internet_changed(app, status),
+        HostEvent::JoinRequest { req, name } => {
+            h.requests.push((req, name.clone()));
+            publish_requests(app);
+            sounds.play(SoundKind::Join);
+            // The card is on screen; from the tray, a notification instead
+            // (never stealing focus from a game).
+            if !app.ui().window().is_visible() {
+                crate::shell::notify(
+                    &tr!("{} quer entrar pela internet", name),
+                    tr!("Abra o Orbit para aceitar ou recusar."),
+                );
+            }
+        }
+        HostEvent::JoinRequestGone { req } => {
+            h.requests.retain(|(r, _)| *r != req);
+            publish_requests(app);
+        }
+    }
+}
+
+fn publish_requests(app: &mut App) {
+    let Some(h) = hosting(app) else { return };
+    let rows: Vec<JoinRequest> =
+        h.requests.iter().map(|(r, n)| JoinRequest { req: *r as i32, name: n.as_str().into() }).collect();
+    app.orbit_set(|o| o.set_join_requests(ModelRc::new(VecModel::from(rows))));
+}
+
+/// The host's answer to someone waiting to join over the internet.
+pub fn answer_join(app: &mut App, req: i32, accept: bool) {
+    let Some(h) = hosting(app) else { return };
+    let Some(pos) = h.requests.iter().position(|(r, _)| *r as i32 == req) else { return };
+    let (req, _) = h.requests.remove(pos);
+    h.room.answer_join(req, accept);
+    publish_requests(app);
+}
+
+fn internet_changed(app: &mut App, status: InternetStatus) {
+    let (text, level) = match status {
+        InternetStatus::Preparing => (tr!("Internet: pedindo uma porta ao roteador…").to_owned(), 1),
+        InternetStatus::Ready { ipv4, ipv6, ipv6_opened, .. } => {
+            let how = match (ipv4, ipv6) {
+                (true, true) => tr!("IPv4 e IPv6"),
+                (true, false) => tr!("IPv4"),
+                _ => tr!("só IPv6"),
+            };
+            let mut t = tr!("Aberta pela internet ({}). Quem entrar por ali precisa da sua aprovação.", how);
+            if !ipv4 && !ipv6_opened {
+                t.push(' ');
+                t.push_str(tr!("Sem IPv4: só entra quem tiver IPv6 e se o seu roteador deixar."));
+            }
+            (t, if ipv4 { 0 } else { 1 })
+        }
+        InternetStatus::Unavailable { cgnat } => (
+            if cgnat {
+                tr!("Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Use a VPN.").to_owned()
+            } else {
+                tr!("Não deu para abrir pela internet: o roteador não aceitou (UPnP desligado?). Use a VPN.").to_owned()
+            },
+            2,
+        ),
+        InternetStatus::Locked => (
+            tr!("Muitas tentativas inválidas pela internet: a sala parou de aceitar entradas por ali. Quem já está continua.")
+                .to_owned(),
+            2,
+        ),
+    };
+    if let InternetStatus::Ready { permanent_port, .. } = status
+        && app.config.network.upnp_leftover != permanent_port
+    {
+        // Removed on close; remembered so a crash can't leave it open.
+        app.config.network.upnp_leftover = permanent_port;
+        app.persist();
+    }
+    app.orbit_set(|o| {
+        o.set_internet_status(text.into());
+        o.set_internet_level(level);
+    });
+    let ready = !matches!(status, InternetStatus::Preparing | InternetStatus::Locked);
+    let Some(h) = hosting(app) else { return };
+    if ready && std::mem::take(&mut h.copy_when_ready) {
+        let invite = app.ui().global::<Orbit>().get_invite();
+        let copied = crate::clipboard::set_text(&invite);
+        app.toast(match (copied, matches!(status, InternetStatus::Ready { .. })) {
+            (true, true) => tr!("Pronto. Convite copiado: cole no chat com seus amigos (Ctrl+V)."),
+            (true, false) => tr!("Convite copiado, mas só funciona pela VPN."),
+            (false, _) => tr!("Sala criada. Copie o convite e envie para seus amigos."),
+        });
     }
 }
 

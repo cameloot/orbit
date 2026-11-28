@@ -187,6 +187,11 @@ pub struct NetworkConfig {
     pub invite_lifetime: InviteLifetime,
     /// Host: participants may share their own screens.
     pub allow_guest_sharing: bool,
+    /// Offer "also over the internet" when creating a room.
+    pub internet_option: bool,
+    /// A router mapping without expiry that a crash may have left open;
+    /// removed on the next start.
+    pub upnp_leftover: Option<u16>,
 }
 
 impl NetworkConfig {
@@ -222,6 +227,8 @@ impl Default for NetworkConfig {
             max_viewers: 4,
             invite_lifetime: InviteLifetime::default(),
             allow_guest_sharing: true,
+            internet_option: true,
+            upnp_leftover: None,
         }
     }
 }
@@ -456,11 +463,17 @@ pub struct WindowState {
 }
 
 /// What "Transmitir de novo" reuses.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LastRoom {
     /// Stable source key (monitor device name or window executable).
     pub source_key: String,
     pub source_title: String,
+    /// The room also accepted joins from the internet.
+    #[serde(default)]
+    pub internet: bool,
+    /// Only this part of the screen was shared.
+    #[serde(default)]
+    pub crop: Option<orbit_core::Crop>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

@@ -56,6 +56,27 @@ pub fn server_endpoint(
     Ok(quinn::Endpoint::server(cfg, bind)?)
 }
 
+/// Host endpoint facing the internet (rooms that opt in). Same transport as
+/// the private one, so streams are just as good; only admission is stricter:
+/// the caller validates addresses with Retry before doing any work, and the
+/// queue of unanswered connection attempts is kept small.
+pub fn public_endpoint(
+    bind: SocketAddr,
+    identity: &HostIdentity,
+    tuning: TransportTuning,
+) -> Result<quinn::Endpoint, EndpointError> {
+    let tls = orbit_security::server_config(identity)?;
+    let crypto = QuicServerConfig::try_from(tls).map_err(|e| EndpointError::Crypto(e.to_string()))?;
+    let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+    cfg.transport_config(Arc::new(transport(tuning)));
+    cfg.migration(false);
+    cfg.max_incoming(64);
+    cfg.incoming_buffer_size(64 * 1024);
+    cfg.incoming_buffer_size_total(2 * 1024 * 1024);
+    cfg.retry_token_lifetime(Duration::from_secs(10));
+    Ok(quinn::Endpoint::server(cfg, bind)?)
+}
+
 /// Viewer endpoint pinned to the host certificate.
 pub fn client_endpoint(
     remote: SocketAddr,

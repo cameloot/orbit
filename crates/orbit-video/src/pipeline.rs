@@ -276,15 +276,28 @@ fn lite_size(main: (u32, u32), kbps: u32, current: Option<(u32, u32)>, profile: 
     fit_within(main, target)
 }
 
+/// The part of a captured frame that is shared (all of it without a crop).
+fn source_rect(content: (u32, u32), crop: Option<orbit_core::Crop>) -> Rect {
+    match crop {
+        Some(c) => {
+            let (x, y, w, h) = c.pixels(content.0, content.1);
+            Rect { x, y, w, h }
+        }
+        None => Rect::full(content.0, content.1),
+    }
+}
+
 fn convert_into(
     gpu: &GpuDevice,
     converter: &mut Option<VideoConverter>,
     frame: &orbit_capture::CapturedFrame,
+    crop: Option<orbit_core::Crop>,
     dst: &ID3D11Texture2D,
     out_size: (u32, u32),
     fps: u32,
 ) -> Result<(), VideoError> {
     let content = frame.content;
+    let src = source_rect(content, crop);
     if converter.as_ref().is_none_or(|c| c.input_size() != content) {
         *converter = Some(VideoConverter::new(
             gpu,
@@ -297,8 +310,8 @@ fn convert_into(
             fps,
         )?);
     }
-    let dst_rect = Rect::fit(content.0, content.1, out_size.0, out_size.1);
-    converter.as_mut().expect("set above").blit(&frame.texture, 0, Rect::full(content.0, content.1), dst, dst_rect)?;
+    let dst_rect = Rect::fit(src.w, src.h, out_size.0, out_size.1);
+    converter.as_mut().expect("set above").blit(&frame.texture, 0, src, dst, dst_rect)?;
     Ok(())
 }
 
@@ -331,6 +344,8 @@ struct Worker {
     /// Live bitrate changes proved unreliable on this GPU: new light
     /// encoders are rebuilt instead of retuned.
     lite_static: bool,
+    /// Shared region of the source.
+    crop: Option<orbit_core::Crop>,
 }
 
 impl Worker {
@@ -342,7 +357,9 @@ impl Worker {
             None => 20_000, // 2 ms
         };
         let capturer = Capturer::start(&gpu, cfg.source, cfg.capture_cursor, Some(min_interval))?;
-        let out_size = encode_size(capturer.source_size, cfg.resolution);
+        let crop = cfg.crop.filter(|c| c.valid());
+        let shared = source_rect(capturer.source_size, crop);
+        let out_size = encode_size((shared.w, shared.h), cfg.resolution);
         let fps = cfg.frame_rate.fixed().unwrap_or(60);
         let encoder = H264Encoder::new(&gpu, out_size.0, out_size.1, fps, main_rate(cfg), cfg.encoder, cfg.codec)?;
         let ring = (0..RING).map(|_| gpu.encoder_surface(out_size.0, out_size.1)).collect::<Result<Vec<_>, _>>()?;
@@ -381,6 +398,7 @@ impl Worker {
             main_retuned: false,
             main_watch: RateWatch::default(),
             lite_static: false,
+            crop,
         })
     }
 
@@ -408,7 +426,7 @@ impl Worker {
     }
 
     fn convert(&mut self, frame: &orbit_capture::CapturedFrame, dst: &ID3D11Texture2D) -> Result<(), VideoError> {
-        convert_into(&self.gpu, &mut self.converter, frame, dst, self.out_size, self.fps)
+        convert_into(&self.gpu, &mut self.converter, frame, self.crop, dst, self.out_size, self.fps)
     }
 
     /// Creates, retunes or drops the lite encode to match what viewers need.
@@ -523,6 +541,7 @@ impl Worker {
     /// Encodes `frame` for the lite stream when due.
     fn lite_frame(&mut self, frame: &orbit_capture::CapturedFrame, pts: i64) -> Result<(), VideoError> {
         let gpu = self.gpu.clone();
+        let crop = self.crop;
         let Some(l) = self.lite.as_mut() else { return Ok(()) };
         let gap = Duration::from_nanos(1_000_000_000 / u64::from(l.fps)) * 85 / 100;
         if l.last_encode.elapsed() < gap || !l.encoder.can_accept() {
@@ -531,7 +550,7 @@ impl Worker {
         let idx = l.ring_next;
         l.ring_next = (idx + 1) % LITE_RING;
         let surface = l.ring[idx].clone();
-        convert_into(&gpu, &mut l.converter, frame, &surface, l.size, l.fps)?;
+        convert_into(&gpu, &mut l.converter, frame, crop, &surface, l.size, l.fps)?;
         let key = l.key_now();
         l.submit(idx, pts.max(l.last_pts + 1), key)?;
         l.last_surface = Some(idx);
@@ -553,6 +572,7 @@ impl Worker {
         let fit = Rect::fit(out_size.0, out_size.1, vw.min(out_size.0), vh.min(out_size.1));
         let size = (fit.w.max(2), fit.h.max(2));
         let content = frame.content;
+        let src = source_rect(content, self.crop);
         // Deliver the previous preview if the GPU finished it (never waits).
         if let Some(rb) = p.readback.as_mut() {
             let (w, h) = rb.size();
@@ -584,14 +604,8 @@ impl Worker {
             )?);
         }
         let target = p.target.as_ref().expect("set above");
-        let rect = Rect::fit(content.0, content.1, size.0, size.1);
-        p.converter.as_mut().expect("set above").blit(
-            &frame.texture,
-            0,
-            Rect::full(content.0, content.1),
-            target,
-            rect,
-        )?;
+        let rect = Rect::fit(src.w, src.h, size.0, size.1);
+        p.converter.as_mut().expect("set above").blit(&frame.texture, 0, src, target, rect)?;
         p.readback.as_mut().expect("set above").submit(target);
         Ok(())
     }

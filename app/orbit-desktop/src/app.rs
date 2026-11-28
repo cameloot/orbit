@@ -90,7 +90,7 @@ pub struct App {
     tick_timer: slint::Timer,
     #[cfg(windows)]
     gpu: Option<orbit_gpu::GpuDevice>,
-    encoders: Option<Vec<String>>,
+    pub encoders: Option<Vec<String>>,
     #[cfg(windows)]
     hevc: Option<(bool, bool)>,
     pending_confirm: Option<Confirm>,
@@ -302,6 +302,8 @@ impl App {
         // room shut down in their Drop impls.
         self.mode = Mode::Idle;
         self.tick_timer.stop();
+        // The room's router mapping was just removed with it.
+        self.config.network.upnp_leftover = None;
         #[cfg(windows)]
         crate::shell::hide_from_capture(&self.ui(), false);
         #[cfg(windows)]
@@ -313,6 +315,8 @@ impl App {
             o.set_screens(ModelRc::default());
             o.set_idle_screens(ModelRc::default());
             o.set_invite(SharedString::new());
+            o.set_internet_status(SharedString::new());
+            o.set_join_requests(ModelRc::default());
             o.set_stream_settings_open(false);
             o.set_diagnostics(ModelRc::default());
             o.set_toast(SharedString::new());
@@ -372,20 +376,37 @@ impl App {
         } else {
             tr!("{} participantes estão na sala", viewers)
         };
+        #[cfg(windows)]
+        let internet = crate::host::hosting(self).is_some_and(|h| h.room.internet());
+        #[cfg(not(windows))]
+        let internet = false;
         let (title, action_label, alt) = match action {
             Confirm::CloseRoom => (tr!("Sair da sala?"), tr!("Encerrar para todos"), tr!("Passar a sala")),
             Confirm::ExitApp => (tr!("Fechar o Orbit?"), tr!("Encerrar e fechar"), tr!("Passar a sala e fechar")),
         };
+        // A room open to the internet can't move: the others reach it
+        // through this PC's router.
+        let (alt, text) = if internet {
+            (
+                "",
+                tr!(
+                    "{}. Esta sala está aberta pela internet e não pode ser passada para outra pessoa: encerrá-la desconecta todos.",
+                    who
+                ),
+            )
+        } else {
+            (
+                alt,
+                tr!(
+                    "{}. Você pode passar a sala para quem tem a melhor conexão (ela continua sem você, todos são levados sozinhos) ou encerrá-la para todos.",
+                    who
+                ),
+            )
+        };
         self.pending_confirm = Some(action);
         self.orbit_set(|o| {
             o.set_confirm_title(title.into());
-            o.set_confirm_text(
-                format!(
-                    "{who}. Você pode passar a sala para quem tem a melhor conexão (ela continua sem você, \
-                     todos são levados sozinhos) ou encerrá-la para todos."
-                )
-                .into(),
-            );
+            o.set_confirm_text(text.into());
             o.set_confirm_action(action_label.into());
             o.set_confirm_alt(alt.into());
             o.set_confirm_open(true);
@@ -445,6 +466,9 @@ impl App {
                 let name = self.config.profile.display_name.as_ref().map(|n| n.to_string()).unwrap_or_default();
                 o.set_create_name(name.into());
                 o.set_create_autostart(self.config.ui.auto_start);
+                // Internet access is chosen every time, never carried over.
+                o.set_create_internet(0);
+                o.set_internet_option(self.config.network.internet_option);
                 self.load_stream_form(
                     &ui,
                     forms::video_from_config(&self.config),
@@ -452,7 +476,11 @@ impl App {
                     self.config.audio.share_audio,
                 );
                 self.lists.audio_selected = self.config.audio.apps.iter().map(|a| a.to_lowercase()).collect();
+                self.lists.crop =
+                    self.config.last_room.as_ref().and_then(|l| l.crop.map(|c| (l.source_key.clone(), c)));
                 self.refresh_sources(None);
+                #[cfg(windows)]
+                crate::region::source_changed(self);
                 self.lists.refresh_adapters(&ui, self.config.network.bind_address);
                 self.lists.refresh_audio(&ui);
                 o.set_create_error(SharedString::new());
@@ -548,6 +576,7 @@ impl App {
         o.set_set_latency(f.latency);
         o.set_set_codec(f.codec);
         o.set_set_close_to_tray(f.close_to_tray);
+        o.set_set_internet_option(f.internet_option);
         o.set_settings_error(SharedString::new());
         o.set_settings_status(SharedString::new());
         if self.encoders.is_none() {
@@ -590,6 +619,7 @@ impl App {
             latency: o.get_set_latency(),
             codec: o.get_set_codec(),
             close_to_tray: o.get_set_close_to_tray(),
+            internet_option: o.get_set_internet_option(),
         };
         match forms::settings_from_form(&self.config, &form) {
             Ok(c) => {
@@ -713,6 +743,10 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
         app.maybe_ask_startup();
         #[cfg(windows)]
         crate::update::on_startup(app);
+        if let Some(port) = app.config.network.upnp_leftover.take() {
+            app.persist();
+            std::thread::spawn(move || orbit_network::internet::remove_leftover(port));
+        }
         #[cfg(windows)]
         if let Some(program) = app.config.startup.open_with.clone() {
             let _ =
@@ -1367,6 +1401,8 @@ pub fn shutdown() {
         }
         app.go_home();
     });
+    // Give the router a moment to drop the room's port mapping.
+    orbit_network::internet::wait_cleanups(Duration::from_millis(1_500));
     APP.with(|cell| {
         if let Some(app) = cell.borrow_mut().take() {
             app.rt.shutdown_timeout(Duration::from_millis(500));
@@ -1572,6 +1608,13 @@ fn wire(o: &Orbit<'_>) {
         on!(o, on_set_guest_sharing, |app, on| crate::host::set_guest_sharing(app, on));
         on!(o, on_remove_participant, |app, id| crate::host::remove(app, id));
         on!(o, on_copy_invite, |app| crate::host::copy_invite(app));
+        on!(o, on_answer_join, |app, req, accept| crate::host::answer_join(app, req, accept));
+        on!(o, on_source_changed, |app| crate::region::source_changed(app));
+        on!(o, on_pick_region, |app| crate::region::pick(app));
+        on!(o, on_region_apply, |app| crate::region::apply(app));
+        on!(o, on_region_cancel, |app| crate::region::cancel(app));
+        on!(o, on_clear_region, |app| crate::region::clear(app));
+        on!(o, on_copy_report, |app| crate::report::copy(app));
         on!(o, on_quick_room, |app| crate::host::quick(app));
         on!(o, on_close_room, |app| app.request(Confirm::CloseRoom));
         on!(o, on_join_room, |app| crate::viewer::join(app));

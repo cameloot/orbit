@@ -1,0 +1,144 @@
+import { Theme } from "../theme.slint";
+import { Orbit } from "../state.slint";
+import { Button, ButtonKind } from "controls.slint";
+
+// Drag over a still picture of the screen to choose the part to share.
+export component RegionDialog inherits Rectangle {
+    background: #000000b3;
+    forward-focus: keys;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { Orbit.region-cancel(); return accept; }
+            if (e.text == Key.Return) { Orbit.region-apply(); return accept; }
+            return reject;
+        }
+    }
+
+    Rectangle {
+        width: min(1040px, root.width - 2 * Theme.space-6);
+        height: body.preferred-height;
+        border-radius: 8px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+
+        body := VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-3;
+            Text {
+                text: @tr("Escolher uma área");
+                color: Theme.text;
+                font-size: Theme.text-l;
+                font-weight: 600;
+            }
+            Text {
+                text: @tr("Arraste sobre a imagem para marcar o que seus amigos vão ver. A transmissão fica com o tamanho da área, sem tarjas.");
+                color: Theme.text-muted;
+                font-size: Theme.text-m;
+                wrap: word-wrap;
+            }
+
+            pic := Rectangle {
+                property <float> ratio: Orbit.region-image.height > 0 ? Orbit.region-image.width / Orbit.region-image.height : 16 / 9;
+                height: min(self.width / self.ratio, root.height - 260px);
+                property <length> iw: min(self.width, self.height * self.ratio);
+                property <length> ih: self.iw / self.ratio;
+                property <length> ix: (self.width - self.iw) / 2;
+                property <length> iy: (self.height - self.ih) / 2;
+                background: Theme.video-bg;
+                border-radius: Theme.radius-m;
+                clip: true;
+
+                if Orbit.region-busy: Text {
+                    text: @tr("Capturando a tela…");
+                    color: Theme.text-faint;
+                    font-size: Theme.text-s;
+                }
+                Image {
+                    x: pic.ix;
+                    y: pic.iy;
+                    width: pic.iw;
+                    height: pic.ih;
+                    source: Orbit.region-image;
+                    image-fit: fill;
+                }
+                // Dim everything outside the selection.
+                property <length> sx: pic.ix + Orbit.region-x * pic.iw;
+                property <length> sy: pic.iy + Orbit.region-y * pic.ih;
+                property <length> sw: Orbit.region-w * pic.iw;
+                property <length> sh: Orbit.region-h * pic.ih;
+                Rectangle { x: pic.ix; y: pic.iy; width: pic.iw; height: max(0px, pic.sy - pic.iy); background: #000000a0; }
+                Rectangle { x: pic.ix; y: pic.sy + pic.sh; width: pic.iw; height: max(0px, pic.iy + pic.ih - pic.sy - pic.sh); background: #000000a0; }
+                Rectangle { x: pic.ix; y: pic.sy; width: max(0px, pic.sx - pic.ix); height: pic.sh; background: #000000a0; }
+                Rectangle { x: pic.sx + pic.sw; y: pic.sy; width: max(0px, pic.ix + pic.iw - pic.sx - pic.sw); height: pic.sh; background: #000000a0; }
+                Rectangle {
+                    x: pic.sx;
+                    y: pic.sy;
+                    width: pic.sw;
+                    height: pic.sh;
+                    border-width: 2px;
+                    border-color: Theme.accent;
+                }
+                if Orbit.region-w > 0: Rectangle {
+                    x: max(pic.ix, min(pic.sx + 6px, pic.ix + pic.iw - self.width));
+                    y: max(pic.iy, pic.sy - self.height - 6px);
+                    width: dim.preferred-width + 16px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: #0b0c0ee0;
+                    dim := Text {
+                        text: round(Orbit.region-w * Orbit.region-source-w) + " × " + round(Orbit.region-h * Orbit.region-source-h);
+                        color: white;
+                        font-size: Theme.text-xs;
+                        font-weight: 600;
+                    }
+                }
+                TouchArea {
+                    x: pic.ix;
+                    y: pic.iy;
+                    width: pic.iw;
+                    height: pic.ih;
+                    mouse-cursor: crosshair;
+                    moved => {
+                        if (self.pressed) {
+                            let ax = max(0, min(1, self.pressed-x / self.width));
+                            let ay = max(0, min(1, self.pressed-y / self.height));
+                            let bx = max(0, min(1, self.mouse-x / self.width));
+                            let by = max(0, min(1, self.mouse-y / self.height));
+                            Orbit.region-x = min(ax, bx);
+                            Orbit.region-y = min(ay, by);
+                            Orbit.region-w = abs(bx - ax);
+                            Orbit.region-h = abs(by - ay);
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.space-3;
+                Text {
+                    text: Orbit.region-w * Orbit.region-source-w < 160 || Orbit.region-h * Orbit.region-source-h < 160
+                        ? @tr("Área pequena demais: marque pelo menos 160 × 160.") : "";
+                    color: Theme.warning;
+                    font-size: Theme.text-s;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: @tr("Cancelar");
+                    kind: ButtonKind.ghost;
+                    clicked => { Orbit.region-cancel(); }
+                }
+                Button {
+                    text: @tr("Usar esta área");
+                    kind: ButtonKind.primary;
+                    enabled: Orbit.region-w * Orbit.region-source-w >= 160 && Orbit.region-h * Orbit.region-source-h >= 160;
+                    clicked => { Orbit.region-apply(); }
+                }
+            }
+        }
+    }
+}

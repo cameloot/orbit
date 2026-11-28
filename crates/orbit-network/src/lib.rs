@@ -15,10 +15,11 @@
 mod adapters;
 mod endpoint;
 mod framing;
+pub mod internet;
 mod protocol;
 
 pub use adapters::{AdapterKind, NetAdapter, list_adapters};
-pub use endpoint::{EndpointError, TransportTuning, client_endpoint, server_endpoint};
+pub use endpoint::{EndpointError, TransportTuning, client_endpoint, public_endpoint, server_endpoint};
 pub use framing::{
     AUDIO_HEADER_LEN, FramingError, VIDEO_HEADER_LEN, VideoUnit, decode_audio_datagram, encode_audio_datagram,
     read_message, read_video_frame_tracked, restamp_audio_datagram, write_message, write_video_frame,

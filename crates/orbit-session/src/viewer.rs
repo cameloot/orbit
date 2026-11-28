@@ -13,7 +13,7 @@ use orbit_network::{
     TransportTuning, ViewerReport, decode_audio_datagram, encode_audio_datagram, read_message,
     read_video_frame_tracked, write_message,
 };
-use orbit_security::{AUTH_TAG_LEN, EXPORTER_LABEL, Invite, auth_tag};
+use orbit_security::{AUTH_TAG_LEN, CertPin, EXPORTER_LABEL, Invite, auth_tag};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -28,6 +28,10 @@ use crate::sender::{Flow, Outgoing, lock_link, run_sender};
 const RECONNECT_BACKOFF: [u64; 6] = [500, 1_000, 2_000, 3_000, 5_000, 8_000];
 const RECONNECT_BUDGET: Duration = Duration::from_secs(60);
 const WELCOME_TIMEOUT: Duration = Duration::from_secs(6);
+/// Waiting for the host to accept a join from the internet.
+const APPROVAL_WAIT: Duration = Duration::from_secs(100);
+/// Delay between trying one invite address and the next.
+const ADDRESS_STAGGER: Duration = Duration::from_millis(300);
 const REORDER_TICK: Duration = Duration::from_millis(20);
 /// Frames queued between the presenter's encoder and its upload task.
 const UPLOAD_QUEUE: usize = 8;
@@ -108,6 +112,8 @@ pub enum ViewerEvent {
     },
     /// The host withdrew its handover request.
     HandoverCancel,
+    /// Joining over the internet: waiting for the host to accept.
+    Waiting,
     Ended(EndReason),
 }
 
@@ -343,9 +349,11 @@ async fn run(
     let mut token: Option<[u8; 16]> = None;
     let mut attempt = 0u32;
     let mut lost_at: Option<Instant> = None;
+    let mut preferred = None;
     let reason = loop {
         on_event(ViewerEvent::Connecting { attempt });
-        let outcome = session(&settings, &router, &uplink, &on_event, &mut commands, &mut token, &mut subs).await;
+        let outcome =
+            session(&settings, &router, &uplink, &on_event, &mut commands, &mut token, &mut subs, &mut preferred).await;
         let timed_out = matches!(outcome, Outcome::TimedOut);
         let outcome = if timed_out { Outcome::Retry { connected: false } } else { outcome };
         match outcome {
@@ -405,24 +413,25 @@ async fn session(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     token: &mut Option<[u8; 16]>,
     subs: &mut Vec<Subscription>,
+    preferred: &mut Option<std::net::SocketAddr>,
 ) -> Outcome {
     let inv = &settings.invite;
     let tuning = TransportTuning { idle_timeout: settings.idle_timeout };
-    let Ok(endpoint) = orbit_network::client_endpoint(inv.addr, inv.pin, tuning) else {
-        return Outcome::Ended(EndReason::Unreachable);
+    // The address that worked last time goes first on reconnection.
+    let mut addrs = inv.addrs.clone();
+    if let Some(i) = addrs.iter().position(|a| Some(*a) == *preferred) {
+        addrs[..=i].rotate_right(1);
+    }
+    let (endpoint, conn) = match connect_any(&addrs, inv.pin, tuning, settings.connect_timeout).await {
+        Ok(c) => c,
+        Err(None) => return Outcome::Ended(EndReason::Unreachable),
+        Err(Some(quinn::ConnectionError::TimedOut)) => return Outcome::TimedOut,
+        Err(Some(e)) => {
+            tracing::info!(error = %e, "connection failed");
+            return outcome_from_close(&e, false);
+        }
     };
-    let server_name = orbit_security::server_name();
-    let conn = match endpoint.connect(inv.addr, &server_name.to_str()) {
-        Ok(c) => match timeout(settings.connect_timeout, c).await {
-            Ok(Ok(c)) => c,
-            Ok(Err(quinn::ConnectionError::TimedOut)) | Err(_) => return Outcome::TimedOut,
-            Ok(Err(e)) => {
-                tracing::info!(error = %e, "connection failed");
-                return outcome_from_close(&e, false);
-            }
-        },
-        Err(_) => return Outcome::Ended(EndReason::Unreachable),
-    };
+    *preferred = Some(conn.remote_address());
 
     let Ok((mut send, mut recv)) = conn.open_bi().await else {
         return Outcome::Retry { connected: false };
@@ -444,7 +453,17 @@ async fn session(
         return Outcome::Retry { connected: false };
     }
     let resumed = token.is_some();
-    match timeout(WELCOME_TIMEOUT, read_message::<HostMessage>(&mut recv)).await {
+    let mut wait = WELCOME_TIMEOUT;
+    let welcome = loop {
+        match timeout(wait, read_message::<HostMessage>(&mut recv)).await {
+            Ok(Ok(HostMessage::Waiting)) => {
+                on_event(ViewerEvent::Waiting);
+                wait = APPROVAL_WAIT;
+            }
+            other => break other,
+        }
+    };
+    match welcome {
         Ok(Ok(HostMessage::Welcome { participant_id, session_token, can_present })) => {
             *token = Some(session_token);
             uplink.inner.me.store(participant_id, Ordering::Relaxed);
@@ -628,7 +647,7 @@ async fn control_reader(
             Ok(HostMessage::Moved { .. }) => return Some(EndReason::RoomClosed),
             Ok(HostMessage::Removed) => return Some(EndReason::Removed),
             Ok(HostMessage::Closing) => return Some(EndReason::RoomClosed),
-            Ok(HostMessage::Welcome { .. } | HostMessage::Reject(_)) => return None,
+            Ok(HostMessage::Welcome { .. } | HostMessage::Reject(_) | HostMessage::Waiting) => return None,
             Err(_) => return None,
         }
     }
@@ -792,27 +811,72 @@ async fn stats_loop(conn: quinn::Connection, uplink: Uplink, on_event: EventSink
     }
 }
 
+/// Tries the invite's addresses, best first, each [`ADDRESS_STAGGER`] after
+/// the previous one. The first handshake to complete wins; any other that
+/// completes later is hung up politely (the host then doesn't count it as
+/// a failed attempt). Returns the endpoint too: it must outlive the
+/// connection. `Err(None)` means no address was usable at all.
+async fn connect_any(
+    addrs: &[std::net::SocketAddr],
+    pin: CertPin,
+    tuning: TransportTuning,
+    wait: Duration,
+) -> Result<(quinn::Endpoint, quinn::Connection), Option<quinn::ConnectionError>> {
+    let done = Arc::new(AtomicBool::new(false));
+    let mut set = tokio::task::JoinSet::new();
+    for (i, addr) in addrs.iter().copied().enumerate() {
+        let done = done.clone();
+        set.spawn(async move {
+            tokio::time::sleep(ADDRESS_STAGGER * i as u32).await;
+            if done.load(Ordering::Relaxed) {
+                return Err(None);
+            }
+            let endpoint = orbit_network::client_endpoint(addr, pin, tuning).map_err(|_| None)?;
+            let name = orbit_security::server_name();
+            let connecting = endpoint.connect(addr, &name.to_str()).map_err(|_| None)?;
+            match timeout(wait, connecting).await {
+                Ok(Ok(conn)) => Ok((endpoint, conn)),
+                Ok(Err(e)) => Err(Some(e)),
+                Err(_) => Err(Some(quinn::ConnectionError::TimedOut)),
+            }
+        });
+    }
+    let mut error: Option<quinn::ConnectionError> = None;
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(Ok(won)) => {
+                done.store(true, Ordering::Relaxed);
+                tokio::spawn(async move {
+                    while let Some(late) = set.join_next().await {
+                        if let Ok(Ok((endpoint, conn))) = late {
+                            conn.close(CloseCode::Normal.varint(), b"");
+                            endpoint.close(CloseCode::Normal.varint(), b"");
+                        }
+                    }
+                });
+                return Ok(won);
+            }
+            // A timeout says less than a real answer (e.g. a wrong room).
+            Ok(Err(Some(e))) if error.is_none() || matches!(error, Some(quinn::ConnectionError::TimedOut)) => {
+                error = Some(e);
+            }
+            _ => {}
+        }
+    }
+    Err(error)
+}
+
 /// Checks that a room accepts connections from here (handover): completes
 /// the encrypted handshake with the invite's address and certificate, then
 /// hangs up without joining. Calls `done` with the result.
 pub fn probe_room(rt: &Handle, invite: Invite, wait: Duration, done: impl FnOnce(bool) + Send + 'static) {
     rt.spawn(async move {
         let tuning = TransportTuning { idle_timeout: wait };
-        let ok = match orbit_network::client_endpoint(invite.addr, invite.pin, tuning) {
-            Ok(endpoint) => {
-                let name = orbit_security::server_name();
-                let ok = match endpoint.connect(invite.addr, &name.to_str()) {
-                    Ok(connecting) => match timeout(wait, connecting).await {
-                        Ok(Ok(conn)) => {
-                            conn.close(CloseCode::Normal.varint(), b"probe");
-                            true
-                        }
-                        _ => false,
-                    },
-                    Err(_) => false,
-                };
+        let ok = match connect_any(&invite.addrs, invite.pin, tuning, wait).await {
+            Ok((endpoint, conn)) => {
+                conn.close(CloseCode::Normal.varint(), b"probe");
                 endpoint.close(CloseCode::Normal.varint(), b"probe");
-                ok
+                true
             }
             Err(_) => false,
         };

@@ -6,9 +6,14 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use crate::{CertPin, PIN_LEN, RoomId, RoomSecret, SECRET_LEN};
 
 pub const INVITE_PREFIX: &str = "orbit://";
-const VERSION: u8 = 2;
+/// One address (private network rooms): the shortest form.
+const VERSION_SINGLE: u8 = 2;
+/// Several addresses (rooms also reachable over the internet).
+const VERSION_MULTI: u8 = 3;
 /// Same as the default in orbit-config: invites for it leave the port out.
 pub const DEFAULT_PORT: u16 = 47_800;
+/// Most addresses an invite carries (private network, IPv6, public IPv4, spare).
+pub const MAX_ADDRS: usize = 4;
 const FLAG_IPV6: u8 = 0b01;
 const FLAG_PORT: u8 = 0b10;
 /// Upper bound on accepted invite text before any decoding work.
@@ -17,14 +22,16 @@ const MAX_INVITE_CHARS: usize = 256;
 /// Everything a viewer needs to reach and authenticate to a room, as short as
 /// it can be: an IPv4 room on the default port fits in 48 characters.
 ///
-/// Binary layout (v2), base64url without padding after `orbit://`:
-/// `version<<4 | flags:u8 | ip:4|16 | [port:u16be] | pin:12 | secret:12 | check:u8`
+/// Binary layout, base64url without padding after `orbit://`:
+/// - v2, one address: `2<<4 | flags:u8 | ip:4|16 | [port:u16be] | pin:12 | secret:12 | check:u8`
+/// - v3, several: `3<<4 | count:u8 | flags:2 bits each:u8 | (ip | [port])* | pin:12 | secret:12 | check:u8`
 ///
-/// The room id is derived from the pin and the expiry is enforced by the host,
-/// so neither travels in the invite.
+/// Addresses are in order of preference; viewers try them in that order,
+/// slightly staggered. The room id is derived from the pin and the expiry is
+/// enforced by the host, so neither travels in the invite.
 #[derive(Debug, Clone)]
 pub struct Invite {
-    pub addr: SocketAddr,
+    pub addrs: Vec<SocketAddr>,
     pub pin: CertPin,
     pub secret: RoomSecret,
 }
@@ -47,23 +54,40 @@ pub enum InviteError {
     Address,
 }
 
+fn flags_of(addr: &SocketAddr) -> u8 {
+    let v6 = if addr.is_ipv6() { FLAG_IPV6 } else { 0 };
+    v6 | if addr.port() != DEFAULT_PORT { FLAG_PORT } else { 0 }
+}
+
+fn put_addr(b: &mut Vec<u8>, addr: &SocketAddr) {
+    match addr.ip() {
+        IpAddr::V4(ip) => b.extend_from_slice(&ip.octets()),
+        IpAddr::V6(ip) => b.extend_from_slice(&ip.octets()),
+    }
+    if addr.port() != DEFAULT_PORT {
+        b.extend_from_slice(&addr.port().to_be_bytes());
+    }
+}
+
 impl Invite {
     pub fn room_id(&self) -> RoomId {
         self.pin.room_id()
     }
 
+    /// Panics if there are no addresses or more than [`MAX_ADDRS`] (a host bug).
     pub fn encode(&self) -> String {
-        let mut b = Vec::with_capacity(48);
-        let v6 = matches!(self.addr.ip(), IpAddr::V6(_));
-        let custom_port = self.addr.port() != DEFAULT_PORT;
-        let flags = if v6 { FLAG_IPV6 } else { 0 } | if custom_port { FLAG_PORT } else { 0 };
-        b.push(VERSION << 4 | flags);
-        match self.addr.ip() {
-            IpAddr::V4(ip) => b.extend_from_slice(&ip.octets()),
-            IpAddr::V6(ip) => b.extend_from_slice(&ip.octets()),
-        }
-        if custom_port {
-            b.extend_from_slice(&self.addr.port().to_be_bytes());
+        assert!((1..=MAX_ADDRS).contains(&self.addrs.len()), "invite needs 1..=4 addresses");
+        let mut b = Vec::with_capacity(96);
+        if let [addr] = self.addrs.as_slice() {
+            b.push(VERSION_SINGLE << 4 | flags_of(addr));
+            put_addr(&mut b, addr);
+        } else {
+            b.push(VERSION_MULTI << 4 | self.addrs.len() as u8);
+            let flags = self.addrs.iter().enumerate().fold(0u8, |f, (i, a)| f | flags_of(a) << (2 * i));
+            b.push(flags);
+            for a in &self.addrs {
+                put_addr(&mut b, a);
+            }
         }
         b.extend_from_slice(&self.pin.0);
         b.extend_from_slice(self.secret.expose());
@@ -95,31 +119,48 @@ impl Invite {
         let mut r = Reader(data);
         let head = r.u8()?;
         // Version first: an invite from another version gets its own message.
-        if head >> 4 != VERSION {
+        let version = head >> 4;
+        if version != VERSION_SINGLE && version != VERSION_MULTI {
             return Err(InviteError::Version);
         }
         if checksum(data) != check {
             return Err(InviteError::Checksum);
         }
-        let flags = head & 0x0f;
-        if flags & !(FLAG_IPV6 | FLAG_PORT) != 0 {
-            return Err(InviteError::Structure);
-        }
-        let ip = if flags & FLAG_IPV6 != 0 {
-            IpAddr::V6(Ipv6Addr::from(r.array::<16>()?))
+        let flags: Vec<u8> = if version == VERSION_SINGLE {
+            vec![head & 0x0f]
         } else {
-            IpAddr::V4(Ipv4Addr::from(r.array::<4>()?))
+            let count = usize::from(head & 0x0f);
+            if !(2..=MAX_ADDRS).contains(&count) {
+                return Err(InviteError::Structure);
+            }
+            let packed = r.u8()?;
+            if count < MAX_ADDRS && packed >> (2 * count) != 0 {
+                return Err(InviteError::Structure);
+            }
+            (0..count).map(|i| (packed >> (2 * i)) & 0b11).collect()
         };
-        let port = if flags & FLAG_PORT != 0 { u16::from_be_bytes(r.array()?) } else { DEFAULT_PORT };
+        let mut addrs = Vec::with_capacity(flags.len());
+        for f in flags {
+            if f & !(FLAG_IPV6 | FLAG_PORT) != 0 {
+                return Err(InviteError::Structure);
+            }
+            let ip = if f & FLAG_IPV6 != 0 {
+                IpAddr::V6(Ipv6Addr::from(r.array::<16>()?))
+            } else {
+                IpAddr::V4(Ipv4Addr::from(r.array::<4>()?))
+            };
+            let port = if f & FLAG_PORT != 0 { u16::from_be_bytes(r.array()?) } else { DEFAULT_PORT };
+            if ip.is_unspecified() || ip.is_multicast() || port == 0 {
+                return Err(InviteError::Address);
+            }
+            addrs.push(SocketAddr::new(ip, port));
+        }
         let pin = CertPin(r.array::<PIN_LEN>()?);
         let secret = RoomSecret::from_bytes(r.array::<SECRET_LEN>()?);
         if !r.0.is_empty() {
             return Err(InviteError::Structure);
         }
-        if ip.is_unspecified() || ip.is_multicast() || port == 0 {
-            return Err(InviteError::Address);
-        }
-        Ok(Self { addr: SocketAddr::new(ip, port), pin, secret })
+        Ok(Self { addrs, pin, secret })
     }
 }
 

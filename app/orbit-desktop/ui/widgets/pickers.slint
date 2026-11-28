@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Orbit, SourceKind, CaptureSource } from "../state.slint";
 import { Icon, Icons } from "icon.slint";
-import { IconButton, Notice, Toggle } from "controls.slint";
+import { Button, ButtonKind, IconButton, Notice, Toggle } from "controls.slint";
 import { InlineField } from "layout.slint";
 
 // Selectable row with a leading icon, title, trailing detail.
@@ -202,6 +202,8 @@ component SourceCard inherits Rectangle {
 
 export component SourcePicker inherits VerticalLayout {
     spacing: Theme.space-3;
+    property <int> picked: Orbit.create-source;
+    changed picked => { Orbit.source-changed(); }
 
     HorizontalLayout {
         spacing: Theme.space-1;
@@ -246,6 +248,31 @@ export component SourcePicker inherits VerticalLayout {
             src: s;
             selected: s.index == Orbit.create-source;
             clicked => { Orbit.create-source = s.index; }
+        }
+    }
+
+    // A screen can be shared whole or just a part of it.
+    if Orbit.region-available: HorizontalLayout {
+        spacing: Theme.space-3;
+        Text {
+            text: Orbit.region-label == "" ? @tr("Tela inteira") : @tr("Só uma área: {}", Orbit.region-label);
+            color: Theme.text-muted;
+            font-size: Theme.text-s;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if Orbit.region-label != "": Button {
+            horizontal-stretch: 0;
+            text: @tr("Tela inteira");
+            kind: ButtonKind.ghost;
+            clicked => { Orbit.clear-region(); }
+        }
+        Button {
+            horizontal-stretch: 0;
+            text: Orbit.region-label == "" ? @tr("Escolher uma área") : @tr("Alterar área");
+            icon: Icons.crop;
+            kind: ButtonKind.secondary;
+            clicked => { Orbit.pick-region(); }
         }
     }
 }

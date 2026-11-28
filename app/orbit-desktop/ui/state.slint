@@ -103,6 +103,12 @@ export struct Tile {
 }
 
 // A screen someone shares (panel list).
+// Someone asking to join over the internet (host).
+export struct JoinRequest {
+    req: int,
+    name: string,
+}
+
 export struct ScreenCard {
     id: int,
     name: string,
@@ -144,6 +150,23 @@ export global Orbit {
     in property <string> capture-sources-notice;
     in-out property <int> create-source: -1;
     callback refresh-sources();
+    // Region of a screen (Criar sala › O que compartilhar).
+    in property <bool> region-available;
+    in property <string> region-label;
+    in property <bool> region-open;
+    in property <bool> region-busy;
+    in property <image> region-image;
+    in property <int> region-source-w;
+    in property <int> region-source-h;
+    in-out property <float> region-x;
+    in-out property <float> region-y;
+    in-out property <float> region-w;
+    in-out property <float> region-h;
+    callback source-changed();
+    callback pick-region();
+    callback clear-region();
+    callback region-apply();
+    callback region-cancel();
     in property <[AdapterItem]> adapters;
     in property <string> adapters-notice;
     in-out property <int> create-adapter: -1;
@@ -160,6 +183,10 @@ export global Orbit {
     callback toggle-audio-app(int);
     callback refresh-audio-apps();
     in-out property <bool> create-autostart: true;
+    // "Também pela internet" is offered (Configurações › Rede).
+    in property <bool> internet-option: true;
+    // 0 private network only, 1 also over the internet.
+    in-out property <int> create-internet;
     in property <string> create-error;
     in property <bool> create-busy;
     callback create-room();
@@ -184,6 +211,12 @@ export global Orbit {
     callback tile-resized(int, length, length);
     in property <string> invite;
     in property <string> invite-expiry;
+    // Internet rooms: how the room can be reached (empty = private only).
+    in property <string> internet-status;
+    // 0 fine, 1 attention, 2 problem.
+    in property <int> internet-level;
+    in property <[JoinRequest]> join-requests;
+    callback answer-join(int, bool);
     callback copy-invite();
     callback regenerate-invite();
     in property <string> toast;
@@ -205,6 +238,7 @@ export global Orbit {
     callback shortcut-captured(int, string, bool, bool, bool);
     callback reset-shortcuts();
     callback open-app-folder();
+    callback copy-report();
     callback open-hevc-store();
     // Window chrome (custom title bar).
     in property <bool> window-maximized;
@@ -282,6 +316,7 @@ export global Orbit {
     callback set-custom-light(bool);
     in-out property <int> set-codec;
     in-out property <bool> set-close-to-tray: true;
+    in-out property <bool> set-internet-option: true;
     callback toggle-share();
     callback stop-presenter(int);
     callback set-guest-sharing(bool);

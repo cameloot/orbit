@@ -9,6 +9,7 @@ import { CreateRoomScreen } from "screens/create-room.slint";
 import { JoinRoomScreen } from "screens/join-room.slint";
 import { RoomScreen } from "screens/room.slint";
 import { SettingsScreen } from "screens/settings.slint";
+import { RegionDialog } from "widgets/region.slint";
 
 export { Theme, Orbit, Screen, CaptureSource, Participant, RoomStatus, SourceKind, AdapterItem, AudioAppItem, DiagLine, Tile, ScreenCard, ShortcutRow, Swatch }
 
@@ -358,6 +359,12 @@ export component AppWindow inherits Window {
     }
 
     if Orbit.help-open: HelpDialog {
+        width: parent.width;
+        height: parent.height;
+        init => { self.focus(); }
+    }
+
+    if Orbit.region-open: RegionDialog {
         width: parent.width;
         height: parent.height;
         init => { self.focus(); }

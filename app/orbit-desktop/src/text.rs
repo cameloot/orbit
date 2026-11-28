@@ -51,6 +51,7 @@ pub fn end_reason(r: &EndReason) -> (String, bool) {
         EndReason::Rejected(RejectReason::UnsupportedVersion) => {
             (tr!("O anfitrião usa uma versão incompatível do Orbit."), true)
         }
+        EndReason::Rejected(RejectReason::Denied) => (tr!("O anfitrião não aceitou sua entrada."), true),
         EndReason::Rejected(RejectReason::BadCredentials) => {
             (tr!("Convite inválido ou substituído. Peça o convite atual ao anfitrião."), true)
         }

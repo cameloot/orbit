@@ -102,6 +102,7 @@ pub struct SettingsForm {
     /// 0 = automatic (HEVC when possible), 1 = always H.264.
     pub codec: i32,
     pub close_to_tray: bool,
+    pub internet_option: bool,
 }
 
 pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
@@ -119,6 +120,7 @@ pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
         latency: index_of(&LatencyMode::ALL, &config.playback.latency),
         codec: i32::from(config.video.codec == orbit_core::CodecPreference::H264),
         close_to_tray: config.ui.close_to_tray,
+        internet_option: config.network.internet_option,
     }
 }
 
@@ -147,6 +149,7 @@ pub fn settings_from_form(base: &AppConfig, form: &SettingsForm) -> Result<AppCo
     cfg.video.codec =
         if form.codec == 1 { orbit_core::CodecPreference::H264 } else { orbit_core::CodecPreference::Auto };
     cfg.ui.close_to_tray = form.close_to_tray;
+    cfg.network.internet_option = form.internet_option;
     if let Some(l) = pick(&LatencyMode::ALL, form.latency) {
         cfg.playback.latency = l;
     }

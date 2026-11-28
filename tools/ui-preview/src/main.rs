@@ -215,6 +215,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     o.set_create_source(2);
     render("03b-create-room-windows")?;
     o.set_source_tab(0);
+    o.set_create_source(0);
+    o.set_internet_option(true);
+    o.set_create_internet(1);
+    o.set_region_available(true);
+    o.set_region_label("1280 × 720".into());
+    render("03c-create-internet-region")?;
+    window.dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(590.0, 400.0),
+        delta_x: 0.0,
+        delta_y: -520.0,
+    });
+    render("03e-create-internet-network")?;
+    window.dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(590.0, 400.0),
+        delta_x: 0.0,
+        delta_y: 520.0,
+    });
+    o.set_region_source_w(2560);
+    o.set_region_source_h(1440);
+    o.set_region_image(sample_frame());
+    o.set_region_x(0.12);
+    o.set_region_y(0.18);
+    o.set_region_w(0.5);
+    o.set_region_h(0.5);
+    o.set_region_open(true);
+    render("03d-region-picker")?;
+    o.set_region_open(false);
+    o.set_create_internet(0);
 
     o.set_screen(Screen::JoinRoom);
     o.set_join_name("Marina".into());
@@ -298,6 +326,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tile(-1, "Sua tela", false, false, false, true, (0.375, 0.78, 0.25, 0.22)),
     ]));
     render("05-room-host-focus")?;
+    o.set_internet_status(
+        "Aberta pela internet (IPv4 e IPv6). Quem entrar por ali precisa da sua aprovação.".into(),
+    );
+    o.set_internet_level(0);
+    o.set_join_requests(model(vec![JoinRequest { req: 1, name: "Rafael".into() }]));
+    render("05e-room-join-request")?;
+    o.set_join_requests(model(vec![]));
+    // Ctrl + wheel over the big tile zooms it.
+    window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: slint::platform::Key::Control.into() });
+    for _ in 0..3 {
+        window.dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(420.0, 260.0),
+            delta_x: 0.0,
+            delta_y: 120.0,
+        });
+    }
+    window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: slint::platform::Key::Control.into() });
+    render("05f-room-zoom")?;
     // Grid layout with three screens.
     o.set_stage_grid(true);
     o.set_tiles(model(vec![

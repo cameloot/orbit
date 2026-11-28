@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Orbit, ScreenCard, Tile } from "../state.slint";
+import { JoinRequest, Orbit, ScreenCard, Tile } from "../state.slint";
 import { Icon, Icons } from "../widgets/icon.slint";
 import { Button, ButtonKind, IconButton, Notice, Slider, StatusDot, Toggle } from "../widgets/controls.slint";
 import { InlineField, Section } from "../widgets/layout.slint";
@@ -245,6 +245,80 @@ component InviteCard inherits VerticalLayout {
         color: Theme.text-faint;
         font-size: Theme.text-xs;
         wrap: word-wrap;
+    }
+    if Orbit.internet-status != "": HorizontalLayout {
+        spacing: Theme.space-2;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 5px;
+            StatusDot {
+                dot-color: Orbit.internet-level == 0 ? Theme.success : Orbit.internet-level == 1 ? Theme.warning : Theme.danger;
+            }
+        }
+        Text {
+            text: Orbit.internet-status;
+            color: Theme.text-muted;
+            font-size: Theme.text-xs;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// Someone wants in over the internet: the host decides.
+component JoinRequestCard inherits Rectangle {
+    in property <JoinRequest> request;
+    border-radius: Theme.radius-l;
+    background: Theme.surface.with-alpha(0.97);
+    border-width: 1px;
+    border-color: Theme.accent.with-alpha(0.5);
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #00000060;
+    height: row.preferred-height;
+
+    // Clicks stay on the card (never reach the video below).
+    TouchArea { }
+    row := HorizontalLayout {
+        padding: Theme.space-3;
+        padding-left: Theme.space-4;
+        spacing: Theme.space-3;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.user; color: Theme.accent; size: 18px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.request.name;
+                color: Theme.text;
+                font-size: Theme.text-m;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: @tr("quer entrar pela internet");
+                color: Theme.text-muted;
+                font-size: Theme.text-s;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Recusar");
+                kind: ButtonKind.ghost;
+                clicked => { Orbit.answer-join(root.request.req, false); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Aceitar");
+                kind: ButtonKind.primary;
+                clicked => { Orbit.answer-join(root.request.req, true); }
+            }
+        }
     }
 }
 
@@ -774,6 +848,36 @@ component TileView inherits Rectangle {
     property <length> vy: (root.height - root.vh) * root.lean-y;
     property <length> radius: root.single ? 0px : 8px;
 
+    // Zoom (Ctrl + wheel, drag to move): only here, the stream is untouched.
+    // cx/cy: the picture point at the center of the view (0..1).
+    property <float> zoom: 1;
+    property <float> cx: 0.5;
+    property <float> cy: 0.5;
+    property <float> drag-cx;
+    property <float> drag-cy;
+    property <int> zoom-id: -1;
+    property <bool> zoomed: root.zoom > 1.001;
+
+    function bound(c: float) -> float {
+        return max(0.5 / root.zoom, min(1 - 0.5 / root.zoom, c));
+    }
+    // Zooms keeping the picture point under the pointer where it is.
+    function zoom-at(z: float, mx: length, my: length) {
+        let nz = max(1.0, min(4.0, z));
+        let dx = mx - root.vx - root.vw / 2;
+        let dy = my - root.vy - root.vh / 2;
+        let u = root.cx + dx / (root.vw * root.zoom);
+        let v = root.cy + dy / (root.vh * root.zoom);
+        root.zoom = nz;
+        root.cx = root.bound(u - dx / (root.vw * nz));
+        root.cy = root.bound(v - dy / (root.vh * nz));
+    }
+    function reset-zoom() {
+        root.zoom = 1;
+        root.cx = 0.5;
+        root.cy = 0.5;
+    }
+
     changed width => { Orbit.tile-resized(root.tile.id, self.width, self.height); }
     changed height => { Orbit.tile-resized(root.tile.id, self.width, self.height); }
     init => { Orbit.tile-resized(root.tile.id, self.width, self.height); }
@@ -787,8 +891,10 @@ component TileView inherits Rectangle {
         background: root.tile.has-frame ? transparent : #111317;
         clip: true;
         if root.tile.has-frame: Image {
-            width: parent.width;
-            height: parent.height;
+            width: parent.width * root.zoom;
+            height: parent.height * root.zoom;
+            x: parent.width / 2 - root.cx * self.width;
+            y: parent.height / 2 - root.cy * self.height;
             source: root.tile.frame;
             image-fit: contain;
             image-rendering: smooth;
@@ -804,10 +910,58 @@ component TileView inherits Rectangle {
     }
 
     touch := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.zoomed ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.pointer;
         clicked => { Orbit.focus-tile(root.tile.id); }
         double-clicked => { root.double-clicked(); }
-        moved => { root.poked(); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.drag-cx = root.cx;
+                root.drag-cy = root.cy;
+            }
+        }
+        moved => {
+            root.poked();
+            if (self.pressed && root.zoomed) {
+                root.cx = root.bound(root.drag-cx - (self.mouse-x - self.pressed-x) / (root.vw * root.zoom));
+                root.cy = root.bound(root.drag-cy - (self.mouse-y - self.pressed-y) / (root.vh * root.zoom));
+            }
+        }
+        scroll-event(e) => {
+            if (!e.modifiers.control || !root.tile.has-frame) { return reject; }
+            root.zoom-at(e.delta-y > 0 ? root.zoom * 1.25 : root.zoom / 1.25, self.mouse-x, self.mouse-y);
+            root.poked();
+            return accept;
+        }
+    }
+
+    // Zoomed: how much, and a click goes back to the whole picture.
+    if root.zoomed: Rectangle {
+        x: root.vx + 8px;
+        y: root.vy + 8px;
+        height: 26px;
+        width: zl.preferred-width;
+        border-radius: 13px;
+        background: #0b0c0ee0;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.reset-zoom(); }
+        }
+        zl := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 8px;
+            spacing: 6px;
+            Text {
+                text: round(root.zoom * 100) + "%";
+                color: white;
+                font-size: Theme.text-xs;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.close; color: #e8e9eb; size: 12px; }
+            }
+        }
     }
 
     // Selection outline, exactly around the picture.
@@ -911,8 +1065,15 @@ component TileView inherits Rectangle {
             }
         }
     }
-    // The model may change the volume (mute, shortcut): follow it.
-    changed tile => { vol.value = root.tile.volume; }
+    // The model may change the volume (mute, shortcut): follow it. Another
+    // screen in this slot starts unzoomed.
+    changed tile => {
+        vol.value = root.tile.volume;
+        if (root.tile.id != root.zoom-id) {
+            root.zoom-id = root.tile.id;
+            root.reset-zoom();
+        }
+    }
 
     Rectangle {
         x: root.vx + root.vw - self.width - 8px;
@@ -1125,6 +1286,13 @@ export component RoomScreen inherits Rectangle {
                             width: parent.width;
                             text: Orbit.room.capture-warning;
                         }
+                    }
+
+                    // Join requests sit on top of everything, fullscreen included.
+                    for r[i] in Orbit.join-requests: JoinRequestCard {
+                        request: r;
+                        width: min(parent.width - 2 * Theme.space-4, 420px);
+                        y: Theme.space-4 + i * (self.height + Theme.space-2);
                     }
 
                     if Orbit.diagnostics-visible && Orbit.diagnostics.length > 0: DiagnosticsOverlay {

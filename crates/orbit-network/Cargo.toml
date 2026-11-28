@@ -18,6 +18,7 @@ postcard.workspace = true
 bytes.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+igd-next.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [

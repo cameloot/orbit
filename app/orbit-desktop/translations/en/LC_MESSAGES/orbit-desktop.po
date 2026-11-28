@@ -137,9 +137,6 @@ msgstr "Close (Esc)"
 msgid "Ninguém consegue entrar?"
 msgstr "Nobody can get in?"
 
-msgid "Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…). Quem cria a sala clica em \"Liberar no Firewall\" uma vez."
-msgstr "Everyone needs to be on the same private network (Radmin VPN, Tailscale…). Whoever hosts the room clicks \"Allow through Firewall\" once."
-
 msgid "Jogos em tela cheia"
 msgstr "Fullscreen games"
 
@@ -178,9 +175,6 @@ msgstr "Protected content (DRM) is blocked by Windows in any capture; Orbit tell
 
 msgid "Algo estranho?"
 msgstr "Something odd?"
-
-msgid "Configurações › Diagnóstico › Abrir pasta: envie o orbit.log a quem for ajudar."
-msgstr "Settings › Diagnostics › Open folder: send orbit.log to whoever is helping you."
 
 msgid "Baixando a versão {}… {}%"
 msgstr "Downloading version {}… {}%"
@@ -1450,3 +1444,135 @@ msgstr "Side panel"
 
 msgid "Copiar convite (anfitrião)"
 msgstr "Copy invite (host)"
+
+msgid "Quem pode entrar"
+msgstr "Who can join"
+
+msgid "Só pela rede privada (VPN)"
+msgstr "Private network only (VPN)"
+
+msgid "Também pela internet"
+msgstr "Also over the internet"
+
+msgid "Amigos sem VPN entram pela internet. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa que entrar por ali precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado."
+msgstr "Friends without a VPN join over the internet. The invite then carries your internet address and lasts at most 1 hour; everyone joining that way needs your approval. Orbit asks your router (UPnP) for a random port only while the room is open. Everything stays encrypted."
+
+msgid "Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com \"Também pela internet\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez."
+msgstr "Everyone needs to be on the same private network (Radmin VPN, Tailscale…), or the room must have been created with \"Also over the internet\". Whoever hosts the room clicks \"Allow through Firewall\" once."
+
+msgid "Ver de perto"
+msgstr "Take a closer look"
+
+msgid "Ctrl + roda do mouse sobre uma tela aproxima a imagem; arraste para mover. Clique na porcentagem para voltar. Só muda para você."
+msgstr "Ctrl + mouse wheel over a screen zooms in; drag to move around. Click the percentage to go back. Only you see the change."
+
+msgid "Configurações › Diagnóstico › Copiar relatório: cole na conversa com quem for ajudar."
+msgstr "Settings › Diagnostics › Copy report: paste it in the chat with whoever is helping."
+
+msgid "Oferecer “Também pela internet”"
+msgstr "Offer “Also over the internet”"
+
+msgid "Mostra ao criar a sala a opção de deixar amigos entrarem sem VPN. Desligado, o Orbit só usa a rede privada."
+msgstr "Shows the option to let friends join without a VPN when creating a room. Off, Orbit only uses the private network."
+
+msgid "Relatório para quem for ajudar"
+msgstr "Report for whoever is helping"
+
+msgid "Copia versões, placa de vídeo, redes (sem endereços) e o fim do orbit.log. Nada é enviado: você decide onde colar."
+msgstr "Copies versions, graphics card, networks (no addresses) and the end of orbit.log. Nothing is sent: you decide where to paste it."
+
+msgid "Copiar relatório"
+msgstr "Copy report"
+
+msgid "orbit://••••••••••••••••••••"
+msgstr "orbit://••••••••••••••••••••"
+
+msgid "quer entrar pela internet"
+msgstr "wants to join over the internet"
+
+msgid "Recusar"
+msgstr "Decline"
+
+msgid "Aceitar"
+msgstr "Accept"
+
+msgid "Tela inteira"
+msgstr "Whole screen"
+
+msgid "Só uma área: {}"
+msgstr "Just an area: {}"
+
+msgid "Escolher uma área"
+msgstr "Choose an area"
+
+msgid "Alterar área"
+msgstr "Change area"
+
+msgid "Arraste sobre a imagem para marcar o que seus amigos vão ver. A transmissão fica com o tamanho da área, sem tarjas."
+msgstr "Drag over the picture to mark what your friends will see. The stream takes the size of the area, with no black bars."
+
+msgid "Capturando a tela…"
+msgstr "Capturing the screen…"
+
+msgid "Área pequena demais: marque pelo menos 160 × 160."
+msgstr "Area too small: mark at least 160 × 160."
+
+msgid "Usar esta área"
+msgstr "Use this area"
+
+msgid "{}. Esta sala está aberta pela internet e não pode ser passada para outra pessoa: encerrá-la desconecta todos."
+msgstr "{}. This room is open over the internet and can't be handed over to someone else: ending it disconnects everyone."
+
+msgid "{}. Você pode passar a sala para quem tem a melhor conexão (ela continua sem você, todos são levados sozinhos) ou encerrá-la para todos."
+msgstr "{}. You can hand the room over to whoever has the best connection (it goes on without you, everyone is moved automatically) or end it for everyone."
+
+msgid "Sala criada. Preparando a entrada pela internet…"
+msgstr "Room created. Getting the internet way in ready…"
+
+msgid "{} quer entrar pela internet"
+msgstr "{} wants to join over the internet"
+
+msgid "Abra o Orbit para aceitar ou recusar."
+msgstr "Open Orbit to accept or decline."
+
+msgid "Internet: pedindo uma porta ao roteador…"
+msgstr "Internet: asking the router for a port…"
+
+msgid "IPv4 e IPv6"
+msgstr "IPv4 and IPv6"
+
+msgid "IPv4"
+msgstr "IPv4"
+
+msgid "só IPv6"
+msgstr "IPv6 only"
+
+msgid "Aberta pela internet ({}). Quem entrar por ali precisa da sua aprovação."
+msgstr "Open over the internet ({}). Anyone joining that way needs your approval."
+
+msgid "Sem IPv4: só entra quem tiver IPv6 e se o seu roteador deixar."
+msgstr "No IPv4: only people with IPv6 can join, and only if your router lets them."
+
+msgid "Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Use a VPN."
+msgstr "Couldn't open over the internet: your provider shares your IP (CGNAT). Use the VPN."
+
+msgid "Não deu para abrir pela internet: o roteador não aceitou (UPnP desligado?). Use a VPN."
+msgstr "Couldn't open over the internet: the router said no (UPnP off?). Use the VPN."
+
+msgid "Muitas tentativas inválidas pela internet: a sala parou de aceitar entradas por ali. Quem já está continua."
+msgstr "Too many invalid attempts over the internet: the room stopped accepting joins that way. Everyone already in stays."
+
+msgid "Pronto. Convite copiado: cole no chat com seus amigos (Ctrl+V)."
+msgstr "Ready. Invite copied: paste it in the chat with your friends (Ctrl+V)."
+
+msgid "Convite copiado, mas só funciona pela VPN."
+msgstr "Invite copied, but it only works over the VPN."
+
+msgid "O anfitrião não aceitou sua entrada."
+msgstr "The host didn't let you in."
+
+msgid "Relatório copiado. Cole na conversa com quem for ajudar."
+msgstr "Report copied. Paste it in the chat with whoever is helping."
+
+msgid "Aguardando o anfitrião aceitar sua entrada…"
+msgstr "Waiting for the host to let you in…"

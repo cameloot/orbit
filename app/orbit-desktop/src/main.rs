@@ -18,6 +18,10 @@ mod floating;
 #[cfg(windows)]
 mod host;
 #[cfg(windows)]
+mod region;
+#[cfg(windows)]
+mod report;
+#[cfg(windows)]
 mod room;
 #[cfg(windows)]
 mod share;

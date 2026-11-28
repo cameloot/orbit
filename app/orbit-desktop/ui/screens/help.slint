@@ -90,7 +90,7 @@ export component HelpDialog inherits Rectangle {
                     Tip {
                         icon: Icons.network;
                         title: @tr("Ninguém consegue entrar?");
-                        text: @tr("Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…). Quem cria a sala clica em \"Liberar no Firewall\" uma vez.");
+                        text: @tr("Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com \"Também pela internet\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez.");
                     }
                     Tip {
                         icon: Icons.share-screen;
@@ -113,6 +113,11 @@ export component HelpDialog inherits Rectangle {
                         text: @tr("Todos podem compartilhar. Escolha o que assistir no painel; telas pequenas usam menos internet. 1 a 9 destacam uma tela.");
                     }
                     Tip {
+                        icon: Icons.search;
+                        title: @tr("Ver de perto");
+                        text: @tr("Ctrl + roda do mouse sobre uma tela aproxima a imagem; arraste para mover. Clique na porcentagem para voltar. Só muda para você.");
+                    }
+                    Tip {
                         icon: Icons.fullscreen;
                         title: @tr("Atalhos na sala");
                         text: @tr("{0} tela cheia · {1} janela flutuante · {2} compartilhar · {3} silenciar · ↑/↓ volume. Mude em Configurações › Atalhos.", Orbit.keys[0], Orbit.keys[1], Orbit.keys[3], Orbit.keys[4]);
@@ -125,7 +130,7 @@ export component HelpDialog inherits Rectangle {
                     Tip {
                         icon: Icons.activity;
                         title: @tr("Algo estranho?");
-                        text: @tr("Configurações › Diagnóstico › Abrir pasta: envie o orbit.log a quem for ajudar.");
+                        text: @tr("Configurações › Diagnóstico › Copiar relatório: cole na conversa com quem for ajudar.");
                     }
                 }
             }

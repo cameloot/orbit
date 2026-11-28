@@ -24,7 +24,7 @@ mod viewer;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub use host::{HostError, HostEvent, HostRoom, HostSettings, LeaveReason, MediaSink, ViewerStat};
+pub use host::{HostError, HostEvent, HostRoom, HostSettings, InternetStatus, LeaveReason, MediaSink, ViewerStat};
 pub use orbit_network::{PeerInfo, RejectReason, Subscription, ViewerReport};
 pub use router::{Delivery, MediaRouter};
 pub use viewer::{

@@ -479,6 +479,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "attohttpc"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16e2cdb6d5ed835199484bb92bb8b3edd526effe995c61732580439c1a67e2e9"
+dependencies = [
+ "base64 0.22.1",
+ "http",
+ "log",
+ "url",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1796,6 +1808,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48ce8546b993eaf241d69ded33b1be6d205dd9857ec879d9d18bd05d3676e144"
 
 [[package]]
+name = "http"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0"
+dependencies = [
+ "bytes",
+ "itoa",
+]
+
+[[package]]
 name = "i-slint-backend-linuxkms"
 version = "1.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2316,6 +2338,21 @@ checksum = "3acae9609540aa318d1bc588455225fb2085b9ed0c4f6bd0d9d5bcd86f1a0344"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "igd-next"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c71312255fdc5364bff7eec0adf68146bc4e72aba85075261af40d234c11be99"
+dependencies = [
+ "attohttpc",
+ "log",
+ "rand",
+ "thiserror 2.0.21",
+ "url",
+ "xml-rs",
+ "xmltree",
 ]
 
 [[package]]
@@ -3337,7 +3374,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-audio"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytes",
  "opus",
@@ -3351,7 +3388,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-capture"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "orbit-gpu",
  "thiserror 2.0.21",
@@ -3361,7 +3398,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-config"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "orbit-core",
  "serde",
@@ -3372,7 +3409,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-core"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytes",
  "serde",
@@ -3381,7 +3418,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-decoder"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "orbit-core",
  "orbit-gpu",
@@ -3392,7 +3429,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-desktop"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "orbit-audio",
  "orbit-capture",
@@ -3416,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-gpu"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -3425,9 +3462,10 @@ dependencies = [
 
 [[package]]
 name = "orbit-network"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytes",
+ "igd-next",
  "orbit-core",
  "orbit-security",
  "postcard",
@@ -3442,7 +3480,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-security"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "base64 0.22.1",
  "rcgen",
@@ -3453,7 +3491,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-session"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytes",
  "orbit-core",
@@ -3467,14 +3505,14 @@ dependencies = [
 
 [[package]]
 name = "orbit-sign"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "orbit-security",
 ]
 
 [[package]]
 name = "orbit-video"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "bytes",
  "orbit-capture",
@@ -6279,6 +6317,15 @@ name = "xml-rs"
 version = "0.8.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
+
+[[package]]
+name = "xmltree"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7d8a75eaf6557bb84a65ace8609883db44a29951042ada9b393151532e41fcb"
+dependencies = [
+ "xml-rs",
+]
 
 [[package]]
 name = "xmlwriter"

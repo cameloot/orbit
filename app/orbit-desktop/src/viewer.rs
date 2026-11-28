@@ -10,7 +10,7 @@ use orbit_session::{
     EndReason, MediaRouter, NetStats, PeerInfo, ViewerCommandHandle, ViewerEvent, ViewerReport, ViewerSession,
     ViewerSettings,
 };
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, Mode, SoundKind, post};
 use crate::share::{self, Share, ShareSink};
@@ -212,6 +212,13 @@ fn on_event(app: &mut App, e: ViewerEvent) {
                 v.reconnecting = true;
             }
         }
+        ViewerEvent::Waiting => {
+            app.orbit_set(|o| {
+                o.set_join_error(SharedString::new());
+                o.set_join_hint(tr!("Aguardando o anfitrião aceitar sua entrada…").into());
+            });
+            return;
+        }
         ViewerEvent::Joined { participant_id, can_present, .. } => {
             v.me = Some(participant_id);
             v.roster_known = false;
@@ -225,6 +232,7 @@ fn on_event(app: &mut App, e: ViewerEvent) {
                 let resume = std::mem::take(&mut v.resume_share) && can_present;
                 app.orbit_set(|o| {
                     o.set_join_busy(false);
+                    o.set_join_hint(SharedString::new());
                     o.set_screen(Screen::Room);
                 });
                 app.start_tick();
@@ -329,7 +337,7 @@ fn on_event(app: &mut App, e: ViewerEvent) {
 fn take_over(app: &mut App, address: std::net::IpAddr) {
     let name = app.config.profile.display_name.clone();
     let opened = match &name {
-        Some(n) => crate::host::open_room(app, n, address),
+        Some(n) => crate::host::open_room(app, n, address, false),
         None => Err(String::new()),
     };
     let Some(v) = viewing(app) else { return };

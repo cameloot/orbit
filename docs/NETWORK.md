@@ -3,7 +3,8 @@
 ## Topology
 
 Star topology: every participant connects directly to the host over any
-private virtual LAN (Radmin VPN, Tailscale, ZeroTier, Hamachi, or a real LAN).
+private virtual LAN (Radmin VPN, Tailscale, ZeroTier, Hamachi, or a real LAN),
+or over the internet for rooms that opt in (see below).
 The host relays shared screens between participants. No matchmaking, no
 external service. The host picks the adapter; Orbit suggests known VPN adapters
 (name match or Tailscale's 100.64/10 range).
@@ -20,7 +21,26 @@ external service. The host picks the adapter; Orbit suggests known VPN adapters
 4. Host sends `Roster`, then `StreamStarted { stream, info }` for every screen
    being shared. Nothing is received until the participant `Subscribe`s.
 
-## Channels (protocol v8)
+## Joining over the internet
+
+Rooms created with "Também pela internet" add internet endpoints next to the
+private one: one on the local IPv4 that routes to the internet and, if the PC
+has one, one on its global IPv6, both on the same random port. A background
+task asks the router (UPnP IGD) for a mapping of that port and, when offered,
+an IPv6 pinhole; the mapped public address joins the invite and the invite is
+reissued with the same secret (`InviteChanged`). The invite then lists up to 4
+addresses: private network, IPv6, public IPv4.
+
+Viewers try every address, the first right away and each next one 300 ms
+later; the first finished handshake wins and later ones are hung up with
+code 0 (the host does not count those as failures). Reconnections start with
+the address that worked.
+
+Internet endpoints validate addresses with QUIC Retry before any other work,
+and new members wait for the host's approval (`Waiting`, then `Welcome` or
+`Reject(Denied)`). Security details in SECURITY.md.
+
+## Channels (protocol v9)
 
 | Channel | Use |
 |---|---|
@@ -94,7 +114,7 @@ detection), initial MTU 1200 (Tailscale MTU is 1280; discovery raises it),
   queue full → resync instead of queueing.
 - Audio: datagrams are never queued; Opus in-band FEC and PLC conceal losses.
 
-Protocol v3 added the discontinuity flag; v4 the stream id, light flag and multi-presenter messages; v5 the HEVC capability (`Hello.hevc`, `RoomCodecs`) and removed reactions; v6 `StreamInfo.kbps`/`profile` and `Demand { main_kbps, lite_kbps }`; v7 room handover (`HandOver`, `HandoverReady`/`HandoverFailed`, `HandoverCancel`, `Moved`); v8 removed signals (pause requests) and allows audio on several subscriptions.
+Protocol v3 added the discontinuity flag; v4 the stream id, light flag and multi-presenter messages; v5 the HEVC capability (`Hello.hevc`, `RoomCodecs`) and removed reactions; v6 `StreamInfo.kbps`/`profile` and `Demand { main_kbps, lite_kbps }`; v7 room handover (`HandOver`, `HandoverReady`/`HandoverFailed`, `HandoverCancel`, `Moved`); v8 removed signals (pause requests) and allows audio on several subscriptions; v9 host approval for joins over the internet (`Waiting`, `RejectReason::Denied`).
 
 ## Handover (the host leaves, the room stays)
 
@@ -116,7 +136,7 @@ request (`HandoverCancel`, the candidate closes its room) and tries the next.
 If nobody can take over, the room is closed as before. The invite travels
 only inside the existing encrypted control channel to admitted participants.
 Only a graceful leave hands the room over: if the host's PC drops, the room
-ends.
+ends. Rooms open over the internet are never handed over.
 
 ## Reconnection
 
@@ -127,7 +147,8 @@ removed, rejected, expired, unreachable) are reported instead of retried.
 ## Windows Firewall
 
 "Liberar no Firewall" (create screen and Settings › Rede) adds an inbound UDP
-allow rule for the Orbit executable on all profiles after one UAC prompt.
+allow rule for the Orbit executable on all profiles after one UAC prompt. It
+covers the random ports of internet rooms too.
 
 The first room triggers a Windows Defender Firewall prompt. Radmin VPN networks
 are usually classified as **Public**, so allow Orbit on public networks too (or

@@ -308,6 +308,11 @@ export component SettingsScreen inherits Rectangle {
                                     clicked => { Orbit.allow-firewall(); }
                                 }
                             }
+                            InlineField {
+                                label: @tr("Oferecer “Também pela internet”");
+                                helper: @tr("Mostra ao criar a sala a opção de deixar amigos entrarem sem VPN. Desligado, o Orbit só usa a rede privada.");
+                                Toggle { checked <=> Orbit.set-internet-option; }
+                            }
                             Notice {
                                 text: @tr("A rede (Radmin VPN, Tailscale…) é escolhida ao criar a sala. O Orbit só aceita conexões enquanto uma sala estiver aberta.");
                             }
@@ -320,6 +325,15 @@ export component SettingsScreen inherits Rectangle {
                                 label: @tr("Mostrar painel de diagnóstico na sala");
                                 helper: @tr("FPS real, taxa de bits, latência, perda de pacotes e quadros descartados.");
                                 Toggle { checked <=> Orbit.set-overlay; }
+                            }
+                            InlineField {
+                                label: @tr("Relatório para quem for ajudar");
+                                helper: @tr("Copia versões, placa de vídeo, redes (sem endereços) e o fim do orbit.log. Nada é enviado: você decide onde colar.");
+                                Button {
+                                    text: @tr("Copiar relatório");
+                                    kind: ButtonKind.secondary;
+                                    clicked => { Orbit.copy-report(); }
+                                }
                             }
                             InlineField {
                                 label: @tr("Registros (orbit.log)");

@@ -70,6 +70,8 @@ pub struct VideoPipelineConfig {
     pub preview: Option<std::sync::Arc<orbit_core::ViewportSize>>,
     /// Host-side preview rate cap.
     pub preview_fps: u32,
+    /// Share only this part of the source.
+    pub crop: Option<orbit_core::Crop>,
 }
 
 /// What the pipeline actually runs with (after capability negotiation).

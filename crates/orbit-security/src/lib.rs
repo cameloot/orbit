@@ -20,7 +20,9 @@ pub mod update;
 pub use auth::{AUTH_TAG_LEN, EXPORTER_LABEL, auth_tag, verify_auth_tag};
 pub use cert::{CertPin, Fingerprint, HostIdentity, PIN_LEN};
 pub use credential::{RoomId, RoomSecret, SECRET_LEN, SessionToken, random_bytes};
-pub use invite::{DEFAULT_PORT as DEFAULT_INVITE_PORT, INVITE_PREFIX, Invite, InviteError};
+pub use invite::{
+    DEFAULT_PORT as DEFAULT_INVITE_PORT, INVITE_PREFIX, Invite, InviteError, MAX_ADDRS as MAX_INVITE_ADDRS,
+};
 pub use rate::AdmissionLimiter;
 pub use tls::{ALPN, TlsError, client_config, server_config, server_name};
 

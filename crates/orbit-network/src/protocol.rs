@@ -1,7 +1,7 @@
 use orbit_core::{Demand, StreamInfo};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 8;
+pub const PROTOCOL_VERSION: u16 = 9;
 /// Longest invite accepted in a handover message.
 pub const MAX_INVITE_LEN: usize = 1024;
 /// Upper bound for a single control message (after the length prefix).
@@ -129,6 +129,9 @@ pub enum HostMessage {
     Moved {
         invite: String,
     },
+    /// The join arrived over the internet: the host has to accept it first.
+    /// Welcome or Reject follows.
+    Waiting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +142,8 @@ pub enum RejectReason {
     Removed,
     InvalidName,
     UnsupportedVersion,
+    /// The host declined (or did not answer) a join that needed approval.
+    Denied,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

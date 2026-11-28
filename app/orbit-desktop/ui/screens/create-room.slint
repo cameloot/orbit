@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Orbit, Screen } from "../state.slint";
-import { Button, ButtonKind, TextField, Toggle } from "../widgets/controls.slint";
+import { Button, ButtonKind, Notice, Segmented, TextField, Toggle } from "../widgets/controls.slint";
 import { PageHeader, Section, Field, InlineField } from "../widgets/layout.slint";
 import { VideoFields } from "../widgets/video-fields.slint";
 import { AdapterPicker, AudioPicker, SourcePicker } from "../widgets/pickers.slint";
@@ -58,6 +58,16 @@ export component CreateRoomScreen inherits Rectangle {
                             wrap: word-wrap;
                         }
                         AdapterPicker { }
+                        if Orbit.internet-option: Field {
+                            label: @tr("Quem pode entrar");
+                            Segmented {
+                                options: [@tr("Só pela rede privada (VPN)"), @tr("Também pela internet")];
+                                selected <=> Orbit.create-internet;
+                            }
+                        }
+                        if Orbit.internet-option && Orbit.create-internet == 1: Notice {
+                            text: @tr("Amigos sem VPN entram pela internet. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa que entrar por ali precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado.");
+                        }
                         HorizontalLayout {
                             spacing: Theme.space-3;
                             Text {

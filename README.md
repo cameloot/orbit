@@ -12,7 +12,7 @@ It is a screen sharing app and nothing else. It has no voice chat and never touc
 
 Every release is on the [releases page](https://github.com/Cameloot/orbit/releases), with a portable zip and the SHA-256 of the installer if you want to check the file before running it. The installer works per user and does not ask for administrator rights.
 
-You need Windows 10 (1903 or newer) or Windows 11, 64 bit. Sending the sound of a single app needs Windows 11 or Windows 10 build 20348. Everyone in the room has to be on the same private network, like Radmin VPN, Tailscale or ZeroTier, and on the same Orbit version.
+You need Windows 10 (1903 or newer) or Windows 11, 64 bit. Sending the sound of a single app needs Windows 11 or Windows 10 build 20348. Everyone in the room has to be on the same Orbit version, and on the same private network (Radmin VPN, Tailscale, ZeroTier…) unless the host opened the room to the internet.
 
 ## Screenshots
 
@@ -30,7 +30,7 @@ You need Windows 10 (1903 or newer) or Windows 11, 64 bit. Sending the sound of 
 
 ## How it works
 
-1. The host clicks **Criar sala** (Create room), picks what to share and which network to use. The invite is copied to the clipboard.
+1. The host clicks **Criar sala** (Create room), picks what to share (a whole screen, part of it, or a window) and which network to use. Usually that's a private network like Radmin VPN or Tailscale; friends without one can join over the internet if the host turns that on for the room. The invite is copied to the clipboard.
 2. Friends paste the invite in **Entrar em sala** (Join room).
 3. In the room, anyone can share. Shared screens show up as cards; watch one, several side by side, or all of them. Each screen has its own volume.
 
@@ -44,7 +44,10 @@ The first time you open Orbit it asks to add a Windows Firewall rule, so friends
 - Three priorities when sharing: Balanced, Best quality (keeps sharpness for text and pixel art) and Smooth (lowest delay).
 - Encrypts everything with TLS 1.3 over QUIC. The invite is short (about 48 characters) and carries part of the host's key fingerprint, so nobody can pretend to be the room. The host can remove anyone and replace the invite.
 - Updates itself: when Orbit opens it checks GitHub once for a newer version, and installs it only after checking its signature. This can be turned off in the settings, and it never checks again while running.
+- Optional internet access per room, for friends without a VPN. Orbit asks the router for a random port only while the room is open, checks every address before doing any work, and the host approves each person who comes in that way. Off by default; the option can be hidden entirely.
+- Zoom into any screen you watch (Ctrl + mouse wheel, drag to move), just for you.
 - Floating window, fullscreen, keyboard shortcuts, themes, tray icon, and a Portuguese or English interface that follows Windows (changeable in the settings).
+- "Copy report" in the settings gathers versions, graphics card and the end of the log for whoever is helping you. Nothing is sent anywhere.
 
 What it does not do: it does not get around DRM. Netflix, Disney+ and similar apps show up black in any capture, and Orbit says so.
 

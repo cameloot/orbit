@@ -9,13 +9,14 @@
 //! uploaded for nobody.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use orbit_core::{Demand, DisplayName, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier};
+use orbit_network::internet::{self, Mapping, Opened};
 use orbit_network::{
     ClientMessage, CloseCode, HostMessage, MAX_INVITE_LEN, MAX_STREAMS, MAX_SUBSCRIPTIONS, PROTOCOL_VERSION, PeerInfo,
     RejectReason, Subscription, TransportTuning, ViewerReport, decode_audio_datagram, encode_audio_datagram,
@@ -26,7 +27,7 @@ use orbit_security::{
     verify_auth_tag,
 };
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use crate::link::{LITE_MAX_KBPS, LITE_MIN_KBPS, Link};
@@ -50,6 +51,17 @@ const TILE_KBPS: u32 = 4000;
 const KEYFRAME_REQUEST_GAP: Duration = Duration::from_millis(250);
 const PRESENT_GAP: Duration = Duration::from_millis(800);
 const UPLOAD_REORDER_TICK: Duration = Duration::from_millis(20);
+/// Internet rooms: invites never last longer than this.
+const INTERNET_INVITE_MAX: Duration = Duration::from_secs(60 * 60);
+/// Internet rooms: connection attempts being worked on at once.
+const MAX_PUBLIC_HANDSHAKES: usize = 8;
+/// Internet rooms: failed attempts from the internet before the room stops
+/// accepting any more from there (the people already in stay).
+const PUBLIC_FAILURE_LIMIT: u32 = 30;
+/// Join requests waiting for the host at once.
+const MAX_PENDING: usize = 3;
+/// How long a join request waits for the host's answer.
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
@@ -70,6 +82,33 @@ pub struct HostSettings {
     pub allow_presenting: bool,
     /// The host's own PC decodes HEVC (it watches other screens too).
     pub hevc: bool,
+    /// Also reachable from the internet (opt-in per room). Joins arriving
+    /// that way need the host's approval.
+    pub internet: bool,
+}
+
+/// How an internet room can be reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InternetStatus {
+    /// Asking the router.
+    Preparing,
+    Ready {
+        /// Public IPv4 (router mapping, or this PC has one itself).
+        ipv4: bool,
+        /// This PC has a public IPv6 (inbound may still be blocked upstream).
+        ipv6: bool,
+        /// The router opened IPv6 for us too.
+        ipv6_opened: bool,
+        /// Port mapped without expiry (the router allows nothing else).
+        permanent_port: Option<u16>,
+    },
+    /// No way in from the internet; only the private network works.
+    Unavailable {
+        /// The router itself is behind the operator's NAT (CGNAT).
+        cgnat: bool,
+    },
+    /// Too many failed attempts from the internet: no more are accepted.
+    Locked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +178,32 @@ pub enum HostEvent {
     HandoverFailed {
         from: u32,
     },
+    /// Internet rooms: how the room can be reached changed.
+    Internet(InternetStatus),
+    /// Someone wants in over the internet; answer with [`HostRoom::answer_join`].
+    JoinRequest {
+        req: u64,
+        name: String,
+    },
+    /// A join request went away unanswered (gave up or timed out).
+    JoinRequestGone {
+        req: u64,
+    },
+}
+
+/// Limits apply per IPv4 address and per IPv6 /64: one home network gets
+/// a whole /64, so per-address limits would be trivial to dodge.
+fn admission_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let s = v6.segments();
+                IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+            }
+        },
+        v4 => v4,
+    }
 }
 
 /// A shared screen.
@@ -207,6 +272,14 @@ struct HostState {
     /// Last announced room-wide HEVC capability.
     room_hevc: bool,
     closed: bool,
+    /// Addresses in the invite, best first.
+    addrs: Vec<SocketAddr>,
+    /// Router mapping held while the room lives.
+    mapping: Option<Mapping>,
+    public_failures: u32,
+    public_locked: bool,
+    pending: HashMap<u64, oneshot::Sender<bool>>,
+    next_req: u64,
 }
 
 struct Shared {
@@ -219,6 +292,9 @@ struct Shared {
     keyframe_wanted: [AtomicBool; 2],
     on_event: EventSink<HostEvent>,
     endpoint: quinn::Endpoint,
+    /// Internet-facing endpoints (internet rooms only).
+    public: Mutex<Vec<quinn::Endpoint>>,
+    public_inflight: AtomicUsize,
 }
 
 impl Shared {
@@ -252,8 +328,32 @@ impl Shared {
         (self.on_event)(HostEvent::Roster(roster));
     }
 
-    fn make_invite(&self, secret: &RoomSecret) -> String {
-        Invite { addr: self.local_addr, pin: self.identity.pin(), secret: secret.clone() }.encode()
+    fn make_invite(&self, addrs: &[SocketAddr], secret: &RoomSecret) -> String {
+        Invite { addrs: addrs.to_vec(), pin: self.identity.pin(), secret: secret.clone() }.encode()
+    }
+
+    fn invite_lifetime(&self) -> Duration {
+        if self.settings.internet {
+            self.settings.invite_lifetime.min(INTERNET_INVITE_MAX)
+        } else {
+            self.settings.invite_lifetime
+        }
+    }
+
+    /// Counts a failed attempt; from the internet, too many close that door.
+    fn fail(&self, ip: IpAddr, public: bool) {
+        let mut st = self.lock();
+        st.limiter.record_failure(admission_key(ip), Instant::now());
+        if !public || st.public_locked {
+            return;
+        }
+        st.public_failures += 1;
+        if st.public_failures >= PUBLIC_FAILURE_LIMIT {
+            st.public_locked = true;
+            drop(st);
+            tracing::warn!("too many failed attempts from the internet; no longer accepting from there");
+            (self.on_event)(HostEvent::Internet(InternetStatus::Locked));
+        }
     }
 
     fn name_of(&self, st: &HostState, id: u32) -> String {
@@ -506,12 +606,31 @@ impl HostRoom {
         let room_id = identity.pin().room_id();
         let secret = RoomSecret::generate().map_err(|_| HostError::Credentials)?;
         let tuning = TransportTuning { idle_timeout: settings.idle_timeout };
-        let endpoint = {
+        let (endpoint, public) = {
             let _guard = rt.enter();
-            orbit_network::server_endpoint(settings.bind, &identity, tuning)?
+            let endpoint = orbit_network::server_endpoint(settings.bind, &identity, tuning)?;
+            let public = if settings.internet { bind_public(&identity, tuning) } else { PublicBind::default() };
+            (endpoint, public)
         };
         let local_addr = endpoint.local_addr().unwrap_or(settings.bind);
-        let expires = unix_now() + settings.invite_lifetime.as_secs();
+        let mut addrs = vec![local_addr];
+        addrs.extend(public.v6.map(SocketAddr::V6));
+        // A PC with a public IPv4 of its own needs no router mapping.
+        let lan = public.v4.filter(|a| {
+            let direct = internet::is_public_v4(*a.ip());
+            if direct {
+                addrs.push(SocketAddr::V4(*a));
+            }
+            !direct
+        });
+        let lifetime = if settings.internet {
+            settings.invite_lifetime.min(INTERNET_INVITE_MAX)
+        } else {
+            settings.invite_lifetime
+        };
+        let expires = unix_now() + lifetime.as_secs();
+        let internet = settings.internet;
+        let v6 = public.v6;
         let allow_presenting = settings.allow_presenting;
         let host_hevc = settings.hevc;
 
@@ -534,25 +653,51 @@ impl HostRoom {
                 allow_presenting,
                 room_hevc: host_hevc,
                 closed: false,
+                addrs,
+                mapping: None,
+                public_failures: 0,
+                public_locked: false,
+                pending: HashMap::new(),
+                next_req: 0,
             }),
             keyframe_wanted: [AtomicBool::new(false), AtomicBool::new(false)],
             on_event,
-            endpoint,
+            endpoint: endpoint.clone(),
+            public: Mutex::new(public.endpoints.clone()),
+            public_inflight: AtomicUsize::new(0),
         });
         {
             let mut st = shared.lock();
-            st.invite = shared.make_invite(&secret);
+            st.invite = shared.make_invite(&st.addrs, &secret);
             st.secrets.push(secret);
         }
-        tracing::info!(addr = %local_addr, room = ?room_id, "room listening");
+        tracing::info!(addr = %local_addr, room = ?room_id, internet, "room listening");
 
-        rt.spawn(accept_loop(shared.clone()));
+        rt.spawn(accept_loop(shared.clone(), endpoint, false));
+        for ep in public.endpoints {
+            rt.spawn(accept_loop(shared.clone(), ep, true));
+        }
+        if internet {
+            rt.spawn(internet_task(shared.clone(), lan, v6));
+        }
         rt.spawn(stats_loop(shared.clone()));
         Ok(Self { shared, rt: rt.clone() })
     }
 
     pub fn local_addr(&self) -> SocketAddr {
         self.shared.local_addr
+    }
+
+    /// The room also accepts joins from the internet.
+    pub fn internet(&self) -> bool {
+        self.shared.settings.internet
+    }
+
+    /// Answers a [`HostEvent::JoinRequest`].
+    pub fn answer_join(&self, req: u64, accept: bool) {
+        if let Some(tx) = self.shared.lock().pending.remove(&req) {
+            let _ = tx.send(accept);
+        }
     }
 
     /// Current invite text and its expiry (unix seconds). Contains the secret:
@@ -566,14 +711,15 @@ impl HostRoom {
     /// Connected viewers are unaffected.
     pub fn regenerate_invite(&self) -> Result<(), HostError> {
         let secret = RoomSecret::generate().map_err(|_| HostError::Credentials)?;
-        let expires = unix_now() + self.shared.settings.invite_lifetime.as_secs();
-        let invite = self.shared.make_invite(&secret);
-        {
+        let expires = unix_now() + self.shared.invite_lifetime().as_secs();
+        let invite = {
             let mut st = self.shared.lock();
+            let invite = self.shared.make_invite(&st.addrs, &secret);
             st.secrets.push(secret);
             st.invite = invite.clone();
             st.invite_expires_unix = expires;
-        }
+            invite
+        };
         (self.shared.on_event)(HostEvent::InviteChanged { invite, expires_unix: expires });
         Ok(())
     }
@@ -583,7 +729,7 @@ impl HostRoom {
         let mut st = self.shared.lock();
         let Some(v) = st.viewers.remove(&id) else { return };
         st.removed_tokens.insert(v.token.0);
-        st.limiter.ban(v.ip, Instant::now(), BAN_DURATION);
+        st.limiter.ban(admission_key(v.ip), Instant::now(), BAN_DURATION);
         let _ = v.control.try_send(HostMessage::Removed);
         let conn = v.conn.clone();
         self.rt.spawn(async move {
@@ -708,19 +854,29 @@ impl HostRoom {
             st.closed = true;
             st.secrets.clear();
             st.local = None;
+            // Unanswered join requests end with the room.
+            st.pending.clear();
+            if let Some(m) = st.mapping.take() {
+                m.close();
+            }
             std::mem::take(&mut st.viewers).into_values().map(|v| (v.control, v.conn)).collect()
         };
         for (control, _) in &viewers {
             let _ = control.try_send(farewell.clone());
         }
-        let endpoint = self.shared.endpoint.clone();
+        let mut endpoints = vec![self.shared.endpoint.clone()];
+        endpoints.extend(self.shared.public.lock().unwrap_or_else(|p| p.into_inner()).drain(..));
         self.rt.spawn(async move {
             tokio::time::sleep(Duration::from_millis(100)).await;
             for (_, conn) in viewers {
                 conn.close(CloseCode::RoomClosed.varint(), b"room closed");
             }
-            endpoint.close(CloseCode::RoomClosed.varint(), b"room closed");
-            let _ = timeout(Duration::from_secs(1), endpoint.wait_idle()).await;
+            for endpoint in &endpoints {
+                endpoint.close(CloseCode::RoomClosed.varint(), b"room closed");
+            }
+            for endpoint in endpoints {
+                let _ = timeout(Duration::from_secs(1), endpoint.wait_idle()).await;
+            }
         });
         tracing::info!("room closed");
     }
@@ -786,24 +942,228 @@ impl MediaSink {
     }
 }
 
-async fn accept_loop(shared: Arc<Shared>) {
-    while let Some(incoming) = shared.endpoint.accept().await {
+/// Internet-facing sockets of a room.
+#[derive(Default)]
+struct PublicBind {
+    endpoints: Vec<quinn::Endpoint>,
+    /// LAN address mapped on the router (or this PC's own public IPv4).
+    v4: Option<SocketAddrV4>,
+    v6: Option<SocketAddrV6>,
+}
+
+/// Binds the internet endpoints on the adapters that face the internet, on a
+/// random port (the same for IPv4 and IPv6). Never on every interface.
+fn bind_public(identity: &HostIdentity, tuning: TransportTuning) -> PublicBind {
+    let v4 = internet::route_source_v4();
+    let v6 = internet::route_source_v6();
+    for _ in 0..6 {
+        let port = internet::random_port();
+        let mut out = PublicBind::default();
+        let mut taken = false;
+        if let Some(ip) = v4 {
+            match orbit_network::public_endpoint(SocketAddr::from((ip, port)), identity, tuning) {
+                Ok(ep) => {
+                    out.endpoints.push(ep);
+                    out.v4 = Some(SocketAddrV4::new(ip, port));
+                }
+                Err(orbit_network::EndpointError::Bind(e)) if e.kind() == std::io::ErrorKind::AddrInUse => taken = true,
+                Err(e) => tracing::info!(error = %e, "no internet endpoint on IPv4"),
+            }
+        }
+        if let Some(ip) = v6
+            && !taken
+        {
+            match orbit_network::public_endpoint(SocketAddr::from((ip, port)), identity, tuning) {
+                Ok(ep) => {
+                    out.endpoints.push(ep);
+                    out.v6 = Some(SocketAddrV6::new(ip, port, 0, 0));
+                }
+                Err(orbit_network::EndpointError::Bind(e)) if e.kind() == std::io::ErrorKind::AddrInUse => taken = true,
+                Err(e) => tracing::info!(error = %e, "no internet endpoint on IPv6"),
+            }
+        }
+        if !taken {
+            return out;
+        }
+    }
+    PublicBind::default()
+}
+
+/// Internet rooms: asks the router for a way in, adds it to the invite,
+/// keeps the lease alive while the room lives.
+async fn internet_task(shared: Arc<Shared>, lan: Option<SocketAddrV4>, v6: Option<SocketAddrV6>) {
+    (shared.on_event)(HostEvent::Internet(InternetStatus::Preparing));
+    let opened = match lan {
+        Some(lan) => tokio::task::spawn_blocking(move || internet::open(lan, v6)).await.ok(),
+        None => None,
+    };
+    let (mut ipv4, mut ipv6_opened, mut permanent_port, mut cgnat) = (false, false, None, false);
+    let renew = {
+        let mut st = shared.lock();
+        match opened {
+            Some(Opened::Mapped(m)) if st.closed => {
+                m.close();
+                return;
+            }
+            Some(Opened::Mapped(m)) => {
+                if let Some(p) = m.public {
+                    st.addrs.push(SocketAddr::V4(p));
+                    ipv4 = true;
+                }
+                ipv6_opened = m.has_pinhole();
+                permanent_port = m.permanent.then_some(m.external_port);
+                st.mapping = Some((*m).clone());
+                Some(*m)
+            }
+            Some(Opened::NotPublic) => {
+                cgnat = true;
+                None
+            }
+            _ => None,
+        }
+    };
+    let status = {
+        let mut st = shared.lock();
+        if st.closed {
+            return;
+        }
+        // The PC's own public IPv4 (no mapping needed) is already listed.
+        ipv4 |= st.addrs.iter().skip(1).any(|a| a.is_ipv4());
+        let ipv6 = st.addrs.iter().any(|a| a.is_ipv6());
+        // Sockets nobody outside can reach would only widen what the LAN sees.
+        let mut public = shared.public.lock().unwrap_or_else(|p| p.into_inner());
+        public.retain(|ep| {
+            let keep = ep.local_addr().is_ok_and(|a| if a.is_ipv4() { ipv4 } else { ipv6 });
+            if !keep {
+                ep.close(CloseCode::RoomClosed.varint(), b"");
+            }
+            keep
+        });
+        drop(public);
+        if ipv4 || ipv6 {
+            if let Some(secret) = st.secrets.last().cloned() {
+                st.invite = shared.make_invite(&st.addrs, &secret);
+                (shared.on_event)(HostEvent::InviteChanged {
+                    invite: st.invite.clone(),
+                    expires_unix: st.invite_expires_unix,
+                });
+            }
+            InternetStatus::Ready { ipv4, ipv6, ipv6_opened, permanent_port }
+        } else {
+            InternetStatus::Unavailable { cgnat }
+        }
+    };
+    tracing::info!(?status, "internet access");
+    (shared.on_event)(HostEvent::Internet(status));
+    let Some(mapping) = renew else { return };
+    loop {
+        tokio::time::sleep(internet::RENEW_EVERY).await;
+        if shared.lock().closed {
+            return;
+        }
+        let m = mapping.clone();
+        let _ = tokio::task::spawn_blocking(move || m.renew()).await;
+    }
+}
+
+/// Decrements the count of internet handshakes in progress when dropped.
+struct Inflight<'a>(Option<&'a AtomicUsize>);
+
+impl Drop for Inflight<'_> {
+    fn drop(&mut self) {
+        if let Some(n) = self.0 {
+            n.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+async fn accept_loop(shared: Arc<Shared>, endpoint: quinn::Endpoint, public: bool) {
+    while let Some(incoming) = endpoint.accept().await {
+        if public {
+            let shut = {
+                let st = shared.lock();
+                st.closed || st.public_locked
+            };
+            if shut {
+                incoming.ignore();
+                continue;
+            }
+            // Prove the source address first (stateless Retry, one extra
+            // round trip at join only): spoofed floods cost nothing and
+            // can't get someone else's address blocked.
+            if !incoming.remote_address_validated() {
+                if incoming.may_retry() {
+                    let _ = incoming.retry();
+                } else {
+                    incoming.ignore();
+                }
+                continue;
+            }
+            if shared.public_inflight.load(Ordering::Relaxed) >= MAX_PUBLIC_HANDSHAKES {
+                incoming.ignore();
+                continue;
+            }
+        }
         let ip = incoming.remote_address().ip();
         let allowed = {
             let mut st = shared.lock();
-            !st.closed && st.limiter.allow(ip, Instant::now())
+            !st.closed && st.limiter.allow(admission_key(ip), Instant::now())
         };
         if !allowed {
             tracing::debug!("connection attempt refused by admission limiter");
             incoming.refuse();
             continue;
         }
-        tokio::spawn(admit(shared.clone(), incoming));
+        if public {
+            shared.public_inflight.fetch_add(1, Ordering::Relaxed);
+        }
+        tokio::spawn(admit(shared.clone(), incoming, public));
     }
 }
 
-fn fail(shared: &Shared, ip: IpAddr) {
-    shared.lock().limiter.record_failure(ip, Instant::now());
+/// Internet joins wait here for the host. Returns whether to let them in.
+async fn approve(
+    shared: &Shared,
+    conn: &quinn::Connection,
+    send: &mut quinn::SendStream,
+    name: &DisplayName,
+    ip: IpAddr,
+) -> bool {
+    let (tx, rx) = oneshot::channel();
+    let req = {
+        let mut st = shared.lock();
+        (st.pending.len() < MAX_PENDING).then(|| {
+            let req = st.next_req;
+            st.next_req += 1;
+            st.pending.insert(req, tx);
+            req
+        })
+    };
+    let Some(req) = req else {
+        reject(conn, send, RejectReason::RoomFull).await;
+        return false;
+    };
+    if write_message(send, &HostMessage::Waiting).await.is_err() {
+        shared.lock().pending.remove(&req);
+        return false;
+    }
+    tracing::info!(req, "join request waiting for the host");
+    (shared.on_event)(HostEvent::JoinRequest { req, name: name.to_string() });
+    let accepted = tokio::select! {
+        r = timeout(APPROVAL_TIMEOUT, rx) => matches!(r, Ok(Ok(true))),
+        _ = conn.closed() => false,
+    };
+    if shared.lock().pending.remove(&req).is_some() {
+        (shared.on_event)(HostEvent::JoinRequestGone { req });
+    }
+    if !accepted {
+        tracing::info!(req, "join request declined");
+        shared.lock().limiter.record_failure(admission_key(ip), Instant::now());
+        if conn.close_reason().is_none() {
+            reject(conn, send, RejectReason::Denied).await;
+        }
+    }
+    accepted
 }
 
 async fn reject(conn: &quinn::Connection, send: &mut quinn::SendStream, reason: RejectReason) {
@@ -813,38 +1173,42 @@ async fn reject(conn: &quinn::Connection, send: &mut quinn::SendStream, reason: 
     conn.close(CloseCode::Rejected.varint(), b"rejected");
 }
 
-async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming) {
+async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
+    let _inflight = Inflight(public.then_some(&shared.public_inflight));
     let ip = incoming.remote_address().ip();
+    let fail = |shared: &Shared| shared.fail(ip, public);
     let conn = match incoming.accept() {
         Ok(connecting) => match timeout(HANDSHAKE_TIMEOUT, connecting).await {
             Ok(Ok(c)) => c,
-            _ => return fail(&shared, ip),
+            _ => return fail(&shared),
         },
         Err(_) => return,
     };
     let (mut send, mut recv) = match timeout(HELLO_TIMEOUT, conn.accept_bi()).await {
         Ok(Ok(s)) => s,
+        // A viewer trying several addresses hangs up on the slower ones.
+        Ok(Err(quinn::ConnectionError::ApplicationClosed(_))) => return,
         _ => {
             conn.close(CloseCode::ProtocolError.varint(), b"");
-            return fail(&shared, ip);
+            return fail(&shared);
         }
     };
     let hello = match timeout(HELLO_TIMEOUT, read_message::<ClientMessage>(&mut recv)).await {
         Ok(Ok(m)) => m,
         _ => {
             conn.close(CloseCode::ProtocolError.varint(), b"");
-            return fail(&shared, ip);
+            return fail(&shared);
         }
     };
     let ClientMessage::Hello { protocol, room_id, auth, name, resume, hevc } = hello else {
         conn.close(CloseCode::ProtocolError.varint(), b"");
-        return fail(&shared, ip);
+        return fail(&shared);
     };
     if protocol != PROTOCOL_VERSION {
         return reject(&conn, &mut send, RejectReason::UnsupportedVersion).await;
     }
     if room_id != shared.room_id.0 {
-        fail(&shared, ip);
+        fail(&shared);
         return reject(&conn, &mut send, RejectReason::BadCredentials).await;
     }
     let mut exporter = [0u8; AUTH_TAG_LEN];
@@ -856,6 +1220,32 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming) {
         return reject(&conn, &mut send, RejectReason::InvalidName).await;
     };
 
+    // From the internet, a new member (not someone coming back) needs the
+    // host's yes. Checked first so a bad invite never bothers the host.
+    if public {
+        let new_member = {
+            let mut st = shared.lock();
+            validate(&mut st, &exporter, &auth, resume).and_then(|(_, resumed)| {
+                let full = st.viewers.len() >= usize::from(shared.settings.max_viewers);
+                if resumed.is_none() && full { Err(RejectReason::RoomFull) } else { Ok(resumed.is_none()) }
+            })
+        };
+        match new_member {
+            Err(reason) => {
+                if reason == RejectReason::BadCredentials {
+                    fail(&shared);
+                }
+                return reject(&conn, &mut send, reason).await;
+            }
+            Ok(true) => {
+                if !approve(&shared, &conn, &mut send, &name, ip).await {
+                    return;
+                }
+            }
+            Ok(false) => {}
+        }
+    }
+
     // Decide admission under the lock; perform I/O after releasing it.
     let decision = {
         let mut st = shared.lock();
@@ -864,7 +1254,7 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming) {
     let admitted = match decision {
         Err(reason) => {
             if reason == RejectReason::BadCredentials {
-                fail(&shared, ip);
+                fail(&shared);
             }
             tracing::info!(?reason, "join rejected");
             return reject(&conn, &mut send, reason).await;
@@ -872,7 +1262,7 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming) {
         Ok(a) => a,
     };
 
-    shared.lock().limiter.record_success(ip);
+    shared.lock().limiter.record_success(admission_key(ip));
     let id = admitted.id;
     tracing::info!(id, resumed = admitted.resumed, "viewer admitted");
 
@@ -950,18 +1340,14 @@ struct Admitted {
     dropped: Arc<AtomicUsize>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn decide(
-    shared: &Shared,
+/// Checks the credentials and whether this is someone coming back.
+/// Returns the secret epoch and the id being resumed, if any.
+fn validate(
     st: &mut HostState,
     exporter: &[u8],
     auth: &[u8; 32],
     resume: Option<[u8; 16]>,
-    ip: IpAddr,
-    name: DisplayName,
-    hevc: bool,
-    conn: &quinn::Connection,
-) -> Result<Admitted, RejectReason> {
+) -> Result<(usize, Option<u32>), RejectReason> {
     if st.closed {
         return Err(RejectReason::BadCredentials);
     }
@@ -992,9 +1378,26 @@ fn decide(
         if unix_now() >= st.invite_expires_unix {
             return Err(RejectReason::Expired);
         }
-        if st.viewers.len() >= usize::from(shared.settings.max_viewers) {
-            return Err(RejectReason::RoomFull);
-        }
+    }
+
+    Ok((epoch, resumed_id))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decide(
+    shared: &Shared,
+    st: &mut HostState,
+    exporter: &[u8],
+    auth: &[u8; 32],
+    resume: Option<[u8; 16]>,
+    ip: IpAddr,
+    name: DisplayName,
+    hevc: bool,
+    conn: &quinn::Connection,
+) -> Result<Admitted, RejectReason> {
+    let (epoch, resumed_id) = validate(st, exporter, auth, resume)?;
+    if resumed_id.is_none() && st.viewers.len() >= usize::from(shared.settings.max_viewers) {
+        return Err(RejectReason::RoomFull);
     }
 
     let (id, token, resumed) = match resumed_id {

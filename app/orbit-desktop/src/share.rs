@@ -27,6 +27,8 @@ pub struct StreamChoice {
     pub cursor: bool,
     pub audio: bool,
     pub apps: Vec<String>,
+    /// Only this part of the screen (monitors only).
+    pub crop: Option<orbit_core::Crop>,
 }
 
 /// Where this participant's encoded screen goes.
@@ -261,6 +263,10 @@ pub fn read_choice(app: &App) -> Result<StreamChoice, String> {
     if audio && apps.is_empty() {
         return Err(tr!("Marque ao menos um aplicativo de áudio ou desative o áudio do conteúdo.").into());
     }
+    let crop = match (&app.lists.crop, source.id) {
+        (Some((key, c)), SourceId::Monitor(_)) if *key == source.key => Some(*c),
+        _ => None,
+    };
     Ok(StreamChoice {
         source: source.id,
         source_key: source.key.clone(),
@@ -269,10 +275,11 @@ pub fn read_choice(app: &App) -> Result<StreamChoice, String> {
         cursor: o.get_create_cursor(),
         audio,
         apps,
+        crop,
     })
 }
 
-pub fn remember(app: &mut App, s: &StreamChoice) {
+pub fn remember(app: &mut App, s: &StreamChoice, internet: bool) {
     let c = &mut app.config;
     c.video.resolution = s.video.resolution;
     c.video.frame_rate = s.video.frame_rate;
@@ -281,8 +288,12 @@ pub fn remember(app: &mut App, s: &StreamChoice) {
     c.video.capture_cursor = s.cursor;
     c.audio.share_audio = s.audio;
     c.audio.apps = s.apps.clone();
-    c.last_room =
-        Some(orbit_config::LastRoom { source_key: s.source_key.clone(), source_title: s.source_title.clone() });
+    c.last_room = Some(orbit_config::LastRoom {
+        source_key: s.source_key.clone(),
+        source_title: s.source_title.clone(),
+        internet,
+        crop: s.crop,
+    });
     app.persist();
 }
 
@@ -334,6 +345,8 @@ pub fn start(app: &mut App) {
         clock_base_100ns: base,
         preview: if preview_on { viewport } else { None },
         preview_fps: choice.video.frame_rate.fixed().unwrap_or(60).min(60),
+        // A window redirected to its monitor (exclusive fullscreen) is never cropped.
+        crop: choice.crop.filter(|_| matches!(choice.source, orbit_capture::SourceId::Monitor(_))),
     };
     // Latest-wins preview hand-off to the own-screen tile.
     let slot: Arc<Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>> = Arc::new(Mutex::new(None));
@@ -524,7 +537,12 @@ pub fn open_settings(app: &mut App) {
     };
     app.load_stream_form(&ui, video, cursor, audio);
     app.lists.audio_selected = apps.iter().map(|a| a.to_lowercase()).collect();
+    app.lists.crop = match &choice {
+        Some(s) => s.crop.map(|c| (s.source_key.clone(), c)),
+        None => app.config.last_room.as_ref().and_then(|l| l.crop.map(|c| (l.source_key.clone(), c))),
+    };
     app.refresh_sources(source);
+    crate::region::source_changed(app);
     app.lists.refresh_audio(&ui);
     let o = ui.global::<Orbit>();
     o.set_create_error("".into());
@@ -537,7 +555,9 @@ pub fn apply_settings(app: &mut App) {
         Ok(s) => s,
         Err(m) => return app.orbit_set(|o| o.set_create_error(m.into())),
     };
-    remember(app, &choice);
+    let kept = app.config.last_room.as_ref().is_some_and(|l| l.internet);
+    let internet = crate::host::hosting(app).map_or(kept, |h| h.room.internet());
+    remember(app, &choice, internet);
     let Some(sh) = share_mut(app) else { return };
     let was_live = sh.live();
     sh.choice = Some(choice);

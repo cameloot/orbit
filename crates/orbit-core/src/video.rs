@@ -127,3 +127,41 @@ impl From<VideoBitrate> for u32 {
         value.0
     }
 }
+
+/// Part of a screen to share, as fractions of its size (so it survives a
+/// resolution change).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Crop {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Crop {
+    /// Smallest region side, in pixels of the screen.
+    pub const MIN_PX: u32 = 160;
+
+    /// Inside the picture and not degenerate.
+    pub fn valid(self) -> bool {
+        let ok = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
+        ok(self.x) && ok(self.y) && ok(self.w) && ok(self.h) && self.w > 0.0 && self.h > 0.0
+    }
+
+    /// The region in pixels of a `width`×`height` picture: `(x, y, w, h)`,
+    /// even-sized (encoders need it), at least [`Self::MIN_PX`] when the
+    /// picture allows, always inside it.
+    pub fn pixels(self, width: u32, height: u32) -> (u32, u32, u32, u32) {
+        let axis = |pos: f32, len: f32, total: u32| {
+            let total = total.max(2);
+            let min = Self::MIN_PX.min(total) & !1;
+            let mut l = ((len.clamp(0.0, 1.0) * total as f32).round() as u32).clamp(min.max(2), total) & !1;
+            l = l.max(2);
+            let p = ((pos.clamp(0.0, 1.0) * total as f32).round() as u32).min(total - l);
+            (p, l)
+        };
+        let (x, w) = axis(self.x, self.w, width);
+        let (y, h) = axis(self.y, self.h, height);
+        (x, y, w, h)
+    }
+}

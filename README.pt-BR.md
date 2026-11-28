@@ -12,7 +12,7 @@ Ele só compartilha tela. Não tem chat de voz e nunca mexe no microfone, não m
 
 Todas as versões ficam na [página de releases](https://github.com/Cameloot/orbit/releases), com um zip portátil e o SHA-256 do instalador, caso você queira conferir o arquivo antes de abrir. A instalação é só para o seu usuário e não pede permissão de administrador.
 
-Precisa de Windows 10 (1903 ou mais novo) ou Windows 11, 64 bits. Para mandar o som de um aplicativo só, é preciso Windows 11 ou Windows 10 build 20348. Todo mundo da sala tem que estar na mesma rede privada (Radmin VPN, Tailscale, ZeroTier...) e na mesma versão do Orbit.
+Precisa de Windows 10 (1903 ou mais novo) ou Windows 11, 64 bits. Para mandar o som de um aplicativo só, é preciso Windows 11 ou Windows 10 build 20348. Todo mundo da sala tem que estar na mesma versão do Orbit e na mesma rede privada (Radmin VPN, Tailscale, ZeroTier...), a não ser que o anfitrião tenha aberto a sala pela internet.
 
 ## Imagens
 
@@ -32,7 +32,7 @@ As imagens mostram a interface em inglês; ela também existe em português.
 
 ## Como funciona
 
-1. O anfitrião clica em **Criar sala**, escolhe o que compartilhar e por qual rede. O convite já vai para a área de transferência.
+1. O anfitrião clica em **Criar sala**, escolhe o que compartilhar (a tela inteira, só uma parte dela ou uma janela) e por qual rede. Normalmente é uma rede privada como Radmin VPN ou Tailscale; quem não tem pode entrar pela internet, se o anfitrião ligar isso na sala. O convite já vai para a área de transferência.
 2. Os amigos colam o convite em **Entrar em sala**.
 3. Dentro da sala, qualquer um pode compartilhar. As telas aparecem como cartões: dá para assistir uma, várias lado a lado ou todas. Cada tela tem o próprio volume.
 
@@ -46,7 +46,10 @@ Na primeira vez que você abre o Orbit, ele pergunta se pode criar uma regra no 
 - Três prioridades ao compartilhar: Equilibrado, Qualidade máxima (mantém a nitidez para texto e pixel art) e Fluidez (menor atraso).
 - Criptografa tudo com TLS 1.3 sobre QUIC. O convite é curto (uns 48 caracteres) e carrega parte da impressão digital da chave do anfitrião, então ninguém consegue se passar pela sala. O anfitrião pode remover qualquer pessoa e trocar o convite.
 - Se atualiza sozinho: ao abrir, o Orbit pergunta uma vez ao GitHub se há versão nova e só instala depois de conferir a assinatura dela. Dá para desligar nas configurações, e ele não fica procurando enquanto está aberto.
+- Entrada pela internet opcional, sala por sala, para amigos sem VPN. O Orbit pede ao roteador uma porta aleatória só enquanto a sala está aberta, confere cada endereço antes de fazer qualquer coisa, e o anfitrião aprova cada pessoa que entra por ali. Vem desligada, e dá para esconder a opção.
+- Zoom em qualquer tela que você assiste (Ctrl + roda do mouse, arraste para mover), só para você.
 - Janela flutuante, tela cheia, atalhos de teclado, temas, ícone na bandeja e interface em português ou inglês, seguindo o Windows (dá para trocar nas configurações).
+- "Copiar relatório" nas configurações junta versões, placa de vídeo e o fim do registro para quem for te ajudar. Nada é enviado para lugar nenhum.
 
 O que ele não faz: não burla DRM. Netflix, Disney+ e parecidos aparecem pretos em qualquer captura, e o Orbit avisa quando isso acontece.
 

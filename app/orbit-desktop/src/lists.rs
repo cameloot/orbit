@@ -26,6 +26,8 @@ pub struct Lists {
     audio_running: BTreeSet<String>,
     /// Lower-case executable stems selected for audio capture.
     pub audio_selected: BTreeSet<String>,
+    /// Part of a screen to share, for the screen with this key.
+    pub crop: Option<(String, orbit_core::Crop)>,
 }
 
 const NO_CAPTURE_WINDOWS: &str =
