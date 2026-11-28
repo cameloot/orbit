@@ -35,6 +35,10 @@ Ninguém gera o instalador no próprio PC. Tudo acontece em público, a partir d
 
 Qualquer pessoa pode abrir o log do Actions de uma versão e ver cada passo, ou rodar o `scripts/package.ps1` e obter o mesmo programa.
 
+### Code signing policy (política de assinatura)
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org): assinatura de código gratuita pela SignPath (pedido em análise; até ser aprovado, as versões saem sem assinatura). Quem pode assinar, o que é assinado e a política de privacidade: [CODE_SIGNING.md](CODE_SIGNING.md). O Orbit não coleta nenhum dado: [PRIVACY.md](PRIVACY.md).
+
 ## Imagens
 
 <p align="center">

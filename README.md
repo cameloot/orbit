@@ -35,6 +35,10 @@ Nobody builds the installer on their own PC. Everything happens in public, from 
 
 Anyone can open the Actions log of a release and see each step, or run `scripts/package.ps1` and get the same program.
 
+### Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (application in progress; until it is approved, releases are unsigned). Who can sign, what gets signed and the privacy policy: [CODE_SIGNING.md](CODE_SIGNING.md). Orbit collects no data: [PRIVACY.md](PRIVACY.md).
+
 ## Screenshots
 
 <p align="center">
