@@ -38,7 +38,7 @@ const NO_CAPTURE_WINDOWS: &str =
     "Nenhuma tela ou janela disponível. A captura requer Windows 10 (1903 ou superior) ou Windows 11.";
 const NO_ADAPTERS: &str =
     "Nenhuma rede ativa encontrada. Conecte-se à Radmin VPN, ao Tailscale ou a outra rede privada e atualize.";
-const AUDIO_UNSUPPORTED: &str = "No Windows 10 não dá para separar o som de cada aplicativo: vai tudo o que toca no dispositivo escolhido acima. Se o Discord ou outro app de conversa tocar nele, o som fica de fora para ninguém ouvir a conversa. Para ter som, deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (ex.: caixas de som e fone). Enquanto você transmite, o som das telas dos outros fica mudo para você.";
+const AUDIO_UNSUPPORTED: &str = "Neste Windows não dá para separar o som de cada aplicativo (isso pede o Windows 10 versão 2004 ou mais nova, atualizado): vai tudo o que toca no dispositivo escolhido acima. Se o Discord ou outro app de conversa tocar nele, o som fica de fora para ninguém ouvir a conversa. Para ter som, deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (ex.: caixas de som e fone). Enquanto você transmite, o som das telas dos outros fica mudo para você.";
 const NO_AUDIO_APPS: &str = "Nenhum aplicativo está reproduzindo áudio. Abra o vídeo e toque em atualizar.";
 
 impl Lists {

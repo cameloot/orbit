@@ -12,13 +12,37 @@ use windows::core::Interface;
 
 use crate::{AudioApp, OutputDevice, display_name_for, is_communication_app};
 
-/// Process loopback capture exists since Windows 10 build 20348 (Windows 11).
-pub fn process_loopback_supported() -> bool {
+/// Windows build number (19045 for Windows 10 22H2, 22000+ for Windows 11).
+pub fn windows_build() -> u32 {
     let mut v =
         OSVERSIONINFOW { dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
     // SAFETY: size field set; RtlGetVersion only writes into `v`.
     let ok = unsafe { RtlGetVersion(&mut v).is_ok() };
-    ok && (v.dwMajorVersion > 10 || (v.dwMajorVersion == 10 && v.dwBuildNumber >= 20348))
+    if !ok {
+        return 0;
+    }
+    if v.dwMajorVersion > 10 { u32::MAX } else { v.dwBuildNumber }
+}
+
+/// Per-app (process loopback) capture. Documented from build 20348, but it
+/// also works on updated Windows 10 2004+ (19041), so there it is tried once
+/// for real: Orbit's own process is activated and released again.
+pub fn process_loopback_supported() -> bool {
+    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        let build = windows_build();
+        if build >= 20348 {
+            return true;
+        }
+        if build < 19041 {
+            tracing::info!(build, "per-app audio unavailable on this Windows");
+            return false;
+        }
+        // A thread of its own: COM apartment and the wait stay off the caller.
+        let ok = std::thread::spawn(super::capture::probe_process_loopback).join().unwrap_or(false);
+        tracing::info!(build, ok, "per-app audio probed on Windows 10");
+        ok
+    })
 }
 
 /// pid → (exe stem, parent pid) for every running process.

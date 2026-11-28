@@ -17,7 +17,7 @@ use crate::forms::VideoChoice;
 use crate::stage::{SELF_TILE, stage_mut};
 use crate::{Orbit, text};
 
-const BLOCKED_BANNER: &str = "Seu som está fora da transmissão: o Discord (ou outro app de conversa) toca no mesmo dispositivo de saída, e no Windows 10 não dá para separar. Mande o app de conversa para outro dispositivo (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo) ou escolha outro dispositivo ao criar a sala.";
+const BLOCKED_BANNER: &str = "Seu som está fora da transmissão: o Discord (ou outro app de conversa) toca no mesmo dispositivo de saída, e neste Windows não dá para separar. Mande o app de conversa para outro dispositivo (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo), escolha outro dispositivo ao criar a sala ou atualize o Windows.";
 
 #[derive(Clone)]
 pub struct StreamChoice {

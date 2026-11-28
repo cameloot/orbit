@@ -85,6 +85,19 @@ pub fn end_reason(r: &EndReason) -> (String, bool) {
     (msg.to_owned(), error)
 }
 
+/// Avatar color slot for a name (index into `Theme.avatars`). Derived from
+/// the name alone, so everyone in the room sees the same color per person.
+pub fn hue(name: &str) -> i32 {
+    let mut h: u32 = 0x811c_9dc5;
+    for b in name.trim().to_lowercase().bytes() {
+        h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
+    }
+    (h % AVATAR_COLORS) as i32
+}
+
+/// Must match the length of `Theme.avatars`.
+const AVATAR_COLORS: u32 = 9;
+
 pub fn initial(name: &str) -> String {
     name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default()
 }

@@ -99,8 +99,10 @@ bound to the host-selected adapter address, never `0.0.0.0`.
 1. **Not yet run on Windows.** Windows-specific crates compile against the real
    APIs but have not been executed. Expect first-run issues in COM/MF details
    (e.g. a driver rejecting an attribute); errors are logged to `orbit.log`.
-2. **Windows 10 audio.** Process loopback requires build 20348+ (Windows 11).
-   On older Windows 10, rooms are video-only and the UI says so.
+2. **Windows 10 audio.** Process loopback is documented from build 20348 but
+   works on updated Windows 10 2004+ (19041); there Orbit probes it once at
+   startup. Without it, system audio of one output device is sent instead
+   (see AUDIO_PIPELINE.md).
 3. **Viewer presentation copy.** Decoded frames are converted on the GPU and
    read back once into Slint (≈ 8 MB/frame at 1080p). Zero-copy presentation
    (D3D11 ↔ OpenGL interop or a child swap chain) is a possible later

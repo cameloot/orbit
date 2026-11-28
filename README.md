@@ -12,7 +12,7 @@ It is a screen sharing app and nothing else. It has no voice chat and never touc
 
 Every release is on the [releases page](https://github.com/Cameloot/orbit/releases), with a portable zip and the SHA-256 of the installer if you want to check the file before running it. The installer works per user and does not ask for administrator rights.
 
-You need Windows 10 (1903 or newer) or Windows 11, 64 bit. On Windows 11 Orbit sends the sound of only the apps you pick; on Windows 10 it sends the PC's sound, which stays out of the stream while a chat app (Discord, Teams…) plays on the same device. Everyone in the room has to be on the same Orbit version, and on the same private network (Radmin VPN, Tailscale, ZeroTier…) unless the host opened the room to the internet.
+You need Windows 10 (1903 or newer) or Windows 11, 64 bit. On Windows 11 and updated Windows 10 (2004 or newer) Orbit sends the sound of only the apps you pick; on older Windows 10 it sends everything one output device plays, which stays out of the stream while a chat app (Discord, Teams…) plays on that device. Everyone in the room has to be on the same Orbit version, and on the same private network (Radmin VPN, Tailscale, ZeroTier…) unless the host opened the room to the internet.
 
 ### "Windows protected your PC" or an antivirus warning
 

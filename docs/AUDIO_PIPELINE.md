@@ -36,8 +36,11 @@ is no microphone, voice or call path in the product.
 
 ## Platform requirement
 
-Process loopback requires Windows 11 or Windows 10 build 20348+. On older
-Windows 10 builds the option becomes "Transmitir o som do PC": loopback of one
+Process loopback is documented for build 20348+ (Windows 11), but it also
+works on updated Windows 10 2004+ (build 19041, as OBS uses it). From 19041
+Orbit activates it once for its own process at startup (on a separate thread)
+and uses per-app capture when that succeeds. Below 19041, or when the probe
+fails, the option becomes "Transmitir o som do PC": loopback of one
 output device, Windows' default unless the presenter picks another one in the
 room form (an unplugged choice falls back to the default). Windows converts it to 48 kHz stereo; if a driver
 refuses, Orbit converts the device format itself). Guards, so a conversation

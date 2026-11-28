@@ -203,17 +203,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ]));
     o.set_create_adapter(0);
     o.set_audio_apps(model(vec![
-        AudioAppItem { name: "Google Chrome".into(), detail: "".into(), selected: true, blocked: false, active: true },
-        AudioAppItem { name: "VLC".into(), detail: "".into(), selected: false, blocked: false, active: false },
+        AudioAppItem {
+            name: "Google Chrome".into(),
+            detail: "".into(),
+            selected: true,
+            blocked: false,
+            warn: false,
+            active: true,
+        },
+        AudioAppItem {
+            name: "VLC".into(),
+            detail: "".into(),
+            selected: false,
+            blocked: false,
+            warn: false,
+            active: false,
+        },
         AudioAppItem {
             name: "Discord".into(),
             detail: "Comunicação · bloqueado".into(),
             selected: false,
             blocked: true,
+            warn: false,
             active: true,
         },
     ]));
     render("03-create-room")?;
+    let apps = o.get_audio_apps();
+    o.set_audio_supported(false);
+    o.set_audio_system(true);
+    o.set_audio_notice("No Windows 10 não dá para separar o som de cada aplicativo.".into());
+    o.set_audio_apps(model(vec![
+        AudioAppItem {
+            name: "Fone (HyperX Cloud)".into(),
+            detail: "Discord toca aqui: som fica de fora".into(),
+            selected: false,
+            blocked: false,
+            warn: true,
+            active: false,
+        },
+        AudioAppItem {
+            name: "Alto-falantes (Realtek)".into(),
+            detail: "padrão do Windows".into(),
+            selected: true,
+            blocked: false,
+            warn: false,
+            active: false,
+        },
+    ]));
+    render("03g-create-win10-audio")?;
+    o.set_audio_supported(true);
+    o.set_audio_system(false);
+    o.set_audio_apps(apps);
     o.set_source_tab(1);
     o.set_create_source(2);
     render("03b-create-room-windows")?;
@@ -294,6 +335,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         id,
         name: n.into(),
         initial: n[..1].into(),
+        hue: (n.len() * 7 % 9) as i32,
         is_host: h,
         is_self: s,
         presenting: pr,
@@ -309,6 +351,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         id,
         name: n.into(),
         initial: if s { "".into() } else { n[..1].into() },
+        hue: (n.len() * 7 % 9) as i32,
         has_audio: !s,
         watching: w,
         is_self: s,
@@ -345,9 +388,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tile(-1, "Sua tela", false, false, false, true, (0.375, 0.78, 0.25, 0.22)),
     ]));
     render("05-room-host-focus")?;
-    o.set_internet_status(
-        "Aberta pela internet (IPv4 e IPv6). Quem entrar por ali precisa da sua aprovação.".into(),
-    );
+    o.set_internet_status("Aberta pela internet (IPv4 e IPv6). Quem entrar por ali precisa da sua aprovação.".into());
     o.set_internet_level(0);
     o.set_join_requests(model(vec![JoinRequest { req: 1, name: "Rafael".into() }]));
     render("05e-room-join-request")?;

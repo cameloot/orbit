@@ -166,6 +166,13 @@ impl Drop for Source {
     }
 }
 
+/// Whether process loopback actually activates here (Windows 10 2004+ has
+/// it undocumented). Runs on its own thread.
+pub(crate) fn probe_process_loopback() -> bool {
+    let _t = AudioThread::enter();
+    activate(std::process::id()).is_ok()
+}
+
 /// Activates a process-loopback client for `pid` and its whole process tree.
 fn activate(pid: u32) -> Result<Source, AudioError> {
     let params = AUDIOCLIENT_ACTIVATION_PARAMS {

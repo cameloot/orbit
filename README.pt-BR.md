@@ -12,7 +12,7 @@ Ele só compartilha tela. Não tem chat de voz e nunca mexe no microfone, não m
 
 Todas as versões ficam na [página de releases](https://github.com/Cameloot/orbit/releases), com um zip portátil e o SHA-256 do instalador, caso você queira conferir o arquivo antes de abrir. A instalação é só para o seu usuário e não pede permissão de administrador.
 
-Precisa de Windows 10 (1903 ou mais novo) ou Windows 11, 64 bits. No Windows 11 o Orbit manda só o som dos aplicativos que você escolher; no Windows 10 vai o som do PC, que fica fora da transmissão enquanto um app de conversa (Discord, Teams…) toca no mesmo dispositivo. Todo mundo da sala tem que estar na mesma versão do Orbit e na mesma rede privada (Radmin VPN, Tailscale, ZeroTier...), a não ser que o anfitrião tenha aberto a sala pela internet.
+Precisa de Windows 10 (1903 ou mais novo) ou Windows 11, 64 bits. No Windows 11 e no Windows 10 atualizado (2004 ou mais novo) o Orbit manda só o som dos aplicativos que você escolher; em Windows 10 mais antigo vai tudo o que toca num dispositivo de saída, que fica fora da transmissão enquanto um app de conversa (Discord, Teams…) toca nele. Todo mundo da sala tem que estar na mesma versão do Orbit e na mesma rede privada (Radmin VPN, Tailscale, ZeroTier...), a não ser que o anfitrião tenha aberto a sala pela internet.
 
 ### "O Windows protegeu o computador" ou aviso do antivírus
 

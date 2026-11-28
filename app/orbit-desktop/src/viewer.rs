@@ -179,6 +179,7 @@ pub fn refresh(app: &mut App) {
             id: p.id as i32,
             name: p.name.clone().into(),
             initial: text::initial(&p.name).into(),
+            hue: text::hue(&p.name),
             is_host: p.is_host,
             is_self: Some(p.id) == me,
             presenting: p.presenting,

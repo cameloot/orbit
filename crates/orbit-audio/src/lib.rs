@@ -21,6 +21,7 @@ pub use level::Leveler;
 #[cfg(windows)]
 pub use win::{
     AudioCapture, AudioPlayback, list_audio_apps, list_output_devices, process_loopback_supported, volume_bits,
+    windows_build,
 };
 
 #[cfg(not(windows))]
@@ -31,6 +32,11 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
 #[cfg(not(windows))]
 pub fn list_output_devices() -> Vec<OutputDevice> {
     Vec::new()
+}
+
+#[cfg(not(windows))]
+pub fn windows_build() -> u32 {
+    0
 }
 
 #[cfg(not(windows))]

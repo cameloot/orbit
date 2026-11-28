@@ -57,7 +57,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     init_logging();
-    tracing::info!(version = orbit_core::APP_VERSION, "starting Orbit");
+    tracing::info!(version = orbit_core::APP_VERSION, windows_build = orbit_audio::windows_build(), "starting Orbit");
+    // The Windows 10 per-app audio probe takes a moment: run it off the UI.
+    std::thread::spawn(orbit_audio::process_loopback_supported);
 
     let runtime =
         tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("orbit-net").enable_all().build()?;

@@ -33,6 +33,8 @@ export struct Participant {
     id: int,
     name: string,
     initial: string,
+    // Avatar color slot (Theme.avatars).
+    hue: int,
     is-host: bool,
     is-self: bool,
     // Sharing a screen right now.
@@ -119,6 +121,8 @@ export struct ScreenCard {
     id: int,
     name: string,
     initial: string,
+    // Avatar color slot (Theme.avatars).
+    hue: int,
     has-audio: bool,
     watching: bool,
     is-self: bool,

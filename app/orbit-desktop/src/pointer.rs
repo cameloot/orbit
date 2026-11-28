@@ -126,7 +126,7 @@ fn show_on_screen(app: &mut App, u: f32, v: f32, name: &str) -> bool {
         if o.is_none() {
             *o = Overlay::create();
             if o.is_none() {
-                tracing::info!("pointer overlay unavailable (no capture exclusion on this Windows)");
+                tracing::info!("pointer overlay unavailable");
             }
         }
         let Some(ov) = o.as_mut() else { return false };
@@ -256,9 +256,10 @@ impl Overlay {
                     None,
                 )
             };
-            // Without capture exclusion the mark would be streamed back to
-            // everyone: better not to show it at all.
-            for layered in [true, false] {
+            // Before Windows 10 2004 the exclusion flag silently acts as
+            // "black in captures": the mark would go out as a black shape.
+            let excludable = orbit_audio::windows_build() >= 19041;
+            for layered in [true, false].into_iter().filter(|_| excludable) {
                 let ex = if layered { WS_EX_LAYERED | WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
                 let hwnd = match make(ex) {
                     Ok(h) => h,
@@ -275,7 +276,13 @@ impl Overlay {
                     }
                 }
             }
-            None
+            // No exclusion: the mark also goes out in the stream, at the same
+            // spot everyone already sees it, which beats not showing it here.
+            let hwnd = make(WS_EX_LAYERED | WS_EX_TRANSPARENT)
+                .inspect_err(|e| tracing::info!(error = %e, "pointer overlay window failed"))
+                .ok()?;
+            tracing::info!(excludable, "pointer overlay without capture exclusion");
+            Some(Self { hwnd, seq: 0, layered: true })
         }
     }
 

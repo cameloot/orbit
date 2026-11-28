@@ -9,6 +9,7 @@ import { AudioPicker, SourcePicker } from "../widgets/pickers.slint";
 component ParticipantRow inherits Rectangle {
     in property <string> name;
     in property <string> initial;
+    in property <int> hue;
     in property <bool> is-host;
     in property <bool> is-self;
     in property <bool> presenting;
@@ -43,12 +44,10 @@ component ParticipantRow inherits Rectangle {
                 width: 26px;
                 height: 26px;
                 border-radius: 13px;
-                background: Theme.surface-pressed;
-                border-width: 1px;
-                border-color: Theme.border-strong;
+                background: Theme.avatars[root.hue];
                 Text {
                     text: root.initial;
-                    color: Theme.text-muted;
+                    color: #ffffff;
                     font-size: Theme.text-s;
                     font-weight: 600;
                 }
@@ -728,10 +727,10 @@ component ScreenWaitCard inherits Rectangle {
                 width: root.height > 200px ? 56px : 44px;
                 height: self.width;
                 border-radius: self.width / 2;
-                background: Theme.accent;
+                background: root.card.is-self ? Theme.accent : Theme.avatars[root.card.hue];
                 if !root.card.is-self: Text {
                     text: root.card.initial;
-                    color: Theme.on-accent;
+                    color: #ffffff;
                     font-size: parent.width * 0.42;
                     font-weight: 700;
                 }
@@ -1465,6 +1464,7 @@ export component RoomScreen inherits Rectangle {
                             for p in Orbit.participants: ParticipantRow {
                                 name: p.name;
                                 initial: p.initial;
+                                hue: p.hue;
                                 is-host: p.is-host;
                                 is-self: p.is-self;
                                 presenting: p.presenting;
