@@ -2,7 +2,7 @@
 
 Everything needed to pick Orbit back up after a break: what it is, the rules it follows, how the code is laid out, how the pieces talk, the numbers that tune it, and how a release goes out. When you come back to the project, send this file (plus the current zip or repo) at the start of the conversation.
 
-Version when written: **0.19.5** (protocol 10).
+Version when written: **0.20.0** (protocol 11).
 
 ---
 
@@ -86,7 +86,7 @@ README.md / README.pt-BR.md, SECURITY.md, PRIVACY.md, CODE_SIGNING.md
 
 ### orbit-core
 - `video.rs`: `Resolution` (720p/1080p/Source), `FrameRate` (30/60/Source), `StreamProfile` (Balanced/Quality/Smooth), `VideoBitrate` (2–100 Mbps, presets 12/20/35), `Crop` (part of a monitor, min 160 px).
-- `media.rs`: `VideoCodec` (H264/Hevc/Av1, `label()`), `CodecSet` (bitmask: HEVC=1, AV1=2), `AudioFormat::CONTENT` (48 kHz, 2 ch, 10 ms), `StreamInfo`, `Demand`.
+- `media.rs`: `VideoCodec` (H264/Hevc/Av1, `label()`), `CodecSet` (bitmask: HEVC=1, AV1=2), `AudioFormat::CONTENT` (48 kHz, 2 ch, 10 ms), `StreamInfo` (epoch, codec, size, fps, kbps, profile, audio, `marks_in_stream`), `Demand`.
 - `encoder.rs`: `EncoderPreference` (Auto/NVENC/AMF/QuickSync), `CodecPreference` (Auto/Hevc/H264) with `pick(encode, room)`.
 - `sync.rs`: A/V sync clock (extra delay steps of 20 ms, max 300 ms; video-only delay 40 ms).
 - `display_name.rs`: validated name (max 32 chars). `APP_VERSION` from Cargo.
@@ -107,7 +107,7 @@ README.md / README.pt-BR.md, SECURITY.md, PRIVACY.md, CODE_SIGNING.md
 - `update.rs`: `orbit-update.txt` manifest (version, file, sha256) signed with Ed25519, context `orbit-update-v1`.
 
 ### orbit-network
-- `protocol.rs`: `PROTOCOL_VERSION = 10`. Messages below (§6).
+- `protocol.rs`: `PROTOCOL_VERSION = 11`. Messages below (§6).
 - `framing.rs`: video header (stream, seq, pts, capture time, flags: keyframe / discontinuity / lite), audio header; max Opus packet 1275.
 - `endpoint.rs`: quinn endpoints; `public_endpoint` for internet rooms (Retry address validation, max_incoming 64, retry token 10 s).
 - `adapters.rs`: lists adapters, marks VPNs (radmin, tailscale, zerotier, hamachi, wireguard), `gateway_v4`.
@@ -128,7 +128,7 @@ WGC sessions for monitors and windows (3 pooled buffers), cursor toggle, yellow 
 ### orbit-video
 - `encoder.rs`: async MF encoder, rate control, VBV 500 ms, GOP 10 s, AV1 sequence-header handling (`ensure_headers`), `encoder_codecs()` probes what the GPU encodes.
 - `mf.rs`: helpers, `av1_obus`.
-- `pipeline.rs`: capture → GPU scale/convert → encode main stream (+ optional lite stream), bitrate adaptation (cut every 500 ms, raise every 2 s, min 600 kbps; encoder rebuilt when it ignores bitrate changes ≥15%), stall detection 4 s, falls back to H.264 when an encoder refuses a codec.
+- `pipeline.rs`: capture → GPU scale/convert → encode main stream (+ optional lite stream), own preview (≤30 fps, viewport-sized, delivered through a `PreviewSink` fill callback), bitrate adaptation (cut every 500 ms, raise every 2 s, min 600 kbps; encoder rebuilt when it ignores bitrate changes ≥15%), stall detection 4 s, falls back to H.264 when an encoder refuses a codec.
 
 ### orbit-decoder
 - `decoder.rs`: MF hardware decoders (H.264, HEVC, AV1 via `MFTEnumEx` + DXVA profile check).
@@ -154,11 +154,11 @@ WGC sessions for monitors and windows (3 pooled buffers), cursor toggle, yellow 
 | `host.rs` | creating/running a room as host: settings, internet status, join requests, codecs, fixed room, participant rows |
 | `viewer.rs` | joining someone's room, participant rows, events |
 | `share.rs` | own screen sharing (host or guest): `StreamChoice`, starting capture/encode/audio, stats lines, the blocked-audio banner, codec restarts |
-| `stage.rs` | watched screens: tiles, focus/grid, decode/audio consumers, per-person volume memory (64), ping on tiles |
+| `stage.rs` | watched screens: tiles, focus/grid, decode/audio consumers, per-person volume memory (64), ping on tiles. `FramePool` recycles the RGBA frame buffers between the decode/preview threads and the tiles (`set_frame` hands the replaced picture back) |
 | `room.rs` | shared room view pieces (`screen_cards`, status) |
 | `lists.rs` | capture sources, adapters, audio apps or output devices for the forms |
 | `forms.rs` | UI form ↔ typed config |
-| `pointer.rs` | "Apontar": marks on tiles and an overlay window on the presenter's monitor (layered + capture exclusion on Windows 11; on Windows 10 drawn without exclusion, so it also goes into the stream) |
+| `pointer.rs` | "Apontar": marks on tiles and an overlay window on the presenter's monitor. Windows 11: layered + capture exclusion. Windows 10 + monitor capture: drawn without exclusion, so it goes out in the stream; the share announces `marks_in_stream` and every tile then skips its own copy |
 | `region.rs` | picking part of a monitor (crop) |
 | `fixed_room.rs` | "Convite fixo": `fixed-room.bin`, DPAPI-protected `SavedRoom` |
 | `update.rs` | checks GitHub releases on start and on demand, verifies the signed manifest, downloads and runs the installer |
@@ -180,7 +180,7 @@ Write UI text in pt-BR with `@tr("…")` (Slint) or `tr!("…")` (Rust; also wor
 
 ---
 
-## 6. Protocol (v10)
+## 6. Protocol (v11)
 
 Control messages are postcard-encoded on a QUIC control stream; media uses unidirectional streams with the `framing.rs` headers.
 
@@ -305,6 +305,7 @@ Applied to the **SignPath Foundation** (free for OSS; cert issued to "SignPath F
 - **0.19.3**: Windows 10 output-device choice, chat-app banner, shaped pointer fallback, OS error logging.
 - **0.19.4**: per-app audio on Windows 10 2004+ (probe), colored avatars (`Theme.avatars`, `text::hue`), Windows build in the log.
 - **0.19.5**: pointer overlay uses capture exclusion only on Windows 11 (on Windows 10 it showed as a black shape in the stream); this handbook.
+- **0.20.0** (protocol 11): `StreamInfo.marks_in_stream` so Windows 10 marks aren't shown twice; recycled frame buffers for tiles and own preview.
 
 ## 13. Ideas not done yet
 Pop-out tile window, text-sharp mode (for code/text), intra-refresh, connection test before creating a room, screenshot of a tile, richer tray menu, winget package.

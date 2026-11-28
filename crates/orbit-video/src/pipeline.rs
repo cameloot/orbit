@@ -158,7 +158,7 @@ struct Preview {
     converter: Option<VideoConverter>,
     target: Option<ID3D11Texture2D>,
     readback: Option<AsyncReadback>,
-    scratch: Vec<u8>,
+    sink: crate::PreviewSink,
     size: (u32, u32),
     last: Instant,
     every: Duration,
@@ -375,12 +375,12 @@ impl Worker {
         };
         let ring = (0..RING).map(|_| gpu.encoder_surface(out_size.0, out_size.1)).collect::<Result<Vec<_>, _>>()?;
         let probe = ContentProbe::new(&gpu).ok();
-        let preview = cfg.preview.clone().map(|viewport| Preview {
+        let preview = cfg.preview.clone().map(|(viewport, sink)| Preview {
             viewport,
             converter: None,
             target: None,
             readback: None,
-            scratch: Vec::new(),
+            sink,
             size: (0, 0),
             last: Instant::now(),
             every: Duration::from_nanos(1_000_000_000 / u64::from(cfg.preview_fps.clamp(1, 30))),
@@ -568,7 +568,7 @@ impl Worker {
         Ok(())
     }
 
-    fn preview(&mut self, frame: &orbit_capture::CapturedFrame, events: &Events) -> Result<(), VideoError> {
+    fn preview(&mut self, frame: &orbit_capture::CapturedFrame) -> Result<(), VideoError> {
         let out_size = self.out_size;
         let Some(p) = self.preview.as_mut() else { return Ok(()) };
         if p.last.elapsed() < p.every {
@@ -585,16 +585,11 @@ impl Worker {
         let content = frame.content;
         let src = source_rect(content, self.crop);
         // Deliver the previous preview if the GPU finished it (never waits).
-        if let Some(rb) = p.readback.as_mut() {
+        if let Some(rb) = p.readback.as_mut()
+            && rb.has_pending()
+        {
             let (w, h) = rb.size();
-            let n = (w * h * 4) as usize;
-            if p.scratch.len() != n {
-                p.scratch = vec![0; n];
-            }
-            if rb.try_take(&mut p.scratch) {
-                let rgba = std::mem::replace(&mut p.scratch, vec![0; n]);
-                events(PipelineEvent::Preview { width: w, height: h, rgba });
-            }
+            (p.sink.0)(w, h, &mut |buf| rb.try_take(buf));
         }
         if size != p.size || p.target.is_none() {
             p.size = size;
@@ -830,7 +825,7 @@ impl Worker {
                         self.lite_failed_at = Some(Instant::now());
                         lite_fallback = true;
                     }
-                    if let Err(e) = self.preview(&frame, events) {
+                    if let Err(e) = self.preview(&frame) {
                         tracing::debug!(error = %e, "preview failed");
                     }
                 } else if main_on

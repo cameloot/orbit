@@ -94,6 +94,9 @@ pub struct StreamInfo {
     pub kbps: u32,
     pub profile: crate::StreamProfile,
     pub audio: Option<AudioFormat>,
+    /// Pointer marks are drawn on the presenter's screen and captured with
+    /// it (Windows 10 can't keep them out): viewers then skip their own copy.
+    pub marks_in_stream: bool,
 }
 
 /// Encodes the room needs from a shared screen right now.

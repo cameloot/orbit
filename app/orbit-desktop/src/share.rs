@@ -1,7 +1,7 @@
 //! Sharing this participant's own screen (host or guest): capture, encode
 //! (main + light on demand) and application audio, feeding the room.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use orbit_audio::{AudioCapture, AudioCaptureConfig, AudioStats};
 use orbit_capture::SourceId;
@@ -9,8 +9,10 @@ use orbit_core::{
     AudioFormat, Demand, EncodedAudioPacket, EncodedVideoFrame, FrameRate, Resolution, StreamInfo, Tier, VideoCodec,
 };
 use orbit_session::{MediaSink, Uplink};
-use orbit_video::{ActiveVideo, PipelineEvent, VideoError, VideoPipeline, VideoPipelineConfig, VideoStats};
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
+use orbit_video::{
+    ActiveVideo, PipelineEvent, PreviewSink, VideoError, VideoPipeline, VideoPipelineConfig, VideoStats,
+};
+use slint::ComponentHandle;
 
 use crate::app::{App, Mode, post};
 use crate::forms::VideoChoice;
@@ -103,6 +105,8 @@ pub struct Share {
     pub exclusive: bool,
     /// The capture is a whole monitor (Orbit itself is kept out of it).
     pub monitor: bool,
+    /// Pointer marks on this screen go out in the stream (see `StreamInfo`).
+    pub marks_in_stream: bool,
     pub busy: bool,
 }
 
@@ -116,6 +120,7 @@ impl Share {
             audio: None,
             active: None,
             monitor: false,
+            marks_in_stream: false,
             video_stats: VideoStats::default(),
             audio_stats: AudioStats::default(),
             protected: false,
@@ -329,7 +334,8 @@ pub fn start(app: &mut App) {
     let encode = app.codec_caps().encode;
     let audio_kbps = app.config.audio.bitrate_kbps.kbps();
     let preview_on = app.config.ui.host_preview;
-    let viewport = stage_mut(app).map(|s| s.self_viewport.clone());
+    let overlay_on = app.config.ui.show_pointer_overlay;
+    let viewport = stage_mut(app).map(|s| (s.self_viewport.clone(), s.self_pool.clone()));
     let Some(sh) = share_mut(app) else { return };
     let Some(choice) = sh.choice.clone() else { return };
     sh.epoch += 1;
@@ -351,30 +357,16 @@ pub fn start(app: &mut App) {
         capture_cursor: choice.cursor,
         epoch: sh.epoch,
         clock_base_100ns: base,
-        preview: if preview_on { viewport } else { None },
+        // Own-screen tile, fed through recycled buffers; frames that arrive
+        // after the share stopped are dropped.
+        preview: viewport.filter(|_| preview_on).map(|(viewport, pool)| {
+            (viewport, PreviewSink(pool.sink(SELF_TILE, |app| share_mut(app).is_some_and(|s| s.live()))))
+        }),
         preview_fps: choice.video.frame_rate.fixed().unwrap_or(60).min(60),
         // A window redirected to its monitor (exclusive fullscreen) is never cropped.
         crop: choice.crop.filter(|_| matches!(choice.source, orbit_capture::SourceId::Monitor(_))),
     };
-    // Latest-wins preview hand-off to the own-screen tile.
-    let slot: Arc<Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>> = Arc::new(Mutex::new(None));
-    let events = Arc::new(move |e: PipelineEvent| match e {
-        PipelineEvent::Preview { width, height, rgba } => {
-            let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba, width, height);
-            let was_empty = slot.lock().map(|mut s| s.replace(buf).is_none()).unwrap_or(false);
-            if was_empty {
-                let slot = slot.clone();
-                post(move |app| {
-                    let frame = slot.lock().ok().and_then(|mut s| s.take());
-                    let live = share_mut(app).is_some_and(|s| s.live());
-                    if let (Some(buf), true, Some(stage)) = (frame, live, stage_mut(app)) {
-                        stage.set_frame(SELF_TILE, Image::from_rgba8(buf));
-                    }
-                });
-            }
-        }
-        other => post(move |app| on_video_event(app, other)),
-    });
+    let events = Arc::new(move |e: PipelineEvent| post(move |app| on_video_event(app, e)));
     let pipeline = VideoPipeline::start(
         gpu,
         cfg,
@@ -437,6 +429,7 @@ pub fn start(app: &mut App) {
             }
         }
     }
+    sh.marks_in_stream = crate::pointer::marks_go_in_stream(overlay_on, sh.monitor);
     sh.sink.announce(Some(StreamInfo {
         epoch: sh.epoch,
         codec: active.codec,
@@ -446,6 +439,7 @@ pub fn start(app: &mut App) {
         kbps: choice.video.bitrate.kbps(),
         profile: choice.video.profile,
         audio: sh.audio.is_some().then_some(AudioFormat::CONTENT),
+        marks_in_stream: sh.marks_in_stream,
     }));
     tracing::info!(w = active.width, h = active.height, fps = active.fps, encoder = %active.encoder.name, codec = ?active.codec, "sharing started");
     if let Some(stage) = stage_mut(app) {
@@ -528,7 +522,6 @@ fn on_video_event(app: &mut App, e: PipelineEvent) {
             stop(app);
             app.toast(tr!("O compartilhamento parou por um erro de captura ou codificação. Detalhes em orbit.log."));
         }
-        PipelineEvent::Preview { .. } => {}
     }
 }
 

@@ -49,6 +49,66 @@ pub struct Screen {
     pub info: StreamInfo,
 }
 
+/// RGBA frames recycled between the thread that fills them and the tile that
+/// shows them. A 1080p frame is 8 MB; allocating and zeroing a new one for
+/// every frame only churns memory. A buffer still referenced by the renderer
+/// is copied on write by Slint, so reuse is always safe.
+#[derive(Clone, Default)]
+pub struct FramePool(Arc<Mutex<Vec<SharedPixelBuffer<Rgba8Pixel>>>>);
+
+impl FramePool {
+    /// Spare buffers kept: the one replaced on screen plus one skipped frame.
+    const KEEP: usize = 2;
+
+    fn take(&self, w: u32, h: u32) -> SharedPixelBuffer<Rgba8Pixel> {
+        if let Ok(mut spare) = self.0.lock() {
+            spare.retain(|b| b.width() == w && b.height() == h);
+            if let Some(b) = spare.pop() {
+                return b;
+            }
+        }
+        SharedPixelBuffer::new(w, h)
+    }
+
+    fn give(&self, b: SharedPixelBuffer<Rgba8Pixel>) {
+        if let Ok(mut spare) = self.0.lock()
+            && spare.len() < Self::KEEP
+        {
+            spare.push(b);
+        }
+    }
+
+    /// Latest-wins hand-off of filled frames to tile `id` on the UI thread:
+    /// if the UI is still busy with the previous frame, the newer one
+    /// replaces it. `accept` can still refuse the frame there.
+    pub fn sink(&self, id: i32, accept: fn(&mut App) -> bool) -> Arc<orbit_video::PreviewFn> {
+        let pool = self.clone();
+        let slot: Arc<Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>> = Arc::new(Mutex::new(None));
+        Arc::new(move |w, h, fill| {
+            let mut buf = pool.take(w, h);
+            if !fill(buf.make_mut_bytes()) {
+                return pool.give(buf);
+            }
+            let Ok(mut s) = slot.lock() else { return };
+            match s.replace(buf) {
+                Some(skipped) => pool.give(skipped),
+                None => {
+                    let slot = slot.clone();
+                    post(move |app| {
+                        let frame = slot.lock().ok().and_then(|mut s| s.take());
+                        if let Some(b) = frame
+                            && accept(app)
+                            && let Some(stage) = stage_mut(app)
+                        {
+                            stage.set_frame(id, Image::from_rgba8(b));
+                        }
+                    });
+                }
+            }
+        })
+    }
+}
+
 struct Watched {
     /// Decode/present thread; stops when dropped.
     _playback: VideoPlayback,
@@ -58,6 +118,8 @@ struct Watched {
     volume: Arc<AtomicU32>,
     clock: Arc<PlayoutClock>,
     viewport: Arc<ViewportSize>,
+    /// Frame buffers recycled with this screen's tile.
+    pool: FramePool,
     stats: PlaybackStats,
     audio_stats: PlaybackAudioStats,
     decoder: String,
@@ -86,6 +148,8 @@ pub struct Stage {
     latency: LatencyMode,
     /// Own preview size (physical px), shared with the capture pipeline.
     pub self_viewport: Arc<ViewportSize>,
+    /// Buffers for the own-screen preview.
+    pub self_pool: FramePool,
     /// The user closed the own-preview tile: do not bring it back by itself.
     self_hidden: bool,
     /// Last on-screen size per tile, restored after a suspension.
@@ -126,6 +190,7 @@ impl Stage {
             tile_unmuted: std::collections::HashMap::new(),
             latency,
             self_viewport: Arc::new(ViewportSize::default()),
+            self_pool: FramePool::default(),
             self_hidden: false,
             sizes: std::collections::HashMap::new(),
             suspended: false,
@@ -279,6 +344,11 @@ impl Stage {
         self.order.contains(&id)
     }
 
+    /// Someone else's screen whose pointer marks arrive inside the picture.
+    pub fn marks_in_stream(&self, id: i32) -> bool {
+        id >= 0 && self.screens.get(&(id as u32)).is_some_and(|s| s.info.marks_in_stream)
+    }
+
     pub fn tile_at(&self, index: usize) -> Option<i32> {
         self.order.get(index).copied()
     }
@@ -304,25 +374,9 @@ impl Stage {
         self.router.attach(stream, video_tx, None);
         let clock = Arc::new(PlayoutClock::with_video_delay(Duration::from_millis(u64::from(self.latency.video_ms()))));
         let viewport = Arc::new(ViewportSize::default());
-        // Latest-wins hand-off to the UI thread: if the UI is still busy
-        // with the previous frame, the newer one replaces it.
-        let slot: Arc<Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>> = Arc::new(Mutex::new(None));
-        let present = Box::new(move |w: u32, h: u32, fill: &mut dyn FnMut(&mut [u8]) -> bool| {
-            let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
-            if !fill(buf.make_mut_bytes()) {
-                return;
-            }
-            let was_empty = slot.lock().map(|mut s| s.replace(buf).is_none()).unwrap_or(false);
-            if was_empty {
-                let slot = slot.clone();
-                post(move |app| {
-                    let frame = slot.lock().ok().and_then(|mut s| s.take());
-                    if let (Some(b), Some(stage)) = (frame, stage_mut(app)) {
-                        stage.set_frame(stream as i32, Image::from_rgba8(b));
-                    }
-                });
-            }
-        });
+        let pool = FramePool::default();
+        let sink = pool.sink(stream as i32, |_| true);
+        let present = Box::new(move |w: u32, h: u32, fill: &mut dyn FnMut(&mut [u8]) -> bool| sink(w, h, fill));
         let kf = self.keyframe.clone();
         let volume = Arc::new(AtomicU32::new(orbit_audio::volume_bits(self.master * self.own_volume(stream))));
         let playback = VideoPlayback::start(
@@ -343,6 +397,7 @@ impl Stage {
                 volume,
                 clock,
                 viewport,
+                pool,
                 stats: PlaybackStats::default(),
                 audio_stats: PlaybackAudioStats::default(),
                 decoder: String::new(),
@@ -581,9 +636,15 @@ impl Stage {
     pub fn set_frame(&mut self, id: i32, frame: Image) {
         let Some(row) = self.tiles.iter().position(|t| t.id == id) else { return };
         if let Some(mut t) = self.tiles.row_data(row) {
-            t.frame = frame;
+            let old = std::mem::replace(&mut t.frame, frame);
             t.has_frame = true;
             self.tiles.set_row_data(row, t);
+            // The replaced picture goes back to its producer for reuse.
+            let pool =
+                if id == SELF_TILE { Some(&self.self_pool) } else { self.watched.get(&(id as u32)).map(|w| &w.pool) };
+            if let (Some(pool), Some(b)) = (pool, old.to_rgba8()) {
+                pool.give(b);
+            }
         }
     }
 

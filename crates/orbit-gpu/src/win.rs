@@ -440,6 +440,10 @@ impl AsyncReadback {
         self.size
     }
 
+    pub fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     /// Queues a copy of `src`. Returns false (and copies nothing) when every
     /// slot is still waiting to be read.
     pub fn submit(&mut self, src: &ID3D11Texture2D) -> bool {

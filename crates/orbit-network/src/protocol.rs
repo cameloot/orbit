@@ -1,7 +1,7 @@
 use orbit_core::{CodecSet, Demand, StreamInfo};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 10;
+pub const PROTOCOL_VERSION: u16 = 11;
 /// Longest invite accepted in a handover message.
 pub const MAX_INVITE_LEN: usize = 1024;
 /// Upper bound for a single control message (after the length prefix).

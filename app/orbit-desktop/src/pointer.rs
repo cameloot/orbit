@@ -1,8 +1,10 @@
 //! "Apontar": right-click a screen to mark a spot for everyone watching it.
 //! The mark shows on that screen's tile for everyone, and on the
-//! presenter's real screen in a small overlay that is excluded from
-//! capture (so it never ends up in the stream). It is only a visual hint:
-//! nothing is clicked or typed on anyone's PC.
+//! presenter's real screen in a small overlay. On Windows 11 the overlay is
+//! excluded from capture. Windows 10 can't do that (the window reaches the
+//! capture as a black shape), so there the overlay goes out in the stream
+//! and the tiles skip their own copy of the mark, so it isn't seen twice.
+//! It is only a visual hint: nothing is clicked or typed on anyone's PC.
 
 #![allow(unsafe_code)]
 
@@ -25,6 +27,22 @@ const H: i32 = 72;
 /// Ring center inside the overlay bitmap.
 const C: i32 = 36;
 
+/// Whether marks on a share go out inside its picture: Windows 10, overlay
+/// on, and a whole-monitor capture (a window capture leaves other windows,
+/// the overlay included, out by itself).
+pub fn marks_go_in_stream(overlay_on: bool, monitor: bool) -> bool {
+    overlay_on && monitor && !overlay_excluded()
+}
+
+fn overlay_excluded() -> bool {
+    orbit_audio::windows_build() >= 22000
+}
+
+/// Own share whose marks go out in the stream.
+fn own_marks_in_stream(app: &mut App) -> bool {
+    crate::share::share_mut(app).is_some_and(|s| s.live() && s.marks_in_stream)
+}
+
 /// The user right-clicked tile `id` at (u, v), 0..1 across the picture.
 pub fn point_tile(app: &mut App, id: i32, u: f32, v: f32) {
     let (x, y) = (to_u16(u), to_u16(v));
@@ -39,7 +57,11 @@ pub fn point_tile(app: &mut App, id: i32, u: f32, v: f32) {
         _ => return,
     }
     tracing::info!(id, "pointer mark sent");
-    show_on_tile(app, id, u, v, me);
+    let streamed =
+        if id == SELF_TILE { own_marks_in_stream(app) } else { stage_mut(app).is_some_and(|s| s.marks_in_stream(id)) };
+    if !streamed {
+        show_on_tile(app, id, u, v, me);
+    }
 }
 
 /// Someone else marked a spot on `stream`.
@@ -52,8 +74,15 @@ pub fn pointed(app: &mut App, stream: u32, from: u32, x: u16, y: u16) {
     };
     tracing::info!(stream, mine, "pointer mark received");
     if mine {
-        show_on_tile(app, SELF_TILE, u, v, name.clone());
-        if app.config.ui.show_pointer_overlay && !show_on_screen(app, u, v, &name) {
+        let streamed = own_marks_in_stream(app);
+        let monitor = crate::share::share_mut(app).is_some_and(|s| s.monitor);
+        if !streamed {
+            show_on_tile(app, SELF_TILE, u, v, name.clone());
+        }
+        // On Windows 10 an overlay over a monitor capture goes out in the
+        // stream, so it is only drawn when the room was told so at start.
+        let overlay = streamed || (app.config.ui.show_pointer_overlay && (overlay_excluded() || !monitor));
+        if overlay && !show_on_screen(app, u, v, &name) {
             // No overlay (older Windows): at least say it happened.
             app.toast(if name.is_empty() {
                 tr!("Alguém apontou para algo na sua tela.").to_owned()
@@ -61,7 +90,7 @@ pub fn pointed(app: &mut App, stream: u32, from: u32, x: u16, y: u16) {
                 tr!("{} apontou para algo na sua tela.", name)
             });
         }
-    } else {
+    } else if !stage_mut(app).is_some_and(|s| s.marks_in_stream(stream as i32)) {
         show_on_tile(app, stream as i32, u, v, name);
     }
 }
@@ -258,7 +287,7 @@ impl Overlay {
             };
             // On Windows 10 an excluded window still reaches the screen
             // capture as a black shape: there the mark goes out as it is.
-            let excludable = orbit_audio::windows_build() >= 22000;
+            let excludable = overlay_excluded();
             for layered in [true, false].into_iter().filter(|_| excludable) {
                 let ex = if layered { WS_EX_LAYERED | WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
                 let hwnd = match make(ex) {

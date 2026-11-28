@@ -51,6 +51,20 @@ impl EncoderInfo {
     }
 }
 
+/// Receives preview frames: called with the size and a `fill` that copies
+/// the RGBA8 picture into the caller's buffer (false when none was ready),
+/// so the caller can reuse its buffers instead of getting a new one each time.
+#[derive(Clone)]
+pub struct PreviewSink(pub std::sync::Arc<PreviewFn>);
+
+pub type PreviewFn = dyn Fn(u32, u32, &mut dyn FnMut(&mut [u8]) -> bool) + Send + Sync;
+
+impl std::fmt::Debug for PreviewSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PreviewSink")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct VideoPipelineConfig {
     pub source: SourceId,
@@ -67,7 +81,7 @@ pub struct VideoPipelineConfig {
     pub clock_base_100ns: i64,
     /// Host-side preview: converted at the on-screen size (never above the
     /// encoded size). `None` disables it.
-    pub preview: Option<std::sync::Arc<orbit_core::ViewportSize>>,
+    pub preview: Option<(std::sync::Arc<orbit_core::ViewportSize>, PreviewSink)>,
     /// Host-side preview rate cap.
     pub preview_fps: u32,
     /// Share only this part of the source.
@@ -106,12 +120,6 @@ pub enum PipelineEvent {
     ProtectedContentSuspected(bool),
     SourceClosed,
     Failed(String),
-    /// RGBA8 preview frame for the host UI.
-    Preview {
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
-    },
 }
 
 #[derive(Debug, thiserror::Error)]
