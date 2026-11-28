@@ -99,6 +99,68 @@ impl HostIdentity {
     }
 }
 
+/// A room kept between sessions ("sala fixa"): its certificate, key and
+/// secret, so the invite stays the same. The bytes are secret: the app only
+/// stores them encrypted for the Windows user (DPAPI).
+pub struct SavedRoom {
+    pub identity: HostIdentity,
+    pub secret: crate::RoomSecret,
+}
+
+impl fmt::Debug for SavedRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SavedRoom(..)")
+    }
+}
+
+const SAVED_VERSION: u8 = 1;
+
+impl SavedRoom {
+    pub fn generate() -> Option<Self> {
+        Some(Self { identity: HostIdentity::generate().ok()?, secret: crate::RoomSecret::generate().ok()? })
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        Self::encode(&self.identity, &self.secret)
+    }
+
+    pub fn encode(identity: &HostIdentity, secret: &crate::RoomSecret) -> Vec<u8> {
+        let (cert, key) = (identity.cert.as_ref(), &identity.key_pkcs8);
+        let mut b = Vec::with_capacity(5 + cert.len() + key.len() + crate::SECRET_LEN);
+        b.push(SAVED_VERSION);
+        for part in [cert, key.as_slice()] {
+            b.extend_from_slice(&(part.len() as u16).to_be_bytes());
+            b.extend_from_slice(part);
+        }
+        b.extend_from_slice(secret.expose());
+        b
+    }
+
+    /// Strict: anything malformed (or a key that doesn't match the
+    /// certificate's use) is refused and a new room is made instead.
+    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+        let (&version, mut rest) = b.split_first()?;
+        if version != SAVED_VERSION {
+            return None;
+        }
+        let mut take = || {
+            let len = usize::from(u16::from_be_bytes(rest.get(..2)?.try_into().ok()?));
+            let part = rest.get(2..2 + len)?;
+            rest = &rest[2 + len..];
+            Some(part.to_vec())
+        };
+        let (cert, key) = (take()?, take()?);
+        let secret: [u8; crate::SECRET_LEN] = rest.try_into().ok()?;
+        // The key must parse; rustls checks it matches the certificate.
+        rcgen::KeyPair::try_from(key.as_slice()).ok()?;
+        let fingerprint = Fingerprint::of(&cert);
+        Some(Self {
+            identity: HostIdentity { cert: CertificateDer::from(cert), key_pkcs8: key, fingerprint },
+            secret: crate::RoomSecret::from_bytes(secret),
+        })
+    }
+}
+
 impl Drop for HostIdentity {
     fn drop(&mut self) {
         self.key_pkcs8.iter_mut().for_each(|b| *b = 0);

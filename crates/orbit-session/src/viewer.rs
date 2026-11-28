@@ -3,7 +3,7 @@
 //! survives network interruptions by resuming its identity.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -42,8 +42,8 @@ pub struct ViewerSettings {
     pub name: DisplayName,
     pub connect_timeout: Duration,
     pub idle_timeout: Duration,
-    /// This PC decodes HEVC in hardware.
-    pub hevc: bool,
+    /// Codecs this PC decodes in hardware besides H.264.
+    pub codecs: orbit_core::CodecSet,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -101,9 +101,9 @@ pub enum ViewerEvent {
     PresentPolicy {
         allowed: bool,
     },
-    /// Whether every participant decodes HEVC (choose the share codec).
+    /// What every participant decodes (choose the share codec).
     RoomCodecs {
-        hevc: bool,
+        codecs: orbit_core::CodecSet,
     },
     /// The host is leaving and asks this participant to take the room over:
     /// open a room at `address` and answer with the invite.
@@ -114,6 +114,13 @@ pub enum ViewerEvent {
     HandoverCancel,
     /// Joining over the internet: waiting for the host to accept.
     Waiting,
+    /// Someone marked a point on a screen this participant watches or shares.
+    Pointed {
+        stream: u32,
+        from: u32,
+        x: u16,
+        y: u16,
+    },
     Ended(EndReason),
 }
 
@@ -126,6 +133,7 @@ enum Command {
     HandoverReady(String),
     HandoverFailed,
     Leave,
+    Point(u32, u16, u16),
 }
 
 /// Cheap handle for decode/playback threads and the UI.
@@ -171,7 +179,7 @@ struct UplinkShared {
     link: Arc<Mutex<Link>>,
     flow: Arc<Flow>,
     limited: AtomicBool,
-    room_hevc: AtomicBool,
+    room_codecs: AtomicU8,
     dropped: Arc<AtomicUsize>,
     cmd: mpsc::UnboundedSender<Command>,
 }
@@ -271,9 +279,9 @@ impl Uplink {
         }
     }
 
-    /// Every participant decodes HEVC.
-    pub fn hevc_allowed(&self) -> bool {
-        self.inner.room_hevc.load(Ordering::Relaxed)
+    /// Codecs every participant decodes.
+    pub fn room_codecs(&self) -> orbit_core::CodecSet {
+        orbit_core::CodecSet(self.inner.room_codecs.load(Ordering::Relaxed))
     }
 
     fn presenting(&self) -> bool {
@@ -307,7 +315,7 @@ impl ViewerSession {
                 link: Arc::new(Mutex::new(Link::new(Instant::now()))),
                 flow: Arc::new(Flow::default()),
                 limited: AtomicBool::new(false),
-                room_hevc: AtomicBool::new(false),
+                room_codecs: AtomicU8::new(0),
                 dropped: Arc::new(AtomicUsize::new(0)),
                 cmd: tx.clone(),
             }),
@@ -328,6 +336,11 @@ impl ViewerSession {
     /// Leaves gracefully; the session ends with [`EndReason::Left`].
     pub fn leave(&self) {
         let _ = self.tx.send(Command::Leave);
+    }
+
+    /// Marks a point on a screen for everyone watching it (x, y in 0..=65535).
+    pub fn point(&self, stream: u32, x: u16, y: u16) {
+        let _ = self.tx.send(Command::Point(stream, x, y));
     }
 }
 
@@ -447,7 +460,7 @@ async fn session(
         auth: auth_tag(&inv.secret, &exporter),
         name: settings.name.to_string(),
         resume: *token,
-        hevc: settings.hevc,
+        codecs: settings.codecs,
     };
     if write_message(&mut send, &hello).await.is_err() {
         return Outcome::Retry { connected: false };
@@ -543,6 +556,7 @@ async fn session(
                         Some(Command::UploadLimited(b)) => ClientMessage::UploadLimited(b),
                         Some(Command::HandoverReady(invite)) => ClientMessage::HandoverReady { invite },
                         Some(Command::HandoverFailed) => ClientMessage::HandoverFailed,
+                        Some(Command::Point(stream, x, y)) => ClientMessage::Point { stream, x, y },
                         Some(Command::Leave) | None => {
                             let _ = write_message(&mut send, &ClientMessage::Leave).await;
                             conn.close(CloseCode::Normal.varint(), b"bye");
@@ -635,9 +649,9 @@ async fn control_reader(
                 on_event(ViewerEvent::PresentStopped);
             }
             Ok(HostMessage::PresentPolicy { allowed }) => on_event(ViewerEvent::PresentPolicy { allowed }),
-            Ok(HostMessage::RoomCodecs { hevc }) => {
-                uplink.inner.room_hevc.store(hevc, Ordering::Relaxed);
-                on_event(ViewerEvent::RoomCodecs { hevc });
+            Ok(HostMessage::RoomCodecs { codecs }) => {
+                uplink.inner.room_codecs.store(codecs.0, Ordering::Relaxed);
+                on_event(ViewerEvent::RoomCodecs { codecs });
             }
             Ok(HostMessage::HandOver { address }) => on_event(ViewerEvent::HandOver { address }),
             Ok(HostMessage::HandoverCancel) => on_event(ViewerEvent::HandoverCancel),
@@ -645,6 +659,7 @@ async fn control_reader(
                 return Some(EndReason::Moved(invite));
             }
             Ok(HostMessage::Moved { .. }) => return Some(EndReason::RoomClosed),
+            Ok(HostMessage::Pointed { stream, from, x, y }) => on_event(ViewerEvent::Pointed { stream, from, x, y }),
             Ok(HostMessage::Removed) => return Some(EndReason::Removed),
             Ok(HostMessage::Closing) => return Some(EndReason::RoomClosed),
             Ok(HostMessage::Welcome { .. } | HostMessage::Reject(_) | HostMessage::Waiting) => return None,

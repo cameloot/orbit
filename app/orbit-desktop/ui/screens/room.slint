@@ -263,6 +263,18 @@ component InviteCard inherits VerticalLayout {
             horizontal-stretch: 1;
         }
     }
+    if Orbit.internet-level == 2: HorizontalLayout {
+        alignment: start;
+        Button {
+            text: @tr("O que fazer?");
+            icon: Icons.help;
+            kind: ButtonKind.ghost;
+            clicked => {
+                Orbit.help-tab = 1;
+                Orbit.help-open = true;
+            }
+        }
+    }
 }
 
 // Someone wants in over the internet: the host decides.
@@ -914,9 +926,17 @@ component TileView inherits Rectangle {
         clicked => { Orbit.focus-tile(root.tile.id); }
         double-clicked => { root.double-clicked(); }
         pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                 root.drag-cx = root.cx;
                 root.drag-cy = root.cy;
+            }
+            // Right click: "look here" for everyone watching this screen.
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && root.tile.has-frame
+                && self.mouse-x >= root.vx && self.mouse-x <= root.vx + root.vw
+                && self.mouse-y >= root.vy && self.mouse-y <= root.vy + root.vh) {
+                Orbit.point-tile(root.tile.id,
+                    root.cx + (self.mouse-x - root.vx - root.vw / 2) / (root.vw * root.zoom),
+                    root.cy + (self.mouse-y - root.vy - root.vh / 2) / (root.vh * root.zoom));
             }
         }
         moved => {
@@ -931,6 +951,49 @@ component TileView inherits Rectangle {
             root.zoom-at(e.delta-y > 0 ? root.zoom * 1.25 : root.zoom / 1.25, self.mouse-x, self.mouse-y);
             root.poked();
             return accept;
+        }
+    }
+
+    // A mark someone made, placed through the zoom like the picture.
+    if root.tile.ping: Rectangle {
+        property <length> px: root.vx + root.vw / 2 + (root.tile.ping-x - root.cx) * root.vw * root.zoom;
+        property <length> py: root.vy + root.vh / 2 + (root.tile.ping-y - root.cy) * root.vh * root.zoom;
+        property <bool> grown;
+        init => { self.grown = true; }
+        x: self.px - 22px;
+        y: self.py - 22px;
+        width: 44px;
+        height: 44px;
+        ring := Rectangle {
+            width: parent.grown ? 44px : 10px;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 3px;
+            border-color: Theme.accent;
+            background: Theme.accent.with-alpha(0.18);
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000080;
+            animate width { duration: 260ms; easing: ease-out; }
+        }
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.accent;
+        }
+        if root.tile.ping-name != "": Rectangle {
+            x: 50px;
+            y: (parent.height - self.height) / 2;
+            height: 22px;
+            width: pn.preferred-width + 16px;
+            border-radius: 11px;
+            background: #0b0c0ee0;
+            pn := Text {
+                text: root.tile.ping-name;
+                color: white;
+                font-size: Theme.text-xs;
+                font-weight: 600;
+            }
         }
     }
 

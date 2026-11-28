@@ -38,14 +38,16 @@ The first time you open Orbit it asks to add a Windows Firewall rule, so friends
 
 ## What it does
 
-- Captures a monitor, a window or a game with Windows Graphics Capture, and encodes it on the GPU (NVENC, AMF or Quick Sync, H.264 or HEVC).
+- Captures a monitor, part of a monitor, a window or a game with Windows Graphics Capture, and encodes it on the GPU (NVENC, AMF or Quick Sync) in AV1, HEVC or H.264, the best one everyone in the room can play.
 - Sends only the sound of the apps you tick. Chat apps like Discord or WhatsApp are never captured, and if the sound cannot be isolated Orbit tells you instead of grabbing more.
 - Adjusts to each person's connection. A slow link first gets fewer bits at the same resolution, then a lighter version of the stream, and the others are not affected.
 - Three priorities when sharing: Balanced, Best quality (keeps sharpness for text and pixel art) and Smooth (lowest delay).
 - Encrypts everything with TLS 1.3 over QUIC. The invite is short (about 48 characters) and carries part of the host's key fingerprint, so nobody can pretend to be the room. The host can remove anyone and replace the invite.
 - Updates itself: when Orbit opens it checks GitHub once for a newer version, and installs it only after checking its signature. This can be turned off in the settings, and it never checks again while running.
 - Optional internet access per room, for friends without a VPN. Orbit asks the router for a random port only while the room is open, checks every address before doing any work, and the host approves each person who comes in that way. Off by default; the option can be hidden entirely.
-- Zoom into any screen you watch (Ctrl + mouse wheel, drag to move), just for you.
+- Zoom into any screen you watch (Ctrl + mouse wheel, drag to move), just for you. Right-click to point at something: everyone watching, and the person sharing, sees a mark with your name.
+- Balances loudness between screens and remembers each friend's volume.
+- Fixed invite (optional, private network only): the same invite every time, so it can stay pinned in your group chat.
 - Floating window, fullscreen, keyboard shortcuts, themes, tray icon, and a Portuguese or English interface that follows Windows (changeable in the settings).
 - "Copy report" in the settings gathers versions, graphics card and the end of the log for whoever is helping you. Nothing is sent anywhere.
 

@@ -26,7 +26,7 @@ pub struct Hosting {
     host_name: DisplayName,
     adapter: NetAdapter,
     viewer_stats: Vec<ViewerStat>,
-    roster: Vec<PeerInfo>,
+    pub roster: Vec<PeerInfo>,
     invite_expires: u64,
     /// Consecutive seconds in which every viewer struggled.
     poor_streak: u32,
@@ -94,6 +94,9 @@ pub fn create(app: &mut App) {
     };
     app.config.ui.auto_start = o.get_create_autostart();
     let internet = app.config.network.internet_option && o.get_create_internet() == 1;
+    if !internet {
+        app.config.network.fixed_room = o.get_create_fixed();
+    }
     if let Err(m) = start_room(app, name, stream, adapter, internet) {
         fail(&m);
     }
@@ -171,7 +174,7 @@ fn start_room(
 /// Opens the network room on `ip` with the configured port (retrying the
 /// next few ports if it is still held by a room closed a moment ago).
 pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr, internet: bool) -> Result<HostRoom, String> {
-    let (hevc_decode, _) = app.hevc_caps();
+    let codecs = app.codec_caps().decode;
     let net = &app.config.network;
     let settings = HostSettings {
         bind: SocketAddr::new(ip, net.port),
@@ -180,8 +183,13 @@ pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr, intern
         invite_lifetime: Duration::from_secs(net.invite_lifetime.as_secs()),
         idle_timeout: Duration::from_secs(u64::from(net.connect_timeout_secs)),
         allow_presenting: net.allow_guest_sharing,
-        hevc: hevc_decode,
+        codecs,
         internet,
+        // Only rooms created as fixed on the private network.
+        saved: (!internet && app.config.network.fixed_room)
+            .then(|| crate::fixed_room::load_or_create(app))
+            .flatten()
+            .map(std::sync::Arc::new),
     };
     let port = net.port;
     let on_event: Arc<dyn Fn(HostEvent) + Send + Sync> =
@@ -250,6 +258,7 @@ pub fn install_room(
         subscribe,
         app.config.playback.volume,
         app.config.playback.latency,
+        app.config.playback.balance,
     );
     let tiles = stage.tiles.clone();
     let h = Hosting {
@@ -269,7 +278,7 @@ pub fn install_room(
         requests: Vec::new(),
     };
     o.set_invite(invite.clone().into());
-    o.set_invite_expiry(text::expiry(expires as i64 - unix_now() as i64).into());
+    o.set_invite_expiry(text::invite_expiry(expires, unix_now()).into());
     o.set_internet_status(SharedString::new());
     o.set_join_requests(ModelRc::default());
     o.set_tiles(ModelRc::from(tiles));
@@ -331,7 +340,7 @@ pub fn refresh(app: &mut App) {
     for p in h.roster.iter().filter(|p| !p.is_host) {
         let stat = h.viewer_stats.iter().find(|s| s.id == p.id);
         let detail = stat.map(|s| {
-            let mut d = format!("{} ms", s.rtt_ms);
+            let mut d = if s.internet { tr!("internet · {} ms", s.rtt_ms) } else { format!("{} ms", s.rtt_ms) };
             if let Some(r) = s.report
                 && r.fps_x10 > 0
             {
@@ -420,7 +429,7 @@ pub fn tick(app: &mut App) {
         ));
     }
     let Some(h) = hosting(app) else { return };
-    let expiry = text::expiry(h.invite_expires as i64 - unix_now() as i64);
+    let expiry = text::invite_expiry(h.invite_expires, unix_now());
     let lines = diag.then(|| {
         let mut v = Vec::new();
         h.share.diagnostics(&mut v);
@@ -474,13 +483,14 @@ fn on_host_event(app: &mut App, e: HostEvent) {
             h.invite_expires = expires_unix;
             app.orbit_set(|o| {
                 o.set_invite(invite.into());
-                o.set_invite_expiry(text::expiry(expires_unix as i64 - unix_now() as i64).into());
+                o.set_invite_expiry(text::invite_expiry(expires_unix, unix_now()).into());
             });
         }
         HostEvent::StreamStarted { stream, name, info } => {
             sounds.play(SoundKind::Share);
             let shown = h.stage.screen_started(gpu.as_ref(), stream, stage::Screen { name: name.clone(), info });
             h.stage.apply();
+            stage::apply_remembered_volume(app, stream, &name);
             if !shown {
                 app.toast(tr!("{} começou a compartilhar a tela · veja em Telas", name));
             }
@@ -522,6 +532,7 @@ fn on_host_event(app: &mut App, e: HostEvent) {
                 );
             }
         }
+        HostEvent::Pointed { stream, from, x, y } => crate::pointer::pointed(app, stream, from, x, y),
         HostEvent::JoinRequestGone { req } => {
             h.requests.retain(|(r, _)| *r != req);
             publish_requests(app);
@@ -565,7 +576,7 @@ fn internet_changed(app: &mut App, status: InternetStatus) {
             if cgnat {
                 tr!("Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Use a VPN.").to_owned()
             } else {
-                tr!("Não deu para abrir pela internet: o roteador não aceitou (UPnP desligado?). Use a VPN.").to_owned()
+                tr!("Não deu para abrir pela internet: o roteador não aceitou (UPnP desligado?). Veja “Se der problema” ou use a VPN.").to_owned()
             },
             2,
         ),
@@ -679,6 +690,10 @@ fn handover_tick(app: &mut App) {
 pub fn regenerate_invite(app: &mut App) {
     let Some(h) = hosting(app) else { return };
     if h.room.regenerate_invite().is_ok() {
+        // A fixed room keeps its new secret for next time.
+        if let Some(bytes) = h.room.saved_room() {
+            crate::fixed_room::save(app, bytes);
+        }
         app.toast(tr!("Novo convite gerado. O anterior não serve mais para novas entradas."));
     }
 }

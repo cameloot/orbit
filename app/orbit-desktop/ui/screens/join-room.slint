@@ -138,6 +138,18 @@ export component JoinRoomScreen inherits Rectangle {
                             text: Orbit.join-error;
                             kind: NoticeKind.error;
                         }
+                        if Orbit.join-error != "": HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: @tr("O que fazer?");
+                                icon: Icons.help;
+                                kind: ButtonKind.ghost;
+                                clicked => {
+                                    Orbit.help-tab = 1;
+                                    Orbit.help-open = true;
+                                }
+                            }
+                        }
 
                         Button {
                             text: Orbit.join-busy ? @tr("Entrando…") : @tr("Entrar");

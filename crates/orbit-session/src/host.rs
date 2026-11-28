@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use orbit_core::{Demand, DisplayName, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier};
+use orbit_core::{CodecSet, Demand, DisplayName, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier};
 use orbit_network::internet::{self, Mapping, Opened};
 use orbit_network::{
     ClientMessage, CloseCode, HostMessage, MAX_INVITE_LEN, MAX_STREAMS, MAX_SUBSCRIPTIONS, PROTOCOL_VERSION, PeerInfo,
@@ -23,7 +23,7 @@ use orbit_network::{
     read_message, read_video_frame_tracked, restamp_audio_datagram, stream_info_valid, write_message,
 };
 use orbit_security::{
-    AUTH_TAG_LEN, AdmissionLimiter, EXPORTER_LABEL, HostIdentity, Invite, RoomId, RoomSecret, SessionToken,
+    AUTH_TAG_LEN, AdmissionLimiter, EXPORTER_LABEL, HostIdentity, Invite, RoomId, RoomSecret, SavedRoom, SessionToken,
     verify_auth_tag,
 };
 use tokio::runtime::Handle;
@@ -62,6 +62,8 @@ const PUBLIC_FAILURE_LIMIT: u32 = 30;
 const MAX_PENDING: usize = 3;
 /// How long a join request waits for the host's answer.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(90);
+/// Pointer marks per participant: at most one per this interval.
+const POINT_INTERVAL: Duration = Duration::from_millis(300);
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
@@ -80,11 +82,15 @@ pub struct HostSettings {
     pub idle_timeout: Duration,
     /// Whether participants may share their own screen.
     pub allow_presenting: bool,
-    /// The host's own PC decodes HEVC (it watches other screens too).
-    pub hevc: bool,
+    /// Codecs the host's own PC decodes (it watches other screens too).
+    pub codecs: CodecSet,
     /// Also reachable from the internet (opt-in per room). Joins arriving
     /// that way need the host's approval.
     pub internet: bool,
+    /// "Sala fixa": reuse this certificate and secret so the invite stays
+    /// the same, without expiry. Private network only (ignored with
+    /// `internet`).
+    pub saved: Option<Arc<SavedRoom>>,
 }
 
 /// How an internet room can be reached.
@@ -135,6 +141,8 @@ pub struct ViewerStat {
     pub main_kbps: Option<u32>,
     /// Average time for a frame to be fully acknowledged (ms).
     pub delay_ms: u32,
+    /// Came in over the internet (not the private network).
+    pub internet: bool,
     /// Screens this participant receives.
     pub watching: usize,
 }
@@ -165,9 +173,9 @@ pub enum HostEvent {
     StreamStopped {
         stream: u32,
     },
-    /// Whether every participant decodes HEVC changed.
+    /// What every participant decodes changed.
     RoomCodecs {
-        hevc: bool,
+        codecs: CodecSet,
     },
     /// A participant asked to take over opened its room (handover).
     HandoverReady {
@@ -188,6 +196,13 @@ pub enum HostEvent {
     /// A join request went away unanswered (gave up or timed out).
     JoinRequestGone {
         req: u64,
+    },
+    /// Someone marked a point on a screen the host watches or shares.
+    Pointed {
+        stream: u32,
+        from: u32,
+        x: u16,
+        y: u16,
     },
 }
 
@@ -233,8 +248,9 @@ struct Viewer {
     waiting: HashSet<u32>,
     presenting: bool,
     present_at: Option<Instant>,
-    /// Decodes HEVC in hardware.
-    hevc: bool,
+    point_at: Option<Instant>,
+    /// Decodes in hardware besides H.264.
+    codecs: CodecSet,
     dropped_total: Arc<AtomicUsize>,
     report: Option<ViewerReport>,
     last_tx_bytes: u64,
@@ -269,8 +285,8 @@ struct HostState {
     streams: BTreeMap<u32, StreamEntry>,
     local: Option<LocalWatch>,
     allow_presenting: bool,
-    /// Last announced room-wide HEVC capability.
-    room_hevc: bool,
+    /// Last announced room-wide decode capability.
+    room_codecs: CodecSet,
     closed: bool,
     /// Addresses in the invite, best first.
     addrs: Vec<SocketAddr>,
@@ -364,18 +380,36 @@ impl Shared {
         }
     }
 
-    /// Recomputes whether everyone decodes HEVC; tells everyone on change.
-    fn update_codecs(&self, st: &mut HostState) {
-        let hevc = self.settings.hevc && st.viewers.values().all(|v| v.hevc);
-        if hevc == st.room_hevc {
+    /// Relays a mark on `stream` to everyone watching it and to its
+    /// presenter, never back to whoever made it.
+    fn point(&self, st: &HostState, stream: u32, from: u32, x: u16, y: u16) {
+        if !st.streams.contains_key(&stream) {
             return;
         }
-        st.room_hevc = hevc;
-        for v in st.viewers.values() {
-            let _ = v.control.try_send(HostMessage::RoomCodecs { hevc });
+        let msg = HostMessage::Pointed { stream, from, x, y };
+        for (id, v) in &st.viewers {
+            if *id != from && (*id == stream || v.subs.contains_key(&stream)) {
+                let _ = v.control.try_send(msg.clone());
+            }
         }
-        tracing::info!(hevc, "room codecs changed");
-        (self.on_event)(HostEvent::RoomCodecs { hevc });
+        let host_sees = stream == 0 || st.local.as_ref().is_some_and(|l| l.subs.contains_key(&stream));
+        if from != 0 && host_sees {
+            (self.on_event)(HostEvent::Pointed { stream, from, x, y });
+        }
+    }
+
+    /// Recomputes what everyone decodes; tells everyone on change.
+    fn update_codecs(&self, st: &mut HostState) {
+        let codecs = st.viewers.values().fold(self.settings.codecs, |acc, v| acc.and(v.codecs));
+        if codecs == st.room_codecs {
+            return;
+        }
+        st.room_codecs = codecs;
+        for v in st.viewers.values() {
+            let _ = v.control.try_send(HostMessage::RoomCodecs { codecs });
+        }
+        tracing::info!(?codecs, "room codecs changed");
+        (self.on_event)(HostEvent::RoomCodecs { codecs });
     }
 
     /// Asks a screen's source for a keyframe of one encode.
@@ -600,11 +634,18 @@ pub struct HostRoom {
 }
 
 impl HostRoom {
-    pub fn start(rt: &Handle, settings: HostSettings, on_event: EventSink<HostEvent>) -> Result<Self, HostError> {
-        let identity = HostIdentity::generate().map_err(|_| HostError::Credentials)?;
+    pub fn start(rt: &Handle, mut settings: HostSettings, on_event: EventSink<HostEvent>) -> Result<Self, HostError> {
+        let saved = settings.saved.take().filter(|_| !settings.internet).and_then(Arc::into_inner);
+        let fixed = saved.is_some();
+        let (identity, secret) = match saved {
+            Some(SavedRoom { identity, secret }) => (identity, secret),
+            None => (
+                HostIdentity::generate().map_err(|_| HostError::Credentials)?,
+                RoomSecret::generate().map_err(|_| HostError::Credentials)?,
+            ),
+        };
         // Derived from the certificate pin, so the invite need not carry it.
         let room_id = identity.pin().room_id();
-        let secret = RoomSecret::generate().map_err(|_| HostError::Credentials)?;
         let tuning = TransportTuning { idle_timeout: settings.idle_timeout };
         let (endpoint, public) = {
             let _guard = rt.enter();
@@ -628,11 +669,11 @@ impl HostRoom {
         } else {
             settings.invite_lifetime
         };
-        let expires = unix_now() + lifetime.as_secs();
+        let expires = if fixed { u64::MAX } else { unix_now() + lifetime.as_secs() };
         let internet = settings.internet;
         let v6 = public.v6;
         let allow_presenting = settings.allow_presenting;
-        let host_hevc = settings.hevc;
+        let host_codecs = settings.codecs;
 
         let shared = Arc::new(Shared {
             settings,
@@ -651,7 +692,7 @@ impl HostRoom {
                 streams: BTreeMap::new(),
                 local: None,
                 allow_presenting,
-                room_hevc: host_hevc,
+                room_codecs: host_codecs,
                 closed: false,
                 addrs,
                 mapping: None,
@@ -688,6 +729,27 @@ impl HostRoom {
         self.shared.local_addr
     }
 
+    /// The host marks a point on a screen (x, y in 0..=65535).
+    pub fn point(&self, stream: u32, x: u16, y: u16) {
+        let st = self.shared.lock();
+        self.shared.point(&st, stream, 0, x, y);
+    }
+
+    /// "Sala fixa": the invite never expires and survives restarts.
+    pub fn fixed(&self) -> bool {
+        self.shared.lock().invite_expires_unix == u64::MAX
+    }
+
+    /// The fixed room's certificate and current secret, to keep (secret
+    /// bytes: store encrypted). `None` for ordinary rooms.
+    pub fn saved_room(&self) -> Option<Vec<u8>> {
+        let st = self.shared.lock();
+        if st.invite_expires_unix != u64::MAX {
+            return None;
+        }
+        st.secrets.last().map(|s| SavedRoom::encode(&self.shared.identity, s))
+    }
+
     /// The room also accepts joins from the internet.
     pub fn internet(&self) -> bool {
         self.shared.settings.internet
@@ -711,7 +773,7 @@ impl HostRoom {
     /// Connected viewers are unaffected.
     pub fn regenerate_invite(&self) -> Result<(), HostError> {
         let secret = RoomSecret::generate().map_err(|_| HostError::Credentials)?;
-        let expires = unix_now() + self.shared.invite_lifetime().as_secs();
+        let expires = if self.fixed() { u64::MAX } else { unix_now() + self.shared.invite_lifetime().as_secs() };
         let invite = {
             let mut st = self.shared.lock();
             let invite = self.shared.make_invite(&st.addrs, &secret);
@@ -936,9 +998,9 @@ impl MediaSink {
         self.shared.lock().viewers.len()
     }
 
-    /// Every participant decodes HEVC.
-    pub fn hevc_allowed(&self) -> bool {
-        self.shared.lock().room_hevc
+    /// Codecs every participant decodes.
+    pub fn room_codecs(&self) -> CodecSet {
+        self.shared.lock().room_codecs
     }
 }
 
@@ -1200,7 +1262,7 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
             return fail(&shared);
         }
     };
-    let ClientMessage::Hello { protocol, room_id, auth, name, resume, hevc } = hello else {
+    let ClientMessage::Hello { protocol, room_id, auth, name, resume, codecs } = hello else {
         conn.close(CloseCode::ProtocolError.varint(), b"");
         return fail(&shared);
     };
@@ -1249,7 +1311,7 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
     // Decide admission under the lock; perform I/O after releasing it.
     let decision = {
         let mut st = shared.lock();
-        decide(&shared, &mut st, &exporter, &auth, resume, ip, name.clone(), hevc, &conn)
+        decide(&shared, &mut st, &exporter, &auth, resume, ip, name.clone(), codecs, &conn)
     };
     let admitted = match decision {
         Err(reason) => {
@@ -1277,7 +1339,7 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
         let mut st = shared.lock();
         // Codec capability first: a presenter joining picks its codec from it.
         shared.update_codecs(&mut st);
-        let _ = admitted.control_tx_clone.try_send(HostMessage::RoomCodecs { hevc: st.room_hevc });
+        let _ = admitted.control_tx_clone.try_send(HostMessage::RoomCodecs { codecs: st.room_codecs });
         // Roster first, so screens arrive with their presenter's name known.
         shared.broadcast_roster(&st);
         for (stream, s) in &st.streams {
@@ -1392,7 +1454,7 @@ fn decide(
     resume: Option<[u8; 16]>,
     ip: IpAddr,
     name: DisplayName,
-    hevc: bool,
+    codecs: CodecSet,
     conn: &quinn::Connection,
 ) -> Result<Admitted, RejectReason> {
     let (epoch, resumed_id) = validate(st, exporter, auth, resume)?;
@@ -1441,7 +1503,8 @@ fn decide(
             waiting: HashSet::new(),
             presenting: false,
             present_at: None,
-            hevc,
+            point_at: None,
+            codecs,
             dropped_total: dropped.clone(),
             report: None,
             last_tx_bytes: stats.udp_tx.bytes,
@@ -1561,6 +1624,15 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
             Ok(ClientMessage::Leave) => {
                 conn.close(CloseCode::Normal.varint(), b"bye");
                 break;
+            }
+            Ok(ClientMessage::Point { stream, x, y }) => {
+                let mut st = shared.lock();
+                let Some(v) = st.viewers.get_mut(&id) else { continue };
+                if v.point_at.is_some_and(|t| t.elapsed() < POINT_INTERVAL) {
+                    continue;
+                }
+                v.point_at = Some(Instant::now());
+                shared.point(&st, stream, id, x, y);
             }
             Ok(ClientMessage::Hello { .. }) => {
                 conn.close(CloseCode::ProtocolError.varint(), b"");
@@ -1738,6 +1810,7 @@ async fn stats_loop(shared: Arc<Shared>) {
                 lite_kbps,
                 main_kbps: main_kbps.filter(|k| !v.lite && main.is_some_and(|i| *k < i.kbps)),
                 delay_ms: tick.delay_ms,
+                internet: v.conn.local_ip().is_some_and(|ip| ip != shared.local_addr.ip()),
                 watching: v.subs.len(),
             });
             v.last_tx_bytes = s.udp_tx.bytes;

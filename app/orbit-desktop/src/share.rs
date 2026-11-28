@@ -6,8 +6,7 @@ use std::sync::{Arc, Mutex};
 use orbit_audio::{AudioCapture, AudioCaptureConfig, AudioStats};
 use orbit_capture::SourceId;
 use orbit_core::{
-    AudioFormat, CodecPreference, Demand, EncodedAudioPacket, EncodedVideoFrame, FrameRate, Resolution, StreamInfo,
-    Tier, VideoCodec,
+    AudioFormat, Demand, EncodedAudioPacket, EncodedVideoFrame, FrameRate, Resolution, StreamInfo, Tier, VideoCodec,
 };
 use orbit_session::{MediaSink, Uplink};
 use orbit_video::{ActiveVideo, PipelineEvent, VideoError, VideoPipeline, VideoPipelineConfig, VideoStats};
@@ -69,10 +68,10 @@ impl ShareSink {
         }
     }
 
-    fn hevc_allowed(&self) -> bool {
+    fn room_codecs(&self) -> orbit_core::CodecSet {
         match self {
-            Self::Host(m) => m.hevc_allowed(),
-            Self::Guest(u) => u.hevc_allowed(),
+            Self::Host(m) => m.room_codecs(),
+            Self::Guest(u) => u.room_codecs(),
         }
     }
 
@@ -237,10 +236,7 @@ impl Share {
 }
 
 pub fn codec_name(c: VideoCodec) -> &'static str {
-    match c {
-        VideoCodec::H264 => "H.264",
-        VideoCodec::Hevc => "HEVC",
-    }
+    c.label()
 }
 
 pub fn share_mut(app: &mut App) -> Option<&mut Share> {
@@ -318,14 +314,14 @@ pub fn start(app: &mut App) {
     };
     let encoder = app.config.video.encoder;
     let codec_pref = app.config.video.codec;
-    let (_, hevc_encode) = app.hevc_caps();
+    let encode = app.codec_caps().encode;
     let audio_kbps = app.config.audio.bitrate_kbps.kbps();
     let preview_on = app.config.ui.host_preview;
     let viewport = stage_mut(app).map(|s| s.self_viewport.clone());
     let Some(sh) = share_mut(app) else { return };
     let Some(choice) = sh.choice.clone() else { return };
     sh.epoch += 1;
-    let codec = pick_codec(codec_pref, hevc_encode, sh.sink.hevc_allowed());
+    let codec = codec_pref.pick(encode, sh.sink.room_codecs());
     let base = orbit_gpu::qpc_100ns();
     let (s1, s2, s3) = (sh.sink.clone(), sh.sink.clone(), sh.sink.clone());
     // A fullscreen game is captured through its monitor (exclusive
@@ -444,18 +440,14 @@ pub fn start(app: &mut App) {
     crate::room::refresh(app);
 }
 
-fn pick_codec(pref: CodecPreference, hevc_encode: bool, room_hevc: bool) -> VideoCodec {
-    if pref == CodecPreference::Auto && hevc_encode && room_hevc { VideoCodec::Hevc } else { VideoCodec::H264 }
-}
-
 /// Room capabilities changed (someone without HEVC joined, or the last one
 /// left): restart the share with the codec that now fits everyone.
 pub fn codecs_changed(app: &mut App) {
     let pref = app.config.video.codec;
-    let (_, hevc_encode) = app.hevc_caps();
+    let encode = app.codec_caps().encode;
     let Some(sh) = share_mut(app) else { return };
     let Some(active) = &sh.active else { return };
-    let want = pick_codec(pref, hevc_encode, sh.sink.hevc_allowed());
+    let want = pref.pick(encode, sh.sink.room_codecs());
     if want == active.codec {
         return;
     }

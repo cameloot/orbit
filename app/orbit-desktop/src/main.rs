@@ -14,9 +14,13 @@ mod text;
 #[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
+mod fixed_room;
+#[cfg(windows)]
 mod floating;
 #[cfg(windows)]
 mod host;
+#[cfg(windows)]
+mod pointer;
 #[cfg(windows)]
 mod region;
 #[cfg(windows)]

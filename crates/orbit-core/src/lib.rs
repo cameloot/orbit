@@ -13,7 +13,7 @@ mod video;
 pub use audio::AudioBitrate;
 pub use display_name::{DisplayName, DisplayNameError};
 pub use encoder::{CodecPreference, EncoderPreference};
-pub use media::{AudioFormat, Demand, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier, VideoCodec};
+pub use media::{AudioFormat, CodecSet, Demand, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier, VideoCodec};
 pub use sync::{PlayoutClock, VIDEO_ONLY_DELAY, ViewportSize};
 pub use video::{Crop, FrameRate, RangeError, Resolution, StreamProfile, VideoBitrate};
 

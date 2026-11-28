@@ -50,6 +50,7 @@ impl AudioPlayback {
         packets: Receiver<EncodedAudioPacket>,
         clock: Arc<PlayoutClock>,
         volume: Arc<AtomicU32>,
+        balance: Arc<AtomicBool>,
         target_ms: u32,
         on_stats: Arc<dyn Fn(PlaybackAudioStats) + Send + Sync>,
     ) -> Self {
@@ -61,7 +62,7 @@ impl AudioPlayback {
                 let _t = AudioThread::enter();
                 let mut st = State::new(target_ms.clamp(20, 500) as usize);
                 while !s.load(Ordering::Relaxed) {
-                    match run_device(&mut st, &packets, &clock, &volume, &on_stats, &s) {
+                    match run_device(&mut st, &packets, &clock, &volume, &balance, &on_stats, &s) {
                         Ok(Exit::Stop) => break,
                         Ok(Exit::Reopen) => {}
                         Err(e) => {
@@ -114,6 +115,7 @@ struct State {
     prebuffering: bool,
     stats: PlaybackAudioStats,
     scratch: Vec<f32>,
+    leveler: crate::Leveler,
 }
 
 impl State {
@@ -133,6 +135,7 @@ impl State {
             prebuffering: true,
             stats: PlaybackAudioStats::default(),
             scratch: vec![0.0; 5760 * 2],
+            leveler: crate::Leveler::default(),
         }
     }
 
@@ -258,6 +261,7 @@ fn run_device(
     packets: &Receiver<EncodedAudioPacket>,
     clock: &PlayoutClock,
     volume: &AtomicU32,
+    balance: &AtomicBool,
     on_stats: &Arc<dyn Fn(PlaybackAudioStats) + Send + Sync>,
     stop: &AtomicBool,
 ) -> Result<Exit, AudioError> {
@@ -348,8 +352,10 @@ fn run_device(
             let gain = f32::from_bits(volume.load(Ordering::Relaxed));
             let take = if st.prebuffering { 0 } else { avail.min(st.frames()) };
             for (o, s) in out.iter_mut().zip(st.pcm.drain(..take * 2)) {
-                *o = s * gain;
+                *o = s;
             }
+            st.leveler.process(&mut out[..take * 2], balance.load(Ordering::Relaxed));
+            out[..take * 2].iter_mut().for_each(|s| *s *= gain);
             out[take * 2..].iter_mut().for_each(|s| *s = 0.0);
             st.head_us += (take as i64 * 1_000_000) / 48_000;
             if !st.prebuffering && take < avail {

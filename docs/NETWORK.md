@@ -26,8 +26,8 @@ external service. The host picks the adapter; Orbit suggests known VPN adapters
 Rooms created with "Também pela internet" add internet endpoints next to the
 private one: one on the local IPv4 that routes to the internet and, if the PC
 has one, one on its global IPv6, both on the same random port. A background
-task asks the router (UPnP IGD) for a mapping of that port and, when offered,
-an IPv6 pinhole; the mapped public address joins the invite and the invite is
+task asks the router (UPnP IGD, then NAT-PMP) for a mapping of that port and,
+when offered, an IPv6 pinhole; the mapped public address joins the invite and the invite is
 reissued with the same secret (`InviteChanged`). The invite then lists up to 4
 addresses: private network, IPv6, public IPv4.
 
@@ -40,7 +40,7 @@ Internet endpoints validate addresses with QUIC Retry before any other work,
 and new members wait for the host's approval (`Waiting`, then `Welcome` or
 `Reject(Denied)`). Security details in SECURITY.md.
 
-## Channels (protocol v9)
+## Channels (protocol v10)
 
 | Channel | Use |
 |---|---|
@@ -114,7 +114,16 @@ detection), initial MTU 1200 (Tailscale MTU is 1280; discovery raises it),
   queue full → resync instead of queueing.
 - Audio: datagrams are never queued; Opus in-band FEC and PLC conceal losses.
 
-Protocol v3 added the discontinuity flag; v4 the stream id, light flag and multi-presenter messages; v5 the HEVC capability (`Hello.hevc`, `RoomCodecs`) and removed reactions; v6 `StreamInfo.kbps`/`profile` and `Demand { main_kbps, lite_kbps }`; v7 room handover (`HandOver`, `HandoverReady`/`HandoverFailed`, `HandoverCancel`, `Moved`); v8 removed signals (pause requests) and allows audio on several subscriptions; v9 host approval for joins over the internet (`Waiting`, `RejectReason::Denied`).
+Protocol v3 added the discontinuity flag; v4 the stream id, light flag and multi-presenter messages; v5 the HEVC capability (`Hello.hevc`, `RoomCodecs`) and removed reactions; v6 `StreamInfo.kbps`/`profile` and `Demand { main_kbps, lite_kbps }`; v7 room handover (`HandOver`, `HandoverReady`/`HandoverFailed`, `HandoverCancel`, `Moved`); v8 removed signals (pause requests) and allows audio on several subscriptions; v9 host approval for joins over the internet (`Waiting`, `RejectReason::Denied`); v10 codec sets (`Hello.codecs`, `RoomCodecs { codecs }`) with AV1, and pointer marks (`Point`, `Pointed`).
+
+## Codecs
+
+Every participant tells the host which codecs it decodes in hardware besides
+H.264 (HEVC, AV1). The host announces what everyone decodes; presenters use the
+best codec their GPU encodes from that set (AV1, then HEVC, then H.264), unless
+limited in Configurações › Codificador. If the driver refuses the codec at
+start, the presenter falls back to H.264 and announces it. AV1 is sent as a
+low-overhead OBU stream with the sequence header before every keyframe.
 
 ## Handover (the host leaves, the room stays)
 

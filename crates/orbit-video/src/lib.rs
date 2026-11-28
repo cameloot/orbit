@@ -17,7 +17,7 @@ mod mf;
 mod pipeline;
 
 #[cfg(windows)]
-pub use encoder::{detect_encoders, hevc_encoder_available};
+pub use encoder::{detect_encoders, encoder_codecs};
 #[cfg(windows)]
 pub use pipeline::VideoPipeline;
 

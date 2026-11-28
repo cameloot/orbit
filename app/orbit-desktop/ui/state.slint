@@ -100,6 +100,11 @@ export struct Tile {
     y: float,
     w: float,
     h: float,
+    // "Apontar": a mark at (ping-x, ping-y), 0..1 across the picture.
+    ping: bool,
+    ping-x: float,
+    ping-y: float,
+    ping-name: string,
 }
 
 // A screen someone shares (panel list).
@@ -187,6 +192,11 @@ export global Orbit {
     in property <bool> internet-option: true;
     // 0 private network only, 1 also over the internet.
     in-out property <int> create-internet;
+    // "Convite fixo" (private network rooms).
+    in-out property <bool> create-fixed;
+    // A fixed room is saved on this PC (Configurações › Rede).
+    in property <bool> fixed-room-saved;
+    callback forget-fixed-room();
     in property <string> create-error;
     in property <bool> create-busy;
     callback create-room();
@@ -217,6 +227,8 @@ export global Orbit {
     in property <int> internet-level;
     in property <[JoinRequest]> join-requests;
     callback answer-join(int, bool);
+    // Right-click "look here" on a tile: (tile id, x, y) with x, y in 0..1.
+    callback point-tile(int, float, float);
     callback copy-invite();
     callback regenerate-invite();
     in property <string> toast;
@@ -240,6 +252,7 @@ export global Orbit {
     callback open-app-folder();
     callback copy-report();
     callback open-hevc-store();
+    callback open-av1-store();
     // Window chrome (custom title bar).
     in property <bool> window-maximized;
     in property <bool> window-edge;
@@ -302,9 +315,12 @@ export global Orbit {
     in-out property <bool> firewall-prompt;
     callback firewall-answer(bool);
     in-out property <bool> help-open;
+    // 0 tips, 1 troubleshooting.
+    in-out property <int> help-tab;
     in property <string> profile-name;
     // This PC cannot decode HEVC in hardware (Windows extension missing).
     in property <bool> hevc-missing;
+    in property <bool> av1-missing;
     // Appearance (applied and saved immediately)
     in-out property <int> theme-index;
     in property <string> custom-accent: "#3b78e0";
@@ -317,6 +333,10 @@ export global Orbit {
     in-out property <int> set-codec;
     in-out property <bool> set-close-to-tray: true;
     in-out property <bool> set-internet-option: true;
+    in-out property <bool> set-balance: true;
+    in-out property <bool> set-pointer-overlay: true;
+    in property <int> remembered-volumes;
+    callback forget-volumes();
     callback toggle-share();
     callback stop-presenter(int);
     callback set-guest-sharing(bool);

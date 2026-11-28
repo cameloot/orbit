@@ -273,10 +273,7 @@ impl Player {
         }
         match H264Decoder::new(&self.gpu, self.codec) {
             Ok(d) => {
-                let codec = match self.codec {
-                    orbit_core::VideoCodec::H264 => "H.264",
-                    orbit_core::VideoCodec::Hevc => "HEVC",
-                };
+                let codec = self.codec.label();
                 tracing::info!(gpu = %self.gpu.adapter_name, codec, "hardware decoder ready");
                 (self.events)(PlaybackEvent::DecoderReady {
                     name: format!("{codec} DXVA · {}", self.gpu.adapter_name),

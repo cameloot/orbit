@@ -1,5 +1,5 @@
-//! Hardware H.264 / HEVC encoder through a Media Foundation async MFT
-//! (NVENC, AMF and Quick Sync all expose both).
+//! Hardware H.264 / HEVC / AV1 encoder through a Media Foundation async
+//! MFT (NVENC, AMF and Quick Sync expose them on GPUs that have them).
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -11,7 +11,7 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, Interface};
 
-use crate::mf::{has_nal, sample_bytes, set_bt709, string_attr, video_type};
+use crate::mf::{av1_obus, has_nal, sample_bytes, set_bt709, string_attr, video_type};
 use crate::{EncoderInfo, Vendor, VideoError};
 
 fn vendor_of(id: &str) -> Vendor {
@@ -33,6 +33,7 @@ fn subtype(codec: VideoCodec) -> GUID {
     match codec {
         VideoCodec::H264 => MFVideoFormat_H264,
         VideoCodec::Hevc => MFVideoFormat_HEVC,
+        VideoCodec::Av1 => MFVideoFormat_AV1,
     }
 }
 
@@ -75,16 +76,19 @@ pub fn detect_encoders() -> Vec<EncoderInfo> {
     let Ok(_mf) = crate::mf::MfRuntime::start() else { return Vec::new() };
     let mut v: Vec<EncoderInfo> =
         enumerate(VideoCodec::H264).map(|v| v.into_iter().map(|c| c.info).collect()).unwrap_or_default();
-    v.extend(
-        enumerate(VideoCodec::Hevc).map(|v| v.into_iter().map(|c| c.info).collect::<Vec<_>>()).unwrap_or_default(),
-    );
+    for codec in [VideoCodec::Hevc, VideoCodec::Av1] {
+        v.extend(enumerate(codec).map(|v| v.into_iter().map(|c| c.info).collect::<Vec<_>>()).unwrap_or_default());
+    }
     v
 }
 
-/// Whether a hardware HEVC encoder exists on the GPU used for capture.
-pub fn hevc_encoder_available(gpu: &GpuDevice) -> bool {
-    let Ok(_mf) = crate::mf::MfRuntime::start() else { return false };
-    enumerate(VideoCodec::Hevc).map(|v| v.iter().any(|c| c.luid.is_none_or(|l| l == gpu.adapter_luid))).unwrap_or(false)
+/// Codecs besides H.264 with a hardware encoder on the GPU used for capture.
+pub fn encoder_codecs(gpu: &GpuDevice) -> orbit_core::CodecSet {
+    let Ok(_mf) = crate::mf::MfRuntime::start() else { return orbit_core::CodecSet::NONE };
+    let has = |codec| {
+        enumerate(codec).map(|v| v.iter().any(|c| c.luid.is_none_or(|l| l == gpu.adapter_luid))).unwrap_or(false)
+    };
+    orbit_core::CodecSet::of(has(VideoCodec::Hevc), has(VideoCodec::Av1))
 }
 
 pub struct EncodedPacket {
@@ -130,7 +134,7 @@ pub struct H264Encoder {
     output_size: u32,
     need_input: u32,
     sequence_header: Vec<u8>,
-    hevc: bool,
+    vcodec: VideoCodec,
     frame_duration: i64,
     submitted: VecDeque<(i64, Instant)>,
     rate: RateControl,
@@ -232,6 +236,7 @@ impl H264Encoder {
             let profile = match vcodec {
                 VideoCodec::H264 => eAVEncH264VProfile_High.0 as u32,
                 VideoCodec::Hevc => eAVEncH265VProfile_Main_420_8.0 as u32,
+                VideoCodec::Av1 => eAVEncAV1VProfile_Main_420_8.0 as u32,
             };
             out_type.SetUINT32(&MF_MT_MPEG2_PROFILE, profile)?;
             transform.SetOutputType(output_id, &out_type, 0)?;
@@ -269,6 +274,11 @@ impl H264Encoder {
                 }
             }
 
+            if vcodec == VideoCodec::Av1 && av1_obus(&sequence_header, 1).first().is_none_or(|r| r.start != 0) {
+                // Only a sequence header OBU can go in front of a keyframe.
+                sequence_header.clear();
+            }
+
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
             let events: IMFMediaEventGenerator = transform.cast()?;
@@ -285,7 +295,7 @@ impl H264Encoder {
                 output_size: info.cbSize.max(1 << 20),
                 need_input: 0,
                 sequence_header,
-                hevc: vcodec == VideoCodec::Hevc,
+                vcodec,
                 frame_duration: 10_000_000 / i64::from(fps.max(1)),
                 submitted: VecDeque::new(),
                 rate,
@@ -395,14 +405,8 @@ impl H264Encoder {
             let mut data = sample_bytes(&sample)?;
             let keyframe = sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0;
             let pts = sample.GetSampleTime().unwrap_or(0);
-            // SPS (H.264 type 7) / VPS (HEVC type 32) must precede each
-            // keyframe so a viewer can start there.
-            let param = if self.hevc { 32 } else { 7 };
-            if keyframe && !self.sequence_header.is_empty() && !has_nal(&data, param, self.hevc) {
-                // Some encoders only report parameter sets in the media type.
-                let mut v = self.sequence_header.clone();
-                v.append(&mut data);
-                data = v;
+            if keyframe {
+                self.ensure_headers(&mut data);
             }
             let latency_ms = match self.submitted.iter().position(|(p, _)| *p == pts) {
                 Some(i) => {
@@ -415,6 +419,33 @@ impl H264Encoder {
             out.push(EncodedPacket { data, keyframe, pts_100ns: pts, latency_ms });
         }
         Ok(())
+    }
+}
+
+impl H264Encoder {
+    /// Parameter sets must precede each keyframe so a viewer can start
+    /// there. Some encoders only report them in the media type, or only on
+    /// the first keyframe: those are remembered and put back.
+    fn ensure_headers(&mut self, data: &mut Vec<u8>) {
+        match self.vcodec {
+            VideoCodec::Av1 => {
+                // Sequence header OBU (type 1), after the temporal delimiter (2).
+                if let Some(r) = av1_obus(data, 1).first() {
+                    self.sequence_header = data[r.clone()].to_vec();
+                } else if !self.sequence_header.is_empty() {
+                    let at = av1_obus(data, 2).first().filter(|r| r.start == 0).map_or(0, |r| r.end);
+                    data.splice(at..at, self.sequence_header.iter().copied());
+                }
+            }
+            codec => {
+                // SPS (H.264 type 7) / VPS (HEVC type 32).
+                let hevc = codec == VideoCodec::Hevc;
+                let param = if hevc { 32 } else { 7 };
+                if !self.sequence_header.is_empty() && !has_nal(data, param, hevc) {
+                    data.splice(0..0, self.sequence_header.iter().copied());
+                }
+            }
+        }
     }
 }
 

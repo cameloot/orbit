@@ -195,10 +195,19 @@ export component SettingsScreen inherits Rectangle {
                             }
                             Field {
                                 label: "Codec";
-                                helper: @tr("HEVC (H.265) entrega a mesma qualidade com cerca de 30 a 40% menos internet. Só é usado quando sua placa codifica HEVC e todos na sala conseguem decodificar; senão, H.264.");
+                                helper: @tr("Automático usa o melhor que sua placa codifica e todos na sala decodificam: AV1, depois HEVC, depois H.264. Com a mesma internet, AV1 e HEVC deixam a imagem bem mais nítida.");
                                 Segmented {
-                                    options: [@tr("Automático (HEVC quando possível)"), @tr("Sempre H.264")];
+                                    options: [@tr("Automático"), @tr("Até HEVC"), @tr("Sempre H.264")];
                                     selected <=> Orbit.set-codec;
+                                }
+                            }
+                            if Orbit.av1-missing: InlineField {
+                                label: @tr("Falta o decodificador AV1 do Windows");
+                                helper: @tr("Sua placa decodifica AV1, mas a extensão gratuita da Microsoft não está instalada. Instale e reinicie o Orbit.");
+                                Button {
+                                    text: @tr("Abrir na Store");
+                                    kind: ButtonKind.secondary;
+                                    clicked => { Orbit.open-av1-store(); }
                                 }
                             }
                             if Orbit.hevc-missing: InlineField {
@@ -245,6 +254,31 @@ export component SettingsScreen inherits Rectangle {
                             InlineField {
                                 label: @tr("Formato");
                                 ReadOnlyValue { text: @tr("Opus · 48 kHz · estéreo"); }
+                            }
+                        }
+                        if Orbit.settings-page == 2: Section {
+                            title: @tr("AO ASSISTIR");
+                            InlineField {
+                                label: @tr("Equilibrar volume entre telas");
+                                helper: @tr("Deixa um jogo alto e um vídeo baixo no mesmo nível, aos poucos e sem cortar o som. Seus volumes continuam valendo por cima.");
+                                Toggle { checked <=> Orbit.set-balance; }
+                            }
+                            InlineField {
+                                label: @tr("Volume de cada amigo");
+                                helper: Orbit.remembered-volumes == 0
+                                    ? @tr("Quando você muda o volume da tela de alguém, o Orbit lembra na próxima sala.")
+                                    : @tr("O Orbit lembra o volume de {} pessoa(s) para as próximas salas.", Orbit.remembered-volumes);
+                                Button {
+                                    text: @tr("Esquecer");
+                                    kind: ButtonKind.secondary;
+                                    enabled: Orbit.remembered-volumes > 0;
+                                    clicked => { Orbit.forget-volumes(); }
+                                }
+                            }
+                            InlineField {
+                                label: @tr("Mostrar marcações na minha tela");
+                                helper: @tr("Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. Ele não entra na transmissão.");
+                                Toggle { checked <=> Orbit.set-pointer-overlay; }
                             }
                         }
 
@@ -306,6 +340,15 @@ export component SettingsScreen inherits Rectangle {
                                     text: Orbit.firewall-ok ? @tr("Liberar de novo") : @tr("Liberar no Firewall");
                                     kind: ButtonKind.secondary;
                                     clicked => { Orbit.allow-firewall(); }
+                                }
+                            }
+                            if Orbit.fixed-room-saved: InlineField {
+                                label: @tr("Sala fixa salva");
+                                helper: @tr("O certificado e o segredo do seu convite fixo ficam neste PC, criptografados para o seu usuário do Windows. Esquecer faz o convite antigo parar de funcionar.");
+                                Button {
+                                    text: @tr("Esquecer");
+                                    kind: ButtonKind.secondary;
+                                    clicked => { Orbit.forget-fixed-room(); }
                                 }
                             }
                             InlineField {

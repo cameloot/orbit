@@ -1,7 +1,7 @@
-use orbit_core::{Demand, StreamInfo};
+use orbit_core::{CodecSet, Demand, StreamInfo};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 9;
+pub const PROTOCOL_VERSION: u16 = 10;
 /// Longest invite accepted in a handover message.
 pub const MAX_INVITE_LEN: usize = 1024;
 /// Upper bound for a single control message (after the length prefix).
@@ -24,8 +24,8 @@ pub enum ClientMessage {
         name: String,
         /// Present when resuming after a network interruption.
         resume: Option<[u8; 16]>,
-        /// This participant decodes HEVC in hardware.
-        hevc: bool,
+        /// Codecs this participant decodes in hardware besides H.264.
+        codecs: CodecSet,
     },
     /// The viewer lost sync on `stream` and needs a keyframe.
     RequestKeyframe {
@@ -46,6 +46,12 @@ pub enum ClientMessage {
     /// This participant could not open a room to take over.
     HandoverFailed,
     Leave,
+    /// "Look here": a mark on `stream` at (x, y), 0..=65535 across the picture.
+    Point {
+        stream: u32,
+        x: u16,
+        y: u16,
+    },
 }
 
 /// One screen a participant wants to receive.
@@ -111,9 +117,9 @@ pub enum HostMessage {
     PresentPolicy {
         allowed: bool,
     },
-    /// Codecs every participant can decode (presenters use HEVC only if true).
+    /// Codecs every participant can decode; presenters pick from these.
     RoomCodecs {
-        hevc: bool,
+        codecs: CodecSet,
     },
     Removed,
     Closing,
@@ -132,6 +138,13 @@ pub enum HostMessage {
     /// The join arrived over the internet: the host has to accept it first.
     /// Welcome or Reject follows.
     Waiting,
+    /// Participant `from` marked (x, y) on `stream` (see `ClientMessage::Point`).
+    Pointed {
+        stream: u32,
+        from: u32,
+        x: u16,
+        y: u16,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

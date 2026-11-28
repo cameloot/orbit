@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Orbit } from "../state.slint";
 import { Icon, Icons } from "../widgets/icon.slint";
-import { IconButton } from "../widgets/controls.slint";
+import { IconButton, Segmented } from "../widgets/controls.slint";
 
 component Tip inherits HorizontalLayout {
     in property <string> icon;
@@ -37,7 +37,46 @@ component Tip inherits HorizontalLayout {
     }
 }
 
-// Quick tips (the "?" on the home screen, or F1 anywhere).
+// One common problem: what you see, why, and what to do.
+component Problem inherits VerticalLayout {
+    in property <string> title;
+    in property <string> cause;
+    in property <string> fix;
+
+    spacing: 4px;
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: Theme.text-m;
+        font-weight: 600;
+        wrap: word-wrap;
+    }
+    Text {
+        text: root.cause;
+        color: Theme.text-muted;
+        font-size: Theme.text-s;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            text: "→";
+            color: Theme.accent-text;
+            font-size: Theme.text-s;
+            font-weight: 600;
+        }
+        Text {
+            text: root.fix;
+            color: Theme.text;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// Quick tips (the "?" on the home screen, or F1 anywhere), and what to do
+// when something goes wrong.
 export component HelpDialog inherits Rectangle {
     background: #000000a6;
     forward-focus: keys;
@@ -53,7 +92,7 @@ export component HelpDialog inherits Rectangle {
 
     Rectangle {
         width: min(560px, root.width - 2 * Theme.space-6);
-        height: min(root.height - 2 * Theme.space-6, body.preferred-height + head.preferred-height);
+        height: min(root.height - 2 * Theme.space-6, 680px);
         border-radius: Theme.radius-l;
         background: Theme.surface;
         border-width: 1px;
@@ -66,21 +105,78 @@ export component HelpDialog inherits Rectangle {
             head := HorizontalLayout {
                 padding: Theme.space-4;
                 padding-left: Theme.space-5;
-                Text {
-                    text: @tr("Dicas do Orbit");
-                    color: Theme.text;
-                    font-size: Theme.text-l;
-                    font-weight: 600;
-                    vertical-alignment: center;
+                Segmented {
                     horizontal-stretch: 1;
+                    options: [@tr("Dicas"), @tr("Se der problema")];
+                    selected <=> Orbit.help-tab;
                 }
+                Rectangle { width: Theme.space-3; }
                 IconButton {
                     icon: Icons.close;
                     tooltip: @tr("Fechar (Esc)");
                     clicked => { Orbit.help-open = false; }
                 }
             }
-            Flickable {
+            if Orbit.help-tab == 1: Flickable {
+                vertical-stretch: 1;
+                content-height: problems.preferred-height;
+                problems := VerticalLayout {
+                    padding: Theme.space-5;
+                    padding-top: 0px;
+                    spacing: Theme.space-5;
+                    Problem {
+                        title: @tr("“Não foi possível conectar” ou “tempo esgotado”");
+                        cause: @tr("O amigo não alcança o seu PC: rede privada diferente ou desligada, Firewall bloqueando, ou a sala já fechou.");
+                        fix: @tr("Confiram se os dois estão na mesma rede no Radmin/Tailscale e conectados. Quem cria a sala clica em “Liberar no Firewall”. Sem VPN, crie a sala com “Também pela internet”.");
+                    }
+                    Problem {
+                        title: @tr("“Não deu para abrir pela internet: CGNAT”");
+                        cause: @tr("Sua operadora divide um mesmo IP entre vários clientes, então ninguém de fora chega até o seu roteador.");
+                        fix: @tr("Use a VPN (Radmin ou Tailscale, ambos grátis). Outra saída: pedir IP público (ou “IP fixo”) à operadora; algumas liberam sem custo. Se o amigo tiver IPv6, pode funcionar mesmo assim.");
+                    }
+                    Problem {
+                        title: @tr("“O roteador não aceitou (UPnP desligado?)”");
+                        cause: @tr("O roteador não deixa programas pedirem portas sozinhos.");
+                        fix: @tr("Entre nas configurações do roteador (geralmente 192.168.0.1 ou 192.168.1.1), ative “UPnP” (às vezes em Rede, NAT ou Avançado) e crie a sala de novo. Ou use a VPN.");
+                    }
+                    Problem {
+                        title: @tr("O amigo fica em “Aguardando o anfitrião aceitar”");
+                        cause: @tr("Quem entra pela internet precisa da sua aprovação, e o pedido some depois de 90 segundos.");
+                        fix: @tr("Deixe o Orbit aberto (ou na bandeja: chega uma notificação) e clique em Aceitar no cartão que aparece sobre a tela.");
+                    }
+                    Problem {
+                        title: @tr("“Convite expirado” ou “convite inválido”");
+                        cause: @tr("O convite venceu, foi trocado com “Novo”, ou foi copiado pela metade.");
+                        fix: @tr("Peça um convite novo e cole inteiro, do orbit:// até o fim. Salas pela internet têm convite de no máximo 1 hora.");
+                    }
+                    Problem {
+                        title: @tr("“Versão diferente”");
+                        cause: @tr("Todos na sala precisam da mesma versão do Orbit.");
+                        fix: @tr("Fechem e abram o Orbit: ele procura a versão nova ao abrir e instala sozinho.");
+                    }
+                    Problem {
+                        title: @tr("Imagem travando ou embaçada");
+                        cause: @tr("A internet de alguém (geralmente o upload de quem compartilha) não aguenta a qualidade escolhida, ou o Wi-Fi está oscilando.");
+                        fix: @tr("Em Ajustes da sua tela, baixe a resolução ou escolha Fluidez. Prefira cabo. Quem assiste pode usar o atraso “Estável” em Configurações › Rede.");
+                    }
+                    Problem {
+                        title: @tr("Sem som da tela");
+                        cause: @tr("O Orbit só envia o som dos aplicativos marcados, e precisa do Windows 11 ou do Windows 10 build 20348.");
+                        fix: @tr("Marque o aplicativo em Áudio ao criar a sala ou em Ajustes da sua tela. Se ele não aparecer, toque algo nele e atualize a lista.");
+                    }
+                    Problem {
+                        title: @tr("Tela preta");
+                        cause: @tr("Conteúdo protegido (Netflix, Disney+…) é bloqueado pelo Windows em qualquer captura.");
+                        fix: @tr("Não há como contornar. Para outros apps, tente compartilhar a tela inteira em vez da janela.");
+                    }
+                    Problem {
+                        title: @tr("Ainda não resolveu?");
+                        cause: @tr("Configurações › Diagnóstico › Copiar relatório junta o que é preciso para entender o problema, sem senhas nem endereços.");
+                        fix: @tr("Cole o relatório na conversa com quem for ajudar.");
+                    }
+                }
+            }
+            if Orbit.help-tab == 0: Flickable {
                 vertical-stretch: 1;
                 content-height: body.preferred-height;
                 body := VerticalLayout {
@@ -116,6 +212,11 @@ export component HelpDialog inherits Rectangle {
                         icon: Icons.search;
                         title: @tr("Ver de perto");
                         text: @tr("Ctrl + roda do mouse sobre uma tela aproxima a imagem; arraste para mover. Clique na porcentagem para voltar. Só muda para você.");
+                    }
+                    Tip {
+                        icon: Icons.target;
+                        title: @tr("Apontar");
+                        text: @tr("Clique com o botão direito numa tela para marcar um ponto: todos que estão vendo aquela tela, e quem compartilha, veem um círculo com o seu nome.");
                     }
                     Tip {
                         icon: Icons.fullscreen;

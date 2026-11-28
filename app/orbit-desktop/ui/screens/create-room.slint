@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Orbit, Screen } from "../state.slint";
+import { Icons } from "../widgets/icon.slint";
 import { Button, ButtonKind, Notice, Segmented, TextField, Toggle } from "../widgets/controls.slint";
 import { PageHeader, Section, Field, InlineField } from "../widgets/layout.slint";
 import { VideoFields } from "../widgets/video-fields.slint";
@@ -51,13 +52,6 @@ export component CreateRoomScreen inherits Rectangle {
 
                     Section {
                         title: @tr("REDE");
-                        Text {
-                            text: @tr("Escolha a rede pela qual seus amigos vão se conectar. A sala só aceita conexões neste endereço e apenas enquanto estiver aberta.");
-                            color: Theme.text-muted;
-                            font-size: Theme.text-s;
-                            wrap: word-wrap;
-                        }
-                        AdapterPicker { }
                         if Orbit.internet-option: Field {
                             label: @tr("Quem pode entrar");
                             Segmented {
@@ -67,6 +61,20 @@ export component CreateRoomScreen inherits Rectangle {
                         }
                         if Orbit.internet-option && Orbit.create-internet == 1: Notice {
                             text: @tr("Amigos sem VPN entram pela internet. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa que entrar por ali precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado.");
+                        }
+                        Text {
+                            text: Orbit.internet-option && Orbit.create-internet == 1
+                                ? @tr("Rede privada, para quem estiver nela: entra direto, sem precisar de aprovação. Sem VPN, deixe a sua rede de casa (Ethernet ou Wi-Fi).")
+                                : @tr("Escolha a rede pela qual seus amigos vão se conectar. A sala só aceita conexões neste endereço e apenas enquanto estiver aberta.");
+                            color: Theme.text-muted;
+                            font-size: Theme.text-s;
+                            wrap: word-wrap;
+                        }
+                        AdapterPicker { }
+                        if !(Orbit.internet-option && Orbit.create-internet == 1): InlineField {
+                            label: @tr("Convite fixo");
+                            helper: @tr("O convite não expira e continua o mesmo nas próximas salas, então dá para deixá-lo salvo no grupo. Só funciona pela rede privada; “Novo” troca o convite quando quiser.");
+                            Toggle { checked <=> Orbit.create-fixed; }
                         }
                         HorizontalLayout {
                             spacing: Theme.space-3;
@@ -90,6 +98,18 @@ export component CreateRoomScreen inherits Rectangle {
                                 color: Theme.success;
                                 font-size: Theme.text-s;
                                 vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: @tr("Problemas para entrar? Veja o que fazer");
+                                icon: Icons.help;
+                                kind: ButtonKind.ghost;
+                                clicked => {
+                                    Orbit.help-tab = 1;
+                                    Orbit.help-open = true;
+                                }
                             }
                         }
                     }

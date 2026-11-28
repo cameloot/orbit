@@ -10,6 +10,57 @@ pub enum VideoCodec {
     /// Same quality at roughly 30-40% less bitrate; used only when every
     /// participant can decode it.
     Hevc,
+    /// AV1 Main (8-bit 4:2:0), low-overhead OBU stream, sequence header
+    /// before every keyframe. Better still than HEVC, above all at low
+    /// bitrates; needs recent GPUs on both ends.
+    Av1,
+}
+
+impl VideoCodec {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::H264 => "H.264",
+            Self::Hevc => "HEVC",
+            Self::Av1 => "AV1",
+        }
+    }
+}
+
+/// Codecs beyond H.264 (which every participant decodes), as a bit set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CodecSet(pub u8);
+
+impl CodecSet {
+    pub const NONE: Self = Self(0);
+    const HEVC: u8 = 1;
+    const AV1: u8 = 2;
+
+    pub fn of(hevc: bool, av1: bool) -> Self {
+        Self((u8::from(hevc) * Self::HEVC) | (u8::from(av1) * Self::AV1))
+    }
+
+    pub fn has(self, c: VideoCodec) -> bool {
+        match c {
+            VideoCodec::H264 => true,
+            VideoCodec::Hevc => self.0 & Self::HEVC != 0,
+            VideoCodec::Av1 => self.0 & Self::AV1 != 0,
+        }
+    }
+
+    pub fn and(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    /// The most efficient codec in the set (H.264 when empty).
+    pub fn best(self) -> VideoCodec {
+        if self.has(VideoCodec::Av1) {
+            VideoCodec::Av1
+        } else if self.has(VideoCodec::Hevc) {
+            VideoCodec::Hevc
+        } else {
+            VideoCodec::H264
+        }
+    }
 }
 
 /// Shared-content audio format (always Opus).

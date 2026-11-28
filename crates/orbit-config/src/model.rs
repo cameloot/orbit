@@ -189,6 +189,8 @@ pub struct NetworkConfig {
     pub allow_guest_sharing: bool,
     /// Offer "also over the internet" when creating a room.
     pub internet_option: bool,
+    /// Rooms keep the same invite ("sala fixa"), private network only.
+    pub fixed_room: bool,
     /// A router mapping without expiry that a crash may have left open;
     /// removed on the next start.
     pub upnp_leftover: Option<u16>,
@@ -228,6 +230,7 @@ impl Default for NetworkConfig {
             invite_lifetime: InviteLifetime::default(),
             allow_guest_sharing: true,
             internet_option: true,
+            fixed_room: false,
             upnp_leftover: None,
         }
     }
@@ -239,6 +242,10 @@ pub struct PlaybackConfig {
     /// Viewer-side content volume, 0.0..=1.0.
     pub volume: f32,
     pub latency: LatencyMode,
+    /// Evens out loudness between screens (a loud game next to a quiet video).
+    pub balance: bool,
+    /// Each friend's screen volume, by display name, kept between rooms.
+    pub people_volume: std::collections::BTreeMap<String, f32>,
 }
 
 /// Viewer buffering: lower delay vs. resilience to network jitter.
@@ -285,7 +292,12 @@ impl PlaybackConfig {
 
 impl Default for PlaybackConfig {
     fn default() -> Self {
-        Self { volume: 0.8, latency: LatencyMode::default() }
+        Self {
+            volume: 0.8,
+            latency: LatencyMode::default(),
+            balance: true,
+            people_volume: std::collections::BTreeMap::new(),
+        }
     }
 }
 
@@ -330,6 +342,8 @@ pub struct UiConfig {
     pub sound_level: u8,
     /// Interface language: "auto" (follows Windows), "pt-BR" or "en".
     pub language: String,
+    /// Marks others make on the screen you share also show on your monitor.
+    pub show_pointer_overlay: bool,
 }
 
 impl Default for UiConfig {
@@ -353,6 +367,7 @@ impl Default for UiConfig {
             sounds: true,
             sound_level: 1,
             language: "auto".into(),
+            show_pointer_overlay: true,
         }
     }
 }

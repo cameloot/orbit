@@ -18,7 +18,7 @@ mod framing;
 pub mod internet;
 mod protocol;
 
-pub use adapters::{AdapterKind, NetAdapter, list_adapters};
+pub use adapters::{AdapterKind, NetAdapter, gateway_v4, list_adapters};
 pub use endpoint::{EndpointError, TransportTuning, client_endpoint, public_endpoint, server_endpoint};
 pub use framing::{
     AUDIO_HEADER_LEN, FramingError, VIDEO_HEADER_LEN, VideoUnit, decode_audio_datagram, encode_audio_datagram,

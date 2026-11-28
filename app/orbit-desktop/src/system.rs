@@ -62,6 +62,41 @@ pub fn firewall_allowed() -> bool {
 /// (15.6 ms) quantizes every wait: at 60 fps frames would be presented,
 /// captured and sent on an uneven 0/15.6/31.2 ms grid, which shows as
 /// micro-stutter. Since Windows 10 2004 this only affects Orbit's process.
+/// What Windows must not do while Orbit needs the PC.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Awake {
+    /// Back to normal power settings.
+    No = 0,
+    /// In a room: don't sleep (the room would drop).
+    System = 1,
+    /// Watching or sharing: don't turn the display off either. Watching
+    /// moves no mouse or keyboard, so Windows would think nobody is there.
+    Display = 2,
+}
+
+/// Same mechanism video players use; only valid from the UI thread, which
+/// is the only caller.
+pub fn keep_awake(level: Awake) {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use windows::Win32::System::Power::{
+        ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+    };
+    static LEVEL: AtomicU8 = AtomicU8::new(Awake::No as u8);
+    if LEVEL.swap(level as u8, Ordering::Relaxed) == level as u8 {
+        return;
+    }
+    let flags = match level {
+        Awake::No => ES_CONTINUOUS,
+        Awake::System => ES_CONTINUOUS | ES_SYSTEM_REQUIRED,
+        Awake::Display => ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED,
+    };
+    // SAFETY: plain flag call; ES_CONTINUOUS keeps it until the next call
+    // from this same thread.
+    unsafe {
+        SetThreadExecutionState(flags);
+    }
+}
+
 pub fn precise_timers(on: bool) {
     use std::sync::atomic::{AtomicBool, Ordering};
     use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};

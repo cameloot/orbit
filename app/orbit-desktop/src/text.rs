@@ -13,6 +13,15 @@ pub fn mbps(kbps: u32) -> String {
     if m >= 10.0 { format!("{m:.0} Mbps") } else { format!("{} Mbps", dec1(m)) }
 }
 
+/// Expiry label for an invite that ends at `expires_unix` (`u64::MAX`:
+/// a fixed room's invite, which never expires).
+pub fn invite_expiry(expires_unix: u64, now_unix: u64) -> String {
+    if expires_unix == u64::MAX {
+        return tr!("convite fixo").into();
+    }
+    expiry(expires_unix as i64 - now_unix as i64)
+}
+
 pub fn expiry(remaining_secs: i64) -> String {
     if remaining_secs <= 0 {
         return tr!("expirado").into();

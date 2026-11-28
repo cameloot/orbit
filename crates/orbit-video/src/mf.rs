@@ -80,6 +80,50 @@ pub fn sample_bytes(sample: &IMFSample) -> windows::core::Result<Vec<u8>> {
     }
 }
 
+fn leb128(data: &[u8], i: &mut usize) -> Option<usize> {
+    let mut v: u64 = 0;
+    for n in 0..8 {
+        let b = *data.get(*i)?;
+        *i += 1;
+        v |= u64::from(b & 0x7F) << (7 * n);
+        if b & 0x80 == 0 {
+            return usize::try_from(v).ok();
+        }
+    }
+    None
+}
+
+/// Byte ranges of the AV1 OBUs of `obu_type` in a low-overhead stream
+/// (sequence header = 1, temporal delimiter = 2).
+pub fn av1_obus(data: &[u8], obu_type: u8) -> Vec<std::ops::Range<usize>> {
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        let start = i;
+        let header = data[i];
+        i += 1;
+        if header & 0x04 != 0 {
+            i += 1;
+        }
+        let end = if header & 0x02 != 0 {
+            match leb128(data, &mut i) {
+                Some(size) => i.saturating_add(size),
+                None => break,
+            }
+        } else {
+            data.len()
+        };
+        if end > data.len() {
+            break;
+        }
+        if (header >> 3) & 0x0F == obu_type {
+            found.push(start..end);
+        }
+        i = end;
+    }
+    found
+}
+
 /// True if an Annex B stream contains a NAL unit of `nal_type` (H.264
 /// type in the low 5 bits; HEVC type in bits 1..7 of the first header byte).
 pub fn has_nal(data: &[u8], nal_type: u8, hevc: bool) -> bool {

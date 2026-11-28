@@ -36,6 +36,12 @@ fn classify(name: &str, description: &str, ip: Ipv4Addr) -> AdapterKind {
 }
 
 /// Up adapters with an IPv4 address, private VPNs first.
+/// The IPv4 default gateway of the adapter that has `local` (the home
+/// router, for NAT-PMP).
+pub fn gateway_v4(local: Ipv4Addr) -> Option<Ipv4Addr> {
+    platform::gateway(local)
+}
+
 pub fn list_adapters() -> Vec<NetAdapter> {
     let mut v = platform::list();
     v.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.name.cmp(&b.name)));
@@ -47,11 +53,74 @@ mod platform {
     use super::*;
     use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
     use windows::Win32::NetworkManagement::IpHelper::{
-        GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
-        IP_ADAPTER_ADDRESSES_LH,
+        GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
+        GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
     };
     use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
     use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+    pub fn gateway(local: Ipv4Addr) -> Option<Ipv4Addr> {
+        let flags =
+            GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
+        let mut size: u32 = 16 * 1024;
+        for _ in 0..3 {
+            let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+            let head = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+            // SAFETY: `head` points to `size` writable, aligned bytes; `size` is in/out.
+            #[allow(unsafe_code)]
+            let rc = unsafe { GetAdaptersAddresses(u32::from(AF_INET.0), flags, None, Some(head), &mut size) };
+            if rc == ERROR_BUFFER_OVERFLOW.0 {
+                continue;
+            }
+            if rc != 0 {
+                return None;
+            }
+            let v4 = |sa: *const windows::Win32::Networking::WinSock::SOCKADDR| {
+                // SAFETY: `sa` comes from the list below and is checked for
+                // null and family before being read as an IPv4 address.
+                #[allow(unsafe_code)]
+                unsafe {
+                    (!sa.is_null() && (*sa).sa_family == AF_INET).then(|| {
+                        let sin = &*(sa as *const SOCKADDR_IN);
+                        Ipv4Addr::from(u32::from_be(sin.sin_addr.S_un.S_addr))
+                    })
+                }
+            };
+            let mut cur = head as *const IP_ADAPTER_ADDRESSES_LH;
+            // SAFETY: the API returned a valid linked list inside `buf`, alive
+            // and unmodified for the whole traversal.
+            #[allow(unsafe_code)]
+            unsafe {
+                while let Some(a) = cur.as_ref() {
+                    let mut has = false;
+                    let mut ua = a.FirstUnicastAddress as *const _;
+                    while let Some(u) = (ua
+                        as *const windows::Win32::NetworkManagement::IpHelper::IP_ADAPTER_UNICAST_ADDRESS_LH)
+                        .as_ref()
+                    {
+                        has |= v4(u.Address.lpSockaddr) == Some(local);
+                        ua = u.Next;
+                    }
+                    if has {
+                        let mut ga = a.FirstGatewayAddress as *const _;
+                        while let Some(g) = (ga
+                            as *const windows::Win32::NetworkManagement::IpHelper::IP_ADAPTER_GATEWAY_ADDRESS_LH)
+                            .as_ref()
+                        {
+                            if let Some(ip) = v4(g.Address.lpSockaddr).filter(|ip| !ip.is_unspecified()) {
+                                return Some(ip);
+                            }
+                            ga = g.Next;
+                        }
+                        return None;
+                    }
+                    cur = a.Next;
+                }
+            }
+            return None;
+        }
+        None
+    }
 
     pub fn list() -> Vec<NetAdapter> {
         let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
@@ -113,6 +182,10 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     use super::*;
+
+    pub fn gateway(_local: Ipv4Addr) -> Option<Ipv4Addr> {
+        None
+    }
 
     /// Development fallback: loopback only.
     pub fn list() -> Vec<NetAdapter> {

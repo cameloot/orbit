@@ -40,14 +40,16 @@ Na primeira vez que você abre o Orbit, ele pergunta se pode criar uma regra no 
 
 ## O que ele faz
 
-- Captura um monitor, uma janela ou um jogo pelo Windows Graphics Capture e codifica na placa de vídeo (NVENC, AMF ou Quick Sync, em H.264 ou HEVC).
+- Captura um monitor, só uma parte dele, uma janela ou um jogo pelo Windows Graphics Capture e codifica na placa de vídeo (NVENC, AMF ou Quick Sync) em AV1, HEVC ou H.264, o melhor que todos na sala conseguem tocar.
 - Manda só o som dos aplicativos que você marcar. Apps de conversa como Discord e WhatsApp nunca entram, e se não der para isolar o som o Orbit avisa em vez de pegar mais.
 - Se adapta à internet de cada um. Uma conexão fraca primeiro recebe menos bits na mesma resolução e depois uma versão mais leve, sem atrapalhar os outros.
 - Três prioridades ao compartilhar: Equilibrado, Qualidade máxima (mantém a nitidez para texto e pixel art) e Fluidez (menor atraso).
 - Criptografa tudo com TLS 1.3 sobre QUIC. O convite é curto (uns 48 caracteres) e carrega parte da impressão digital da chave do anfitrião, então ninguém consegue se passar pela sala. O anfitrião pode remover qualquer pessoa e trocar o convite.
 - Se atualiza sozinho: ao abrir, o Orbit pergunta uma vez ao GitHub se há versão nova e só instala depois de conferir a assinatura dela. Dá para desligar nas configurações, e ele não fica procurando enquanto está aberto.
 - Entrada pela internet opcional, sala por sala, para amigos sem VPN. O Orbit pede ao roteador uma porta aleatória só enquanto a sala está aberta, confere cada endereço antes de fazer qualquer coisa, e o anfitrião aprova cada pessoa que entra por ali. Vem desligada, e dá para esconder a opção.
-- Zoom em qualquer tela que você assiste (Ctrl + roda do mouse, arraste para mover), só para você.
+- Zoom em qualquer tela que você assiste (Ctrl + roda do mouse, arraste para mover), só para você. Botão direito para apontar algo: quem está vendo, e quem compartilha, vê uma marca com o seu nome.
+- Equilibra o volume entre as telas e lembra o volume de cada amigo.
+- Convite fixo (opcional, só pela rede privada): o mesmo convite sempre, para deixar salvo no grupo.
 - Janela flutuante, tela cheia, atalhos de teclado, temas, ícone na bandeja e interface em português ou inglês, seguindo o Windows (dá para trocar nas configurações).
 - "Copiar relatório" nas configurações junta versões, placa de vídeo e o fim do registro para quem for te ajudar. Nada é enviado para lugar nenhum.
 

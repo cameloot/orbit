@@ -4,7 +4,55 @@ use windows::Win32::Graphics::Direct3D11::{D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, 
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::Interface;
+use windows::core::{GUID, Interface};
+
+/// DXVA profile of AV1 Main (8/10-bit 4:2:0); not in the windows crate.
+const D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0: GUID = GUID::from_u128(0xb8be4ccb_cf53_46ba_8d59_d6b8a6da5d2a);
+
+/// The system AV1 decoder (the "AV1 Video Extension", built into recent
+/// Windows 11 and free on the Store otherwise). It has no public CLSID, so
+/// it is found by what it decodes.
+fn av1_decoder() -> Option<IMFTransform> {
+    let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_AV1 };
+    let mut list: *mut Option<IMFActivate> = std::ptr::null_mut();
+    let mut count = 0u32;
+    // SAFETY: MF allocates `list` with `count` entries; each entry is taken
+    // out (and released) and the array is freed.
+    unsafe {
+        MFTEnumEx(
+            MFT_CATEGORY_VIDEO_DECODER,
+            MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_LOCALMFT | MFT_ENUM_FLAG_SORTANDFILTER,
+            Some(&input),
+            None,
+            &mut list,
+            &mut count,
+        )
+        .ok()?;
+        let all: Vec<IMFActivate> = (0..count as usize).filter_map(|i| std::ptr::read(list.add(i))).collect();
+        if !list.is_null() {
+            windows::Win32::System::Com::CoTaskMemFree(Some(list as *const _));
+        }
+        all.iter().find_map(|a| a.ActivateObject::<IMFTransform>().ok())
+    }
+}
+
+/// Whether the GPU has a DXVA decoding profile.
+fn has_profile(gpu: &GpuDevice, profile: GUID) -> bool {
+    // SAFETY: D3D11 video-device queries with valid out-pointers.
+    unsafe {
+        let n = gpu.video_device.GetVideoDecoderProfileCount();
+        (0..n).any(|i| gpu.video_device.GetVideoDecoderProfile(i).is_ok_and(|p| p == profile))
+    }
+}
+
+/// Whether this PC decodes AV1 in hardware: a GPU with the AV1 DXVA
+/// profile (RTX 30, RX 6000, Intel Xe and newer) and the system decoder.
+/// The first is reported separately so the Store link is offered only
+/// when installing the extension would help.
+pub fn av1_supported(gpu: &GpuDevice) -> (bool, bool) {
+    let gpu_can = has_profile(gpu, D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0);
+    (gpu_can && av1_decoder().is_some(), gpu_can)
+}
 
 use crate::DecodeError;
 
@@ -37,30 +85,29 @@ unsafe impl Send for H264Decoder {}
 /// (built in on many PCs, otherwise the "HEVC Video Extensions" from the
 /// Microsoft Store) and a GPU with an HEVC Main DXVA profile.
 pub fn hevc_supported(gpu: &GpuDevice) -> bool {
-    // SAFETY: COM creation probe (released on drop) and D3D11 video-device
-    // queries with valid out-pointers.
-    unsafe {
-        let mft: windows::core::Result<IMFTransform> =
-            CoCreateInstance(&CLSID_MSH265DecoderMFT, None, CLSCTX_INPROC_SERVER);
-        if mft.is_err() {
-            return false;
-        }
-        let n = gpu.video_device.GetVideoDecoderProfileCount();
-        (0..n)
-            .any(|i| gpu.video_device.GetVideoDecoderProfile(i).is_ok_and(|p| p == D3D11_DECODER_PROFILE_HEVC_VLD_MAIN))
-    }
+    // SAFETY: COM creation probe, released on drop.
+    let mft: windows::core::Result<IMFTransform> =
+        unsafe { CoCreateInstance(&CLSID_MSH265DecoderMFT, None, CLSCTX_INPROC_SERVER) };
+    mft.is_ok() && has_profile(gpu, D3D11_DECODER_PROFILE_HEVC_VLD_MAIN)
 }
 
 impl H264Decoder {
     pub fn new(gpu: &GpuDevice, codec: VideoCodec) -> Result<Self, DecodeError> {
-        let (clsid, subtype) = match codec {
-            VideoCodec::H264 => (CLSID_MSH264DecoderMFT, MFVideoFormat_H264),
-            VideoCodec::Hevc => (CLSID_MSH265DecoderMFT, MFVideoFormat_HEVC),
-        };
         // SAFETY: COM calls on owned interfaces; pointers outlive the calls.
         unsafe {
-            let transform: IMFTransform =
-                CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER).map_err(|_| DecodeError::NoDecoder)?;
+            let (transform, subtype): (IMFTransform, GUID) = match codec {
+                VideoCodec::H264 => (
+                    CoCreateInstance(&CLSID_MSH264DecoderMFT, None, CLSCTX_INPROC_SERVER)
+                        .map_err(|_| DecodeError::NoDecoder)?,
+                    MFVideoFormat_H264,
+                ),
+                VideoCodec::Hevc => (
+                    CoCreateInstance(&CLSID_MSH265DecoderMFT, None, CLSCTX_INPROC_SERVER)
+                        .map_err(|_| DecodeError::NoDecoder)?,
+                    MFVideoFormat_HEVC,
+                ),
+                VideoCodec::Av1 => (av1_decoder().ok_or(DecodeError::NoDecoder)?, MFVideoFormat_AV1),
+            };
             let attrs = transform.GetAttributes()?;
             let _ = attrs.SetUINT32(&MF_LOW_LATENCY, 1);
             if let Ok(codec) = transform.cast::<ICodecAPI>() {

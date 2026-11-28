@@ -94,7 +94,7 @@ impl VideoPipeline {
     /// is configured (or with the reason it could not be).
     pub fn start(
         gpu: GpuDevice,
-        cfg: VideoPipelineConfig,
+        mut cfg: VideoPipelineConfig,
         sink: FrameSink,
         keyframe_wanted: KeyframeQuery,
         demand: DemandQuery,
@@ -114,7 +114,7 @@ impl VideoPipeline {
                         return;
                     }
                 };
-                match Worker::new(gpu, &cfg) {
+                match Worker::new(gpu, &mut cfg) {
                     Ok(mut w) => {
                         let _ = ready_tx.send(Ok(w.active.clone()));
                         w.run(&cfg, &stop2, sink, keyframe_wanted, demand, &events);
@@ -349,7 +349,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(gpu: GpuDevice, cfg: &VideoPipelineConfig) -> Result<Self, VideoError> {
+    fn new(gpu: GpuDevice, cfg: &mut VideoPipelineConfig) -> Result<Self, VideoError> {
         // Let WGC deliver slightly faster than the target so pacing never
         // starves; "source" rate lifts the compositor's default cap.
         let min_interval = match cfg.frame_rate.fixed() {
@@ -361,7 +361,18 @@ impl Worker {
         let shared = source_rect(capturer.source_size, crop);
         let out_size = encode_size((shared.w, shared.h), cfg.resolution);
         let fps = cfg.frame_rate.fixed().unwrap_or(60);
-        let encoder = H264Encoder::new(&gpu, out_size.0, out_size.1, fps, main_rate(cfg), cfg.encoder, cfg.codec)?;
+        let encoder = match H264Encoder::new(&gpu, out_size.0, out_size.1, fps, main_rate(cfg), cfg.encoder, cfg.codec)
+        {
+            Ok(e) => e,
+            // A newer codec the driver turns down: H.264 always works, and
+            // the active codec tells everyone what is really being sent.
+            Err(e) if cfg.codec != orbit_core::VideoCodec::H264 => {
+                tracing::warn!(error = %e, codec = ?cfg.codec, "encoder refused this codec; using H.264");
+                cfg.codec = orbit_core::VideoCodec::H264;
+                H264Encoder::new(&gpu, out_size.0, out_size.1, fps, main_rate(cfg), cfg.encoder, cfg.codec)?
+            }
+            Err(e) => return Err(e),
+        };
         let ring = (0..RING).map(|_| gpu.encoder_surface(out_size.0, out_size.1)).collect::<Result<Vec<_>, _>>()?;
         let probe = ContentProbe::new(&gpu).ok();
         let preview = cfg.preview.clone().map(|viewport| Preview {

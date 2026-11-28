@@ -8,6 +8,7 @@
 //! communication applications cannot be selected at all.
 
 mod codec;
+mod level;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod mixer;
 
@@ -16,6 +17,7 @@ mod mixer;
 mod win;
 
 pub use codec::{ContentDecoder, ContentEncoder};
+pub use level::Leveler;
 #[cfg(windows)]
 pub use win::{AudioCapture, AudioPlayback, list_audio_apps, process_loopback_supported, volume_bits};
 

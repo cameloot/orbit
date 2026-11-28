@@ -46,8 +46,12 @@ fn build(app: &mut App) -> String {
         app.encoders = Some(orbit_video::detect_encoders().into_iter().map(|e| e.name).collect());
     }
     let _ = writeln!(r, "Encoders: {}", app.encoders.iter().flatten().cloned().collect::<Vec<_>>().join(", "));
-    let (dec, enc) = app.hevc_caps();
-    let _ = writeln!(r, "HEVC: decode {dec}, encode {enc}");
+    let caps = app.codec_caps();
+    let _ = writeln!(
+        r,
+        "Hardware codecs: decode {:?}, encode {:?}, AV1-capable GPU {}",
+        caps.decode, caps.encode, caps.av1_gpu
+    );
     let _ = writeln!(r, "Per-app audio: {}", orbit_audio::process_loopback_supported());
     for s in orbit_capture::list_sources().iter().filter(|s| matches!(s.id, orbit_capture::SourceId::Monitor(_))) {
         let _ = writeln!(r, "Display: {}x{}{}", s.width, s.height, if s.primary { " (primary)" } else { "" });

@@ -95,6 +95,11 @@ pub struct Stage {
     suspended: bool,
     /// Floating window: only one screen is shown (and heard).
     pip: bool,
+    /// Marks shown on tiles: (x, y, name, sequence).
+    pings: std::collections::HashMap<i32, (f32, f32, String, u64)>,
+    ping_seq: u64,
+    /// Loudness balancing between screens (live setting).
+    balance: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Stage {
@@ -104,6 +109,7 @@ impl Stage {
         subscribe: SubscribeFn,
         volume: f32,
         latency: LatencyMode,
+        balance: bool,
     ) -> Self {
         Self {
             router,
@@ -124,6 +130,9 @@ impl Stage {
             sizes: std::collections::HashMap::new(),
             suspended: false,
             pip: false,
+            pings: std::collections::HashMap::new(),
+            ping_seq: 0,
+            balance: Arc::new(std::sync::atomic::AtomicBool::new(balance)),
         }
     }
 
@@ -225,6 +234,45 @@ impl Stage {
             t.audio = id >= 0 && self.watched.get(&stream).is_some_and(|w| w.audio.is_some());
             self.tiles.set_row_data(row, t);
         }
+    }
+
+    pub fn set_balance(&self, on: bool) {
+        self.balance.store(on, Ordering::Relaxed);
+    }
+
+    /// Shows a mark on tile `id`; returns its number for [`Self::clear_ping`].
+    pub fn show_ping(&mut self, id: i32, x: f32, y: f32, name: String) -> u64 {
+        self.ping_seq += 1;
+        self.pings.insert(id, (x, y, name, self.ping_seq));
+        self.refresh_ping(id);
+        self.ping_seq
+    }
+
+    /// Takes the mark down unless a newer one replaced it.
+    pub fn clear_ping(&mut self, id: i32, seq: u64) {
+        if self.pings.get(&id).is_some_and(|p| p.3 == seq) {
+            self.pings.remove(&id);
+            self.refresh_ping(id);
+        }
+    }
+
+    fn refresh_ping(&mut self, id: i32) {
+        let Some(row) = self.tiles.iter().position(|t| t.id == id) else { return };
+        if let Some(mut t) = self.tiles.row_data(row) {
+            let p = self.pings.get(&id);
+            t.ping = p.is_some();
+            if let Some((x, y, name, _)) = p {
+                t.ping_x = *x;
+                t.ping_y = *y;
+                t.ping_name = name.as_str().into();
+            }
+            self.tiles.set_row_data(row, t);
+        }
+    }
+
+    /// Someone else's screen is on the stage.
+    pub fn watching_any(&self) -> bool {
+        self.order.iter().any(|&id| id >= 0)
     }
 
     pub fn is_watching(&self, id: i32) -> bool {
@@ -430,6 +478,7 @@ impl Stage {
                     rx,
                     w.clock.clone(),
                     w.volume.clone(),
+                    self.balance.clone(),
                     self.latency.audio_ms(),
                     Arc::new(move |st: PlaybackAudioStats| {
                         post(move |app| {
@@ -487,6 +536,10 @@ impl Stage {
                     y: r.1,
                     w: r.2,
                     h: r.3,
+                    ping: self.pings.contains_key(id),
+                    ping_x: self.pings.get(id).map_or(0.0, |p| p.0),
+                    ping_y: self.pings.get(id).map_or(0.0, |p| p.1),
+                    ping_name: self.pings.get(id).map(|p| p.2.as_str().into()).unwrap_or_default(),
                 }
             })
             .collect();
@@ -754,11 +807,28 @@ pub fn tile_resized(app: &mut App, id: i32, w: f32, h: f32) {
     }
 }
 
+/// Friends whose volume is remembered, at most.
+const PEOPLE_VOLUMES: usize = 64;
+
 pub fn tile_volume(app: &mut App, id: i32, v: f32) {
-    if id >= 0
-        && let Some(stage) = stage_mut(app)
-    {
-        stage.set_tile_volume(id as u32, v);
+    if id < 0 {
+        return;
+    }
+    let Some(stage) = stage_mut(app) else { return };
+    stage.set_tile_volume(id as u32, v);
+    // Remembered per friend (by name) for the next rooms.
+    let Some(name) = stage.screens.get(&(id as u32)).map(|s| s.name.clone()) else { return };
+    let people = &mut app.config.playback.people_volume;
+    if people.contains_key(&name) || people.len() < PEOPLE_VOLUMES {
+        people.insert(name, v.clamp(0.0, 1.0));
+    }
+}
+
+/// A screen appeared: use the volume chosen for this friend last time.
+pub fn apply_remembered_volume(app: &mut App, stream: u32, name: &str) {
+    let Some(v) = app.config.playback.people_volume.get(name).copied().filter(|v| v.is_finite()) else { return };
+    if let Some(stage) = stage_mut(app) {
+        stage.set_tile_volume(stream, v);
     }
 }
 

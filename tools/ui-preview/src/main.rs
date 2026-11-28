@@ -164,6 +164,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render("01b-home-quick")?;
     o.set_help_open(true);
     render("01c-help")?;
+    o.set_help_tab(1);
+    render("01f-help-problems")?;
+    o.set_help_tab(0);
     o.set_help_open(false);
     o.set_startup_detected("Radmin VPN".into());
     o.set_startup_prompt(true);
@@ -243,6 +246,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render("03d-region-picker")?;
     o.set_region_open(false);
     o.set_create_internet(0);
+    o.set_create_fixed(true);
+    window.dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(590.0, 400.0),
+        delta_x: 0.0,
+        delta_y: -520.0,
+    });
+    render("03f-create-vpn-fixed")?;
+    window.dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(590.0, 400.0),
+        delta_x: 0.0,
+        delta_y: 520.0,
+    });
 
     o.set_screen(Screen::JoinRoom);
     o.set_join_name("Marina".into());
@@ -319,6 +334,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         y: r.1,
         w: r.2,
         h: r.3,
+        ping: false,
+        ping_x: 0.0,
+        ping_y: 0.0,
+        ping_name: "".into(),
     };
     // Focus layout: Marina large, own preview in the strip.
     o.set_tiles(model(vec![
@@ -344,6 +363,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: slint::platform::Key::Control.into() });
     render("05f-room-zoom")?;
+    let mut pinged = tile(1, "Marina", false, true, false, false, (0.0, 0.0, 1.0, 0.78));
+    pinged.ping = true;
+    pinged.ping_x = 0.62;
+    pinged.ping_y = 0.4;
+    pinged.ping_name = "Rafael".into();
+    o.set_tiles(model(vec![pinged, tile(-1, "Sua tela", false, false, false, true, (0.375, 0.78, 0.25, 0.22))]));
+    render("05g-room-ping")?;
     // Grid layout with three screens.
     o.set_stage_grid(true);
     o.set_tiles(model(vec![

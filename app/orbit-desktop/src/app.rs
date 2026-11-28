@@ -70,6 +70,15 @@ impl Sounds {
     }
 }
 
+/// Hardware codecs of this PC besides H.264.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Codecs {
+    pub decode: orbit_core::CodecSet,
+    pub encode: orbit_core::CodecSet,
+    /// The GPU decodes AV1 (whether or not the Windows decoder is installed).
+    pub av1_gpu: bool,
+}
+
 pub enum Mode {
     Idle,
     #[cfg(windows)]
@@ -92,7 +101,7 @@ pub struct App {
     gpu: Option<orbit_gpu::GpuDevice>,
     pub encoders: Option<Vec<String>>,
     #[cfg(windows)]
-    hevc: Option<(bool, bool)>,
+    codecs: Option<Codecs>,
     pending_confirm: Option<Confirm>,
     /// Volume before the mute shortcut, restored by pressing it again.
     muted_volume: f32,
@@ -152,18 +161,21 @@ impl App {
         });
     }
 
-    /// HEVC hardware support on this PC: (decode, encode). Probed once.
+    /// Hardware codecs on this PC beyond H.264. Probed once.
     #[cfg(windows)]
-    pub fn hevc_caps(&mut self) -> (bool, bool) {
-        if let Some(c) = self.hevc {
+    pub fn codec_caps(&mut self) -> Codecs {
+        if let Some(c) = self.codecs {
             return c;
         }
         let caps = match self.gpu() {
-            Ok(g) => (orbit_decoder::hevc_supported(&g), orbit_video::hevc_encoder_available(&g)),
-            Err(_) => (false, false),
+            Ok(g) => {
+                let (decode, av1_gpu) = orbit_decoder::decoder_codecs(&g);
+                Codecs { decode, encode: orbit_video::encoder_codecs(&g), av1_gpu }
+            }
+            Err(_) => Codecs::default(),
         };
-        tracing::info!(decode = caps.0, encode = caps.1, "HEVC support");
-        self.hevc = Some(caps);
+        tracing::info!(decode = ?caps.decode, encode = ?caps.encode, "hardware codecs");
+        self.codecs = Some(caps);
         caps
     }
 
@@ -308,6 +320,8 @@ impl App {
         crate::shell::hide_from_capture(&self.ui(), false);
         #[cfg(windows)]
         crate::system::precise_timers(false);
+        #[cfg(windows)]
+        crate::system::keep_awake(crate::system::Awake::No);
         self.persist();
         self.orbit_set(|o| {
             o.set_participants(ModelRc::default());
@@ -348,9 +362,18 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             let w = ui.window();
             let hidden = !w.is_visible() || w.is_minimized();
-            if let Some(stage) = crate::stage::stage_mut(self) {
+            let watching = crate::stage::stage_mut(self).is_some_and(|stage| {
                 stage.set_suspended(hidden);
-            }
+                stage.watching_any()
+            });
+            // A capture stops when the display sleeps, so sharing keeps it on
+            // even with Orbit in the tray.
+            let sharing = crate::share::share_mut(self).is_some_and(|s| s.live());
+            crate::system::keep_awake(if sharing || (watching && !hidden) {
+                crate::system::Awake::Display
+            } else {
+                crate::system::Awake::System
+            });
         }
         match &self.mode {
             Mode::Idle => {}
@@ -468,6 +491,7 @@ impl App {
                 o.set_create_autostart(self.config.ui.auto_start);
                 // Internet access is chosen every time, never carried over.
                 o.set_create_internet(0);
+                o.set_create_fixed(self.config.network.fixed_room);
                 o.set_internet_option(self.config.network.internet_option);
                 self.load_stream_form(
                     &ui,
@@ -577,6 +601,11 @@ impl App {
         o.set_set_codec(f.codec);
         o.set_set_close_to_tray(f.close_to_tray);
         o.set_set_internet_option(f.internet_option);
+        #[cfg(windows)]
+        o.set_fixed_room_saved(crate::fixed_room::exists(self));
+        o.set_set_balance(f.balance);
+        o.set_set_pointer_overlay(f.pointer_overlay);
+        o.set_remembered_volumes(self.config.playback.people_volume.len() as i32);
         o.set_settings_error(SharedString::new());
         o.set_settings_status(SharedString::new());
         if self.encoders.is_none() {
@@ -591,7 +620,12 @@ impl App {
             }
         }
         #[cfg(windows)]
-        o.set_hevc_missing(!self.hevc_caps().0);
+        {
+            let caps = self.codec_caps();
+            o.set_hevc_missing(!caps.decode.has(orbit_core::VideoCodec::Hevc));
+            // The GPU decodes AV1 but the Windows extension is missing.
+            o.set_av1_missing(caps.av1_gpu && !caps.decode.has(orbit_core::VideoCodec::Av1));
+        }
         let enc: Vec<SharedString> = self.encoders.iter().flatten().map(|s| s.as_str().into()).collect();
         o.set_encoders(ModelRc::new(VecModel::from(enc)));
     }
@@ -620,6 +654,8 @@ impl App {
             codec: o.get_set_codec(),
             close_to_tray: o.get_set_close_to_tray(),
             internet_option: o.get_set_internet_option(),
+            balance: o.get_set_balance(),
+            pointer_overlay: o.get_set_pointer_overlay(),
         };
         match forms::settings_from_form(&self.config, &form) {
             Ok(c) => {
@@ -630,6 +666,13 @@ impl App {
                 match store.save(&c) {
                     Ok(()) => {
                         self.config = c;
+                        #[cfg(windows)]
+                        {
+                            let balance = self.config.playback.balance;
+                            if let Some(stage) = crate::stage::stage_mut(self) {
+                                stage.set_balance(balance);
+                            }
+                        }
                         o.set_settings_error(SharedString::new());
                         o.set_settings_status(tr!("Configurações salvas.").into());
                     }
@@ -714,7 +757,7 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
             #[cfg(windows)]
             gpu: None,
             #[cfg(windows)]
-            hevc: None,
+            codecs: None,
             encoders: None,
             pending_confirm: None,
             muted_volume: 0.0,
@@ -1284,10 +1327,15 @@ impl App {
     }
 
     /// Room keys (configurable). Returns whether the key was used.
-    /// Free "HEVC Video Extensions from Device Manufacturer" Store page.
-    fn open_hevc_store(&mut self) {
-        const URI: &str = "ms-windows-store://pdp/?ProductId=9n4wgh0z6vhq";
-        if std::process::Command::new("explorer").arg(URI).spawn().is_err() {
+    /// Free "HEVC Video Extensions from Device Manufacturer" or "AV1 Video
+    /// Extension" Store page.
+    fn open_store(&mut self, av1: bool) {
+        let uri = if av1 {
+            "ms-windows-store://pdp/?ProductId=9mvzqvxjbq9v"
+        } else {
+            "ms-windows-store://pdp/?ProductId=9n4wgh0z6vhq"
+        };
+        if std::process::Command::new("explorer").arg(uri).spawn().is_err() {
             self.toast(tr!("Não foi possível abrir a Microsoft Store."));
         }
     }
@@ -1441,7 +1489,8 @@ fn wire(o: &Orbit<'_>) {
     on!(o, on_shortcut_captured, |app, i, text, ctrl, alt, shift| app.shortcut_captured(i, &text, ctrl, alt, shift));
     on!(o, on_reset_shortcuts, |app| app.reset_shortcuts());
     on!(o, on_open_app_folder, |app| app.open_app_folder());
-    on!(o, on_open_hevc_store, |app| app.open_hevc_store());
+    on!(o, on_open_hevc_store, |app| app.open_store(false));
+    on!(o, on_open_av1_store, |app| app.open_store(true));
     on!(o, on_window_minimize, |app| app.ui().window().set_minimized(true));
     on!(o, on_window_maximize_toggle, |app| app.window_maximize_toggle());
     on!(o, on_window_close, |app| app.window_close());
@@ -1615,6 +1664,17 @@ fn wire(o: &Orbit<'_>) {
         on!(o, on_region_cancel, |app| crate::region::cancel(app));
         on!(o, on_clear_region, |app| crate::region::clear(app));
         on!(o, on_copy_report, |app| crate::report::copy(app));
+        on!(o, on_point_tile, |app, id, x, y| crate::pointer::point_tile(app, id, x, y));
+        on!(o, on_forget_fixed_room, |app| {
+            crate::fixed_room::forget(app);
+            app.orbit_set(|o| o.set_fixed_room_saved(false));
+            app.toast(tr!("Sala fixa esquecida. A próxima terá um convite novo."));
+        });
+        on!(o, on_forget_volumes, |app| {
+            app.config.playback.people_volume.clear();
+            app.persist();
+            app.orbit_set(|o| o.set_remembered_volumes(0));
+        });
         on!(o, on_quick_room, |app| crate::host::quick(app));
         on!(o, on_close_room, |app| app.request(Confirm::CloseRoom));
         on!(o, on_join_room, |app| crate::viewer::join(app));

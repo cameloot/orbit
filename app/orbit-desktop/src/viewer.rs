@@ -18,11 +18,11 @@ use crate::stage::{self, Stage};
 use crate::{Orbit, Participant, Screen, ScreenCard, forms, text};
 
 pub struct Viewing {
-    session: ViewerSession,
+    pub session: ViewerSession,
     commands: ViewerCommandHandle,
     pub share: Share,
     pub stage: Stage,
-    me: Option<u32>,
+    pub me: Option<u32>,
     joined_once: bool,
     /// A roster was received since the last (re)join: later ones are diffed
     /// for join/leave sounds.
@@ -30,7 +30,7 @@ pub struct Viewing {
     reconnecting: bool,
     /// The host lets participants share their screen.
     can_share: bool,
-    roster: Vec<PeerInfo>,
+    pub roster: Vec<PeerInfo>,
     net: NetStats,
     ticks: u32,
     /// Room opened here because the host asked this participant to take over.
@@ -98,14 +98,14 @@ pub fn join(app: &mut App) {
 fn start_session(app: &mut App, invite: Invite, name: DisplayName, moved_share: Option<Option<share::StreamChoice>>) {
     let ui = app.ui();
     let o = ui.global::<Orbit>();
-    let (hevc, _) = app.hevc_caps();
+    let codecs = app.codec_caps().decode;
 
     let settings = ViewerSettings {
         invite,
         name,
         connect_timeout: Duration::from_secs(u64::from(app.config.network.connect_timeout_secs)),
         idle_timeout: Duration::from_secs(u64::from(app.config.network.connect_timeout_secs)),
-        hevc,
+        codecs,
     };
     let router = MediaRouter::new();
     let session = ViewerSession::start(
@@ -123,6 +123,7 @@ fn start_session(app: &mut App, invite: Invite, name: DisplayName, moved_share: 
         Box::new(move |subs| sub.subscribe(subs)),
         app.config.playback.volume,
         app.config.playback.latency,
+        app.config.playback.balance,
     );
     let mut share = Share::new(ShareSink::Guest(session.uplink()));
     let moved = moved_share.is_some();
@@ -270,6 +271,9 @@ fn on_event(app: &mut App, e: ViewerEvent) {
             let name = v.roster.iter().find(|p| p.id == stream).map(|p| p.name.clone()).unwrap_or_default();
             let shown = v.stage.screen_started(gpu.as_ref(), stream, stage::Screen { name: name.clone(), info });
             v.stage.apply();
+            if Some(stream) != v.me {
+                stage::apply_remembered_volume(app, stream, &name);
+            }
             if !shown {
                 app.toast(tr!("{} começou a compartilhar a tela · veja em Telas", name));
             }
@@ -300,6 +304,10 @@ fn on_event(app: &mut App, e: ViewerEvent) {
         }
         ViewerEvent::RoomCodecs { .. } => {
             share::codecs_changed(app);
+            return;
+        }
+        ViewerEvent::Pointed { stream, from, x, y } => {
+            crate::pointer::pointed(app, stream, from, x, y);
             return;
         }
         ViewerEvent::HandOver { address } => return take_over(app, address),

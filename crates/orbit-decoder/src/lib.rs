@@ -15,10 +15,11 @@ mod playback;
 #[cfg(windows)]
 pub use playback::VideoPlayback;
 
-/// Whether this PC decodes HEVC in hardware (probed on a helper thread with
-/// its own COM apartment).
+/// What this PC decodes in hardware besides H.264, plus whether the GPU
+/// could decode AV1 if the system decoder were installed. Probed on a
+/// helper thread with its own COM apartment.
 #[cfg(windows)]
-pub fn hevc_supported(gpu: &orbit_gpu::GpuDevice) -> bool {
+pub fn decoder_codecs(gpu: &orbit_gpu::GpuDevice) -> (orbit_core::CodecSet, bool) {
     let gpu = gpu.clone();
     std::thread::spawn(move || {
         #[allow(unsafe_code)]
@@ -26,13 +27,19 @@ pub fn hevc_supported(gpu: &orbit_gpu::GpuDevice) -> bool {
         unsafe {
             let _ =
                 windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
-            let ok = decoder::hevc_supported(&gpu);
+            use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_LITE, MFShutdown, MFStartup};
+            let started = MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok();
+            let hevc = decoder::hevc_supported(&gpu);
+            let (av1, av1_gpu) = decoder::av1_supported(&gpu);
+            if started {
+                let _ = MFShutdown();
+            }
             windows::Win32::System::Com::CoUninitialize();
-            ok
+            (orbit_core::CodecSet::of(hevc, av1), av1_gpu)
         }
     })
     .join()
-    .unwrap_or(false)
+    .unwrap_or((orbit_core::CodecSet::NONE, false))
 }
 
 pub use orbit_core::ViewportSize;

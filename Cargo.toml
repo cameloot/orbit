@@ -18,7 +18,7 @@ members = [
 exclude = ["tools/ui-preview"]
 
 [workspace.package]
-version = "0.18.0"
+version = "0.19.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-only"

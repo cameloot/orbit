@@ -103,6 +103,8 @@ pub struct SettingsForm {
     pub codec: i32,
     pub close_to_tray: bool,
     pub internet_option: bool,
+    pub balance: bool,
+    pub pointer_overlay: bool,
 }
 
 pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
@@ -118,9 +120,15 @@ pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
         overlay: config.diagnostics.show_overlay,
         preview: config.ui.host_preview,
         latency: index_of(&LatencyMode::ALL, &config.playback.latency),
-        codec: i32::from(config.video.codec == orbit_core::CodecPreference::H264),
+        codec: match config.video.codec {
+            orbit_core::CodecPreference::Auto => 0,
+            orbit_core::CodecPreference::Hevc => 1,
+            orbit_core::CodecPreference::H264 => 2,
+        },
         close_to_tray: config.ui.close_to_tray,
         internet_option: config.network.internet_option,
+        balance: config.playback.balance,
+        pointer_overlay: config.ui.show_pointer_overlay,
     }
 }
 
@@ -146,10 +154,15 @@ pub fn settings_from_form(base: &AppConfig, form: &SettingsForm) -> Result<AppCo
     }
     cfg.diagnostics.show_overlay = form.overlay;
     cfg.ui.host_preview = form.preview;
-    cfg.video.codec =
-        if form.codec == 1 { orbit_core::CodecPreference::H264 } else { orbit_core::CodecPreference::Auto };
+    cfg.video.codec = match form.codec {
+        1 => orbit_core::CodecPreference::Hevc,
+        2 => orbit_core::CodecPreference::H264,
+        _ => orbit_core::CodecPreference::Auto,
+    };
     cfg.ui.close_to_tray = form.close_to_tray;
     cfg.network.internet_option = form.internet_option;
+    cfg.playback.balance = form.balance;
+    cfg.ui.show_pointer_overlay = form.pointer_overlay;
     if let Some(l) = pick(&LatencyMode::ALL, form.latency) {
         cfg.playback.latency = l;
     }
