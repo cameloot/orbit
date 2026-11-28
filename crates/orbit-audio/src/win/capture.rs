@@ -16,7 +16,9 @@ use windows::Win32::System::Variant::VT_BLOB;
 use windows::core::{HRESULT, Interface, implement};
 
 use super::common::{AudioThread, float_stereo_48k};
-use super::sessions::{app_roots, communication_on_default_device, process_loopback_supported, process_table};
+use super::sessions::{
+    app_roots, communication_on_device, is_default_render, process_loopback_supported, process_table, render_device,
+};
 use crate::codec::ContentEncoder;
 use crate::mixer::{SourceFifo, TICKS_PER_SEC, frames_to_ticks, soft_clip};
 use crate::{AudioCaptureConfig, AudioError, AudioStats, is_communication_app};
@@ -96,13 +98,12 @@ fn silent_frames(conv: &Option<Converter>, frames: usize) -> usize {
 }
 
 /// Loopback of the default output device: everything it plays.
-fn activate_system() -> Result<Source, AudioError> {
-    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+fn activate_system(id: Option<&str>) -> Result<Source, AudioError> {
+    use windows::Win32::System::Com::CLSCTX_ALL;
     // SAFETY: COM calls on interfaces we own; the mix format is freed with
     // CoTaskMemFree after reading it.
     unsafe {
-        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = en.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let device = render_device(id)?;
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
         let fmt = float_stereo_48k();
@@ -245,6 +246,7 @@ impl AudioCapture {
         on_stats: Arc<dyn Fn(AudioStats) + Send + Sync>,
     ) -> Result<Self, AudioError> {
         let system = cfg.system;
+        let device = cfg.device.clone();
         if !system && !process_loopback_supported() {
             return Err(AudioError::Unsupported);
         }
@@ -259,15 +261,19 @@ impl AudioCapture {
                 let mut sources: Vec<Source> = Vec::new();
                 let mut blocked = false;
                 if system {
-                    blocked = communication_on_default_device();
-                    match activate_system() {
+                    let talk = communication_on_device(device.as_deref());
+                    blocked = talk.is_some();
+                    if let Some(app) = talk {
+                        tracing::info!(app, "system audio held back for a communication app");
+                    }
+                    match activate_system(device.as_deref()) {
                         Ok(s) => sources.push(s),
                         Err(e) => {
                             let _ = ready_tx.send(Err(e));
                             return;
                         }
                     }
-                    SUPPRESS_PLAYBACK.store(true, Ordering::Relaxed);
+                    SUPPRESS_PLAYBACK.store(is_default_render(device.as_deref()), Ordering::Relaxed);
                 }
                 // Orbit itself (room audio, notification sounds) is never a source.
                 let me = std::process::id();
@@ -326,14 +332,18 @@ impl AudioCapture {
                     // Apps started after the room was created are picked up here.
                     if system && last_scan.elapsed() >= RESCAN_EVERY {
                         last_scan = Instant::now();
-                        let now_blocked = communication_on_default_device();
-                        if now_blocked != blocked {
-                            tracing::info!(blocked = now_blocked, "system audio held back for a communication app");
-                            blocked = now_blocked;
+                        let talk = communication_on_device(device.as_deref());
+                        if talk.is_some() != blocked {
+                            match &talk {
+                                Some(app) => tracing::info!(app, "system audio held back for a communication app"),
+                                None => tracing::info!("system audio released"),
+                            }
+                            blocked = talk.is_some();
                         }
+                        SUPPRESS_PLAYBACK.store(is_default_render(device.as_deref()), Ordering::Relaxed);
                         // The default device changed (or vanished): follow it.
                         if sources.is_empty()
-                            && let Ok(s) = activate_system()
+                            && let Ok(s) = activate_system(device.as_deref())
                         {
                             tracing::info!("system audio source reopened");
                             sources.push(s);

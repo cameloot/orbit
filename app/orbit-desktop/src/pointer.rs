@@ -152,15 +152,79 @@ thread_local! {
     static OVERLAY: std::cell::RefCell<Option<Overlay>> = const { std::cell::RefCell::new(None) };
 }
 
-unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    // SAFETY: forwards the arguments Windows gave us.
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+thread_local! {
+    /// Name drawn by the shaped (non-layered) overlay on WM_PAINT.
+    static PAINT_NAME: std::cell::RefCell<Vec<u16>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Click-through, never-focused, capture-excluded window for one mark.
+const ACCENT: COLORREF = COLORREF(0x00FF_8C4D); // BGR of #4D8CFF
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: standard window procedure work on our own window; GDI objects
+    // created here are released before returning.
+    unsafe {
+        match msg {
+            // Clicks go to whatever is below (the mark is only a hint).
+            WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let dc = BeginPaint(hwnd, &mut ps);
+                let accent = CreateSolidBrush(ACCENT);
+                let dark = CreateSolidBrush(COLORREF(0x000F_0D0C));
+                FillRect(dc, &RECT { left: 0, top: 0, right: W, bottom: H }, accent);
+                let name = PAINT_NAME.with(|n| n.borrow().clone());
+                if !name.is_empty() {
+                    let font = name_font();
+                    let old = SelectObject(dc, font.into());
+                    let mut size = SIZE::default();
+                    let _ = GetTextExtentPoint32W(dc, &name, &mut size);
+                    FillRect(dc, &RECT { left: 64, top: 24, right: 84 + size.cx, bottom: 48 }, dark);
+                    SetBkMode(dc, TRANSPARENT);
+                    SetTextColor(dc, COLORREF(0x00FF_FFFF));
+                    let _ = TextOutW(dc, 74, 26, &name);
+                    SelectObject(dc, old);
+                    let _ = DeleteObject(font.into());
+                }
+                let _ = DeleteObject(accent.into());
+                let _ = DeleteObject(dark.into());
+                let _ = EndPaint(hwnd, &ps);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+}
+
+/// Segoe UI semibold, as in the app.
+unsafe fn name_font() -> HFONT {
+    // SAFETY: plain font creation; the caller deletes it.
+    unsafe {
+        CreateFontW(
+            -15,
+            0,
+            0,
+            0,
+            FW_SEMIBOLD.0 as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY,
+            0,
+            w!("Segoe UI"),
+        )
+    }
+}
+
+/// Never-focused, capture-excluded window for one mark. Per-pixel alpha
+/// (layered) when Windows allows excluding such a window from capture;
+/// otherwise (Windows 10) a plain window cut to the ring and the name.
 struct Overlay {
     hwnd: HWND,
     seq: u64,
+    layered: bool,
 }
 
 impl Overlay {
@@ -176,32 +240,85 @@ impl Overlay {
                 ..Default::default()
             };
             RegisterClassW(&class);
-            let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("OrbitPointer"),
-                PCWSTR::null(),
-                WS_POPUP,
-                0,
-                0,
-                W,
-                H,
-                None,
-                None,
-                Some(instance.into()),
-                None,
-            )
-            .ok()?;
+            let make = |ex: WINDOW_EX_STYLE| {
+                CreateWindowExW(
+                    ex | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    w!("OrbitPointer"),
+                    PCWSTR::null(),
+                    WS_POPUP,
+                    0,
+                    0,
+                    W,
+                    H,
+                    None,
+                    None,
+                    Some(instance.into()),
+                    None,
+                )
+            };
             // Without capture exclusion the mark would be streamed back to
             // everyone: better not to show it at all.
-            if SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_err() {
-                let _ = DestroyWindow(hwnd);
-                return None;
+            for layered in [true, false] {
+                let ex = if layered { WS_EX_LAYERED | WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
+                let hwnd = match make(ex) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        tracing::info!(error = %e, layered, "pointer overlay window failed");
+                        continue;
+                    }
+                };
+                match SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) {
+                    Ok(()) => return Some(Self { hwnd, seq: 0, layered }),
+                    Err(e) => {
+                        tracing::info!(error = %e, layered, "pointer overlay can't be excluded from capture");
+                        let _ = DestroyWindow(hwnd);
+                    }
+                }
             }
-            Some(Self { hwnd, seq: 0 })
+            None
+        }
+    }
+
+    /// Plain window: shape it to the ring and the name pill. The center stays
+    /// open so the pointed spot can still be clicked.
+    fn show_shaped(&self, x: i32, y: i32, name: &str) {
+        let wide: Vec<u16> = name.encode_utf16().take(32).collect();
+        // SAFETY: region and GDI calls on our own window; the combined region
+        // is handed to the system by SetWindowRgn, the parts are deleted.
+        unsafe {
+            let mut text_w = 0;
+            if !wide.is_empty() {
+                let dc = GetDC(Some(self.hwnd));
+                let font = name_font();
+                let old = SelectObject(dc, font.into());
+                let mut size = SIZE::default();
+                let _ = GetTextExtentPoint32W(dc, &wide, &mut size);
+                text_w = size.cx.min(W - 84);
+                SelectObject(dc, old);
+                let _ = DeleteObject(font.into());
+                ReleaseDC(Some(self.hwnd), dc);
+            }
+            PAINT_NAME.with(|n| *n.borrow_mut() = wide);
+            let shape = CreateEllipticRgn(C - 24, C - 24, C + 25, C + 25);
+            let hole = CreateEllipticRgn(C - 20, C - 20, C + 21, C + 21);
+            CombineRgn(Some(shape), Some(shape), Some(hole), RGN_DIFF);
+            if text_w > 0 {
+                let pill = CreateRoundRectRgn(64, 24, 85 + text_w, 49, 22, 22);
+                CombineRgn(Some(shape), Some(shape), Some(pill), RGN_OR);
+                let _ = DeleteObject(pill.into());
+            }
+            let _ = DeleteObject(hole.into());
+            SetWindowRgn(self.hwnd, Some(shape), true);
+            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, W, H, SWP_NOACTIVATE);
+            let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            let _ = InvalidateRect(Some(self.hwnd), None, true);
         }
     }
 
     fn show(&self, x: i32, y: i32, name: &str) {
+        if !self.layered {
+            return self.show_shaped(x, y, name);
+        }
         let pixels = render(name);
         // SAFETY: a top-down 32-bit DIB of W×H filled from `pixels`; every
         // GDI object created here is released before returning.
@@ -325,22 +442,7 @@ fn text_mask(name: &str) -> (Vec<f32>, i32) {
             return (mask, 0);
         };
         let old = SelectObject(mem, bmp.into());
-        let font = CreateFontW(
-            -15,
-            0,
-            0,
-            0,
-            FW_SEMIBOLD.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            ANTIALIASED_QUALITY,
-            0,
-            w!("Segoe UI"),
-        );
+        let font = name_font();
         let old_font = SelectObject(mem, font.into());
         SetBkMode(mem, TRANSPARENT);
         SetTextColor(mem, COLORREF(0x00FF_FFFF));

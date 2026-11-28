@@ -37,18 +37,22 @@ is no microphone, voice or call path in the product.
 ## Platform requirement
 
 Process loopback requires Windows 11 or Windows 10 build 20348+. On older
-Windows 10 builds the option becomes "Transmitir o som do PC": loopback of the
-default output device (Windows converts it to 48 kHz stereo; if a driver
+Windows 10 builds the option becomes "Transmitir o som do PC": loopback of one
+output device, Windows' default unless the presenter picks another one in the
+room form (an unplugged choice falls back to the default). Windows converts it to 48 kHz stereo; if a driver
 refuses, Orbit converts the device format itself). Guards, so a conversation
 never goes out:
 
 - Every 2 s Orbit checks the audio sessions on that device. While a
   communication app (Discord, Teams, Zoom… the same list that is blocked in
   per-app mode) has a session there, the stream carries silence and the
-  presenter is told to move that app to another output device. If the check
-  itself fails, it counts as "a communication app is there".
-- Orbit's own playback of other screens is muted while system audio is being
-  captured, so nobody hears their own stream come back.
+  presenter sees a banner (not a toast) until the sound is back, telling them
+  to move that app to another output device. If the check itself fails, it
+  counts as "a communication app is there". The device list in the form
+  already marks devices where a communication app plays.
+- Orbit's own playback of other screens is muted while the captured device is
+  the one Orbit plays through (the default), so nobody hears their own stream
+  come back. Capturing another device leaves playback alone.
 - The microphone is never involved: loopback only sees what is played.
 
 The choice is explicit in the UI (the toggle is named after the PC's sound and

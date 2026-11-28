@@ -10,7 +10,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::core::Interface;
 
-use crate::{AudioApp, display_name_for, is_communication_app};
+use crate::{AudioApp, OutputDevice, display_name_for, is_communication_app};
 
 /// Process loopback capture exists since Windows 10 build 20348 (Windows 11).
 pub fn process_loopback_supported() -> bool {
@@ -56,31 +56,117 @@ pub(crate) fn app_roots(exe: &str, table: &HashMap<u32, (String, u32)>) -> Vec<u
         .collect()
 }
 
-/// Whether a communication app (Discord, Teams…) has an audio session on
-/// the default output device, i.e. would be heard in its loopback.
-pub fn communication_on_default_device() -> bool {
-    let table = process_table();
+/// The output device chosen for system audio, or Windows' default one when
+/// none was chosen or it is gone (unplugged headset).
+pub(crate) fn render_device(id: Option<&str>) -> windows::core::Result<IMMDevice> {
     // SAFETY: COM calls on owned interfaces; COM is initialized on the
-    // calling (audio) thread.
+    // calling thread.
+    unsafe {
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        if let Some(id) = id {
+            let wide: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
+            if let Ok(dev) = en.GetDevice(windows::core::PCWSTR(wide.as_ptr()))
+                && dev.GetState().is_ok_and(|s| s == DEVICE_STATE_ACTIVE)
+            {
+                return Ok(dev);
+            }
+        }
+        en.GetDefaultAudioEndpoint(eRender, eConsole)
+    }
+}
+
+/// Whether the system-audio device is the one Orbit plays through (the
+/// default): then others' screens would be sent back, so they are muted.
+pub(crate) fn is_default_render(id: Option<&str>) -> bool {
+    let Some(id) = id else { return true };
+    // SAFETY: COM calls on owned interfaces; ids are freed after copying.
     let r: windows::core::Result<bool> = unsafe {
         (|| {
+            let take = |dev: IMMDevice| -> windows::core::Result<String> {
+                let p = dev.GetId()?;
+                let s = p.to_string().unwrap_or_default();
+                windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+                Ok(s)
+            };
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let dev = en.GetDefaultAudioEndpoint(eRender, eConsole)?;
-            let mgr: IAudioSessionManager2 = dev.Activate(CLSCTX_ALL, None)?;
-            let sessions = mgr.GetSessionEnumerator()?;
-            for j in 0..sessions.GetCount()? {
-                let Ok(ctl2) = sessions.GetSession(j)?.cast::<IAudioSessionControl2>() else { continue };
-                let Ok(pid) = ctl2.GetProcessId() else { continue };
-                // Helper processes of these apps carry the same name.
-                if table.get(&pid).is_some_and(|(name, _)| is_communication_app(name)) {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
+            // A chosen device that is gone falls back to the default one.
+            Ok(take(en.GetDefaultAudioEndpoint(eRender, eConsole)?)? == take(render_device(Some(id))?)?)
         })()
     };
-    // Unknown counts as "maybe": better silence than a leaked conversation.
     r.unwrap_or(true)
+}
+
+/// Communication app (Discord, Teams…) with an audio session on `dev`,
+/// i.e. one that would be heard in its loopback.
+fn communication_on(dev: &IMMDevice, table: &HashMap<u32, (String, u32)>) -> windows::core::Result<Option<String>> {
+    // SAFETY: COM calls on owned interfaces.
+    unsafe {
+        let mgr: IAudioSessionManager2 = dev.Activate(CLSCTX_ALL, None)?;
+        let sessions = mgr.GetSessionEnumerator()?;
+        for j in 0..sessions.GetCount()? {
+            let Ok(ctl2) = sessions.GetSession(j)?.cast::<IAudioSessionControl2>() else { continue };
+            let Ok(pid) = ctl2.GetProcessId() else { continue };
+            // Helper processes of these apps carry the same name.
+            if let Some((name, _)) = table.get(&pid).filter(|(name, _)| is_communication_app(name)) {
+                return Ok(Some(display_name_for(name)));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Communication app playing on the system-audio device, if any.
+pub fn communication_on_device(id: Option<&str>) -> Option<String> {
+    let table = process_table();
+    let r = render_device(id).and_then(|dev| communication_on(&dev, &table));
+    // Unknown counts as "maybe": better silence than a leaked conversation.
+    r.unwrap_or_else(|_| Some("?".into()))
+}
+
+/// Active output devices, for picking where system audio comes from on
+/// Windows 10.
+pub fn list_output_devices() -> Vec<OutputDevice> {
+    use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+    use windows::Win32::System::Com::{CoTaskMemFree, STGM_READ};
+    let table = process_table();
+    let mut out = Vec::new();
+    // SAFETY: COM calls on owned interfaces; device ids are freed with
+    // CoTaskMemFree after copying them.
+    let r: windows::core::Result<()> = unsafe {
+        (|| {
+            let _ =
+                windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let default_id = en
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .and_then(|d| {
+                    let p = d.GetId()?;
+                    let s = p.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(p.0 as *const _));
+                    Ok(s)
+                })
+                .unwrap_or_default();
+            let devices = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+            for i in 0..devices.GetCount()? {
+                let dev = devices.Item(i)?;
+                let p = dev.GetId()?;
+                let id = p.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(p.0 as *const _));
+                let name = dev
+                    .OpenPropertyStore(STGM_READ)
+                    .and_then(|st| st.GetValue(&PKEY_Device_FriendlyName))
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                let talk = communication_on(&dev, &table).unwrap_or_else(|_| Some("?".into()));
+                out.push(OutputDevice { default: id == default_id, id, name, talk });
+            }
+            Ok(())
+        })()
+    };
+    if let Err(e) = r {
+        tracing::warn!(error = %e, "listing output devices failed");
+    }
+    out
 }
 
 /// Applications with audio sessions on any active output device.

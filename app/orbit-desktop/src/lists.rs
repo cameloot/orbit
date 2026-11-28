@@ -26,6 +26,10 @@ pub struct Lists {
     audio_running: BTreeSet<String>,
     /// Lower-case executable stems selected for audio capture.
     pub audio_selected: BTreeSet<String>,
+    /// Windows 10: output devices offered for the PC's sound.
+    devices: Vec<orbit_audio::OutputDevice>,
+    /// Chosen device id; `None` follows Windows' default.
+    pub audio_device: Option<String>,
     /// Part of a screen to share, for the screen with this key.
     pub crop: Option<(String, orbit_core::Crop)>,
 }
@@ -34,7 +38,7 @@ const NO_CAPTURE_WINDOWS: &str =
     "Nenhuma tela ou janela disponível. A captura requer Windows 10 (1903 ou superior) ou Windows 11.";
 const NO_ADAPTERS: &str =
     "Nenhuma rede ativa encontrada. Conecte-se à Radmin VPN, ao Tailscale ou a outra rede privada e atualize.";
-const AUDIO_UNSUPPORTED: &str = "No Windows 10 não dá para separar o som de cada aplicativo: vai tudo o que toca no seu dispositivo de som padrão. Se o Discord ou outro app de conversa estiver tocando nele, o som fica de fora para ninguém ouvir a conversa (coloque o app de conversa em outro dispositivo de saída, como o fone). Enquanto isso, o som das telas dos outros fica mudo para você.";
+const AUDIO_UNSUPPORTED: &str = "No Windows 10 não dá para separar o som de cada aplicativo: vai tudo o que toca no dispositivo escolhido acima. Se o Discord ou outro app de conversa tocar nele, o som fica de fora para ninguém ouvir a conversa. Para ter som, deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (ex.: caixas de som e fone). Enquanto você transmite, o som das telas dos outros fica mudo para você.";
 const NO_AUDIO_APPS: &str = "Nenhum aplicativo está reproduzindo áudio. Abra o vídeo e toque em atualizar.";
 
 impl Lists {
@@ -130,7 +134,8 @@ impl Lists {
         o.set_audio_system(!supported);
         if !supported {
             o.set_audio_notice(tr!(AUDIO_UNSUPPORTED).into());
-            o.set_audio_apps(ModelRc::default());
+            self.devices = orbit_audio::list_output_devices();
+            self.publish_devices(ui);
             return;
         }
         let mut rows = orbit_audio::list_audio_apps();
@@ -165,6 +170,7 @@ impl Lists {
                     },
                     selected: !a.blocked && self.audio_selected.contains(&key),
                     blocked: a.blocked,
+                    warn: false,
                     active: a.active,
                 }
             })
@@ -172,7 +178,36 @@ impl Lists {
         ui.global::<Orbit>().set_audio_apps(ModelRc::new(VecModel::from(items)));
     }
 
+    fn publish_devices(&self, ui: &AppWindow) {
+        // A chosen device that is gone falls back to the default one.
+        let chosen = self.audio_device.as_ref().filter(|id| self.devices.iter().any(|d| &d.id == *id));
+        let items: Vec<AudioAppItem> = self
+            .devices
+            .iter()
+            .map(|d| AudioAppItem {
+                name: d.name.clone().into(),
+                detail: match (&d.talk, d.default) {
+                    (Some(app), _) if app != "?" => tr!("{} toca aqui: som fica de fora", app).into(),
+                    (Some(_), _) => tr!("não deu para verificar: som fica de fora").into(),
+                    (None, true) => tr!("padrão do Windows").into(),
+                    (None, false) => "".into(),
+                },
+                selected: chosen.map_or(d.default, |id| *id == d.id),
+                blocked: false,
+                warn: d.talk.is_some(),
+                active: false,
+            })
+            .collect();
+        ui.global::<Orbit>().set_audio_apps(ModelRc::new(VecModel::from(items)));
+    }
+
     pub fn toggle_audio(&mut self, ui: &AppWindow, index: i32) {
+        if !orbit_audio::process_loopback_supported() {
+            let Some(d) = usize::try_from(index).ok().and_then(|i| self.devices.get(i)) else { return };
+            // Picking the default device keeps following whatever is default.
+            self.audio_device = (!d.default).then(|| d.id.clone());
+            return self.publish_devices(ui);
+        }
         let Some(row) = usize::try_from(index).ok().and_then(|i| self.audio_rows.get(i)) else { return };
         if row.blocked {
             return;

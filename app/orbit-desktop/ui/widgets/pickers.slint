@@ -295,6 +295,7 @@ component AudioAppRow inherits Rectangle {
     in property <string> detail;
     in property <bool> selected;
     in property <bool> blocked;
+    in property <bool> warn;
     in property <bool> active;
     callback toggled;
 
@@ -332,7 +333,7 @@ component AudioAppRow inherits Rectangle {
         }
         Text {
             text: root.detail;
-            color: root.blocked ? Theme.warning : Theme.text-faint;
+            color: root.blocked || root.warn ? Theme.warning : Theme.text-faint;
             font-size: Theme.text-s;
             vertical-alignment: center;
         }
@@ -349,25 +350,26 @@ export component AudioPicker inherits VerticalLayout {
     InlineField {
         label: Orbit.audio-system ? @tr("Transmitir o som do PC") : @tr("Transmitir áudio do conteúdo");
         helper: Orbit.audio-system
-            ? @tr("Tudo o que toca no seu dispositivo de som padrão. Apps de conversa nunca vão junto.")
+            ? @tr("Tudo o que toca no dispositivo escolhido. Apps de conversa nunca vão junto.")
             : @tr("Somente os aplicativos marcados são capturados. Aplicativos de comunicação nunca são incluídos.");
         Toggle {
             checked <=> Orbit.create-share-audio;
             enabled: Orbit.audio-supported || Orbit.audio-system;
         }
     }
-    if Orbit.create-share-audio && Orbit.audio-supported: VerticalLayout {
+    if Orbit.create-share-audio && (Orbit.audio-supported || Orbit.audio-system): VerticalLayout {
         spacing: 6px;
         SectionTools {
-            hint: @tr("Aplicativos com áudio agora");
+            hint: Orbit.audio-system ? @tr("Dispositivo de saída") : @tr("Aplicativos com áudio agora");
             refresh => { Orbit.refresh-audio-apps(); }
         }
-        if Orbit.audio-apps.length == 0: Notice { text: Orbit.audio-notice; }
+        if Orbit.audio-apps.length == 0 && !Orbit.audio-system: Notice { text: Orbit.audio-notice; }
         for app[index] in Orbit.audio-apps: AudioAppRow {
             name: app.name;
             detail: app.detail;
             selected: app.selected;
             blocked: app.blocked;
+            warn: app.warn;
             active: app.active;
             toggled => { Orbit.toggle-audio-app(index); }
         }

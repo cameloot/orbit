@@ -19,7 +19,9 @@ mod win;
 pub use codec::{ContentDecoder, ContentEncoder};
 pub use level::Leveler;
 #[cfg(windows)]
-pub use win::{AudioCapture, AudioPlayback, list_audio_apps, process_loopback_supported, volume_bits};
+pub use win::{
+    AudioCapture, AudioPlayback, list_audio_apps, list_output_devices, process_loopback_supported, volume_bits,
+};
 
 #[cfg(not(windows))]
 pub fn list_audio_apps() -> Vec<AudioApp> {
@@ -27,8 +29,25 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
 }
 
 #[cfg(not(windows))]
+pub fn list_output_devices() -> Vec<OutputDevice> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
 pub fn process_loopback_supported() -> bool {
     false
+}
+
+/// An output device whose sound can be sent on Windows 10.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputDevice {
+    /// Endpoint id, stable across restarts.
+    pub id: String,
+    pub name: String,
+    /// Windows' default output right now.
+    pub default: bool,
+    /// Communication app playing there (its sound would hold this back).
+    pub talk: Option<String>,
 }
 
 /// An application that currently has an audio session.
@@ -112,9 +131,11 @@ pub(crate) fn display_name_for(exe: &str) -> String {
 pub struct AudioCaptureConfig {
     /// Executable stems chosen by the host (communication apps are filtered out).
     pub apps: Vec<String>,
-    /// Windows 10 without per-app capture: everything the default output
-    /// device plays, held back whenever a communication app plays there.
+    /// Windows 10 without per-app capture: everything one output device
+    /// plays, held back whenever a communication app plays there.
     pub system: bool,
+    /// That device's endpoint id; `None` follows Windows' default.
+    pub device: Option<String>,
     pub bitrate_kbps: u32,
     pub epoch: u32,
     pub clock_base_100ns: i64,

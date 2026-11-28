@@ -17,6 +17,8 @@ use crate::forms::VideoChoice;
 use crate::stage::{SELF_TILE, stage_mut};
 use crate::{Orbit, text};
 
+const BLOCKED_BANNER: &str = "Seu som está fora da transmissão: o Discord (ou outro app de conversa) toca no mesmo dispositivo de saída, e no Windows 10 não dá para separar. Mande o app de conversa para outro dispositivo (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo) ou escolha outro dispositivo ao criar a sala.";
+
 #[derive(Clone)]
 pub struct StreamChoice {
     pub source: SourceId,
@@ -26,6 +28,8 @@ pub struct StreamChoice {
     pub cursor: bool,
     pub audio: bool,
     pub apps: Vec<String>,
+    /// Windows 10: output device whose sound is sent (`None`: the default).
+    pub device: Option<String>,
     /// Only this part of the screen (monitors only).
     pub crop: Option<orbit_core::Crop>,
 }
@@ -223,7 +227,11 @@ impl Share {
         if self.audio.is_some() {
             lines.push((
                 tr!("Áudio enviado").into(),
-                tr!("{} fonte(s) · {} kbps", self.audio_stats.active_sources, self.audio_stats.bitrate_kbps),
+                if self.audio_stats.blocked {
+                    tr!("fora: app de conversa no mesmo dispositivo").into()
+                } else {
+                    tr!("{} fonte(s) · {} kbps", self.audio_stats.active_sources, self.audio_stats.bitrate_kbps)
+                },
             ));
         }
     }
@@ -273,6 +281,7 @@ pub fn read_choice(app: &App) -> Result<StreamChoice, String> {
         cursor: o.get_create_cursor(),
         audio,
         apps,
+        device: app.lists.audio_device.clone(),
         crop,
     })
 }
@@ -286,6 +295,7 @@ pub fn remember(app: &mut App, s: &StreamChoice, internet: bool) {
     c.video.capture_cursor = s.cursor;
     c.audio.share_audio = s.audio;
     c.audio.apps = s.apps.clone();
+    c.audio.system_device = s.device.clone();
     c.last_room = Some(orbit_config::LastRoom {
         source_key: s.source_key.clone(),
         source_title: s.source_title.clone(),
@@ -393,6 +403,7 @@ pub fn start(app: &mut App) {
         let acfg = AudioCaptureConfig {
             system,
             apps: choice.apps.clone(),
+            device: choice.device.clone(),
             bitrate_kbps: audio_kbps,
             epoch: sh.epoch,
             clock_base_100ns: base,
@@ -400,12 +411,14 @@ pub fn start(app: &mut App) {
         let on_stats = Arc::new(|s: AudioStats| {
             post(move |app| {
                 let Some(sh) = share_mut(app) else { return };
-                let newly_blocked = s.blocked && !sh.audio_stats.blocked;
+                let was = sh.audio_stats.blocked;
                 sh.audio_stats = s;
-                if newly_blocked {
-                    app.toast(tr!(
-                        "O som do PC está fora da transmissão: um app de conversa (Discord…) está tocando no mesmo dispositivo. Coloque-o em outro dispositivo de saída."
-                    ));
+                // A banner, not a toast: it stays until the sound is back.
+                if s.blocked && !was {
+                    app.banner(tr!(BLOCKED_BANNER), true);
+                } else if was && !s.blocked {
+                    app.banner("", false);
+                    app.toast(tr!("O som do PC voltou para a transmissão."));
                 }
             })
         });
@@ -470,7 +483,11 @@ pub fn stop(app: &mut App) {
     if !sh.live() {
         return;
     }
+    let blocked = sh.audio_stats.blocked;
     sh.halt(true);
+    if blocked {
+        app.banner("", false);
+    }
     if let Some(stage) = stage_mut(app) {
         stage.show_self(false, true);
         stage.clear_self_frame();

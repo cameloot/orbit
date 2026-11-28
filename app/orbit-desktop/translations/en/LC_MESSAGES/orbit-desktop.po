@@ -1752,23 +1752,50 @@ msgstr "Check for updates"
 msgid "Transmitir o som do PC"
 msgstr "Share the PC's sound"
 
-msgid "Tudo o que toca no seu dispositivo de som padrão. Apps de conversa nunca vão junto."
-msgstr "Everything playing on your default sound device. Chat apps never go along."
-
-msgid "No Windows 10 não dá para separar o som de cada aplicativo: vai tudo o que toca no seu dispositivo de som padrão. Se o Discord ou outro app de conversa estiver tocando nele, o som fica de fora para ninguém ouvir a conversa (coloque o app de conversa em outro dispositivo de saída, como o fone). Enquanto isso, o som das telas dos outros fica mudo para você."
-msgstr "On Windows 10 the sound of each app can't be separated: everything playing on your default sound device goes. If Discord or another chat app plays on it, the sound is left out so nobody hears the conversation (set the chat app to another output device, like your headset). Meanwhile, the other screens' sound is muted for you."
-
 msgid "Alguém apontou para algo na sua tela."
 msgstr "Someone pointed at something on your screen."
 
 msgid "{} apontou para algo na sua tela."
 msgstr "{} pointed at something on your screen."
 
-msgid "O som do PC está fora da transmissão: um app de conversa (Discord…) está tocando no mesmo dispositivo. Coloque-o em outro dispositivo de saída."
-msgstr "The PC's sound is left out of the stream: a chat app (Discord…) is playing on the same device. Set it to another output device."
-
 msgid "No Windows 11 o Orbit só envia o som dos aplicativos marcados. No Windows 10 vai o som do PC, que fica de fora enquanto um app de conversa toca no mesmo dispositivo."
 msgstr "On Windows 11 Orbit only sends the sound of the apps you tick. On Windows 10 it sends the PC's sound, left out while a chat app plays on the same device."
 
 msgid "Windows 11: marque o aplicativo em Áudio. Windows 10: coloque o Discord (ou outro app de conversa) em outro dispositivo de saída, como o fone."
 msgstr "Windows 11: tick the app under Audio. Windows 10: set Discord (or another chat app) to another output device, like your headset."
+
+msgid "No Windows 10 não dá para separar o som de cada aplicativo: vai tudo o que toca no dispositivo escolhido acima. Se o Discord ou outro app de conversa tocar nele, o som fica de fora para ninguém ouvir a conversa. Para ter som, deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (ex.: caixas de som e fone). Enquanto você transmite, o som das telas dos outros fica mudo para você."
+msgstr "Windows 10 can't separate the sound of each app: everything playing on the device chosen above goes. If Discord or another chat app plays on it, the sound is left out so nobody hears the conversation. To have sound, keep the game or video on one device and the chat app on another (e.g. speakers and headset). While you share, the other screens' sound is muted for you."
+
+msgid "Seu som está fora da transmissão: o Discord (ou outro app de conversa) toca no mesmo dispositivo de saída, e no Windows 10 não dá para separar. Mande o app de conversa para outro dispositivo (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo) ou escolha outro dispositivo ao criar a sala."
+msgstr "Your sound is left out of the stream: Discord (or another chat app) plays on the same output device, and Windows 10 can't separate them. Send the chat app to another device (Windows Settings > Sound > App volume and device preferences) or pick another device when creating the room."
+
+msgid "Windows 10: os amigos não ouvem o som da sua tela"
+msgstr "Windows 10: friends can't hear your screen's sound"
+
+msgid "No Windows 10 o Orbit só consegue enviar tudo o que toca num dispositivo de saída. Se o Discord (ou outro app de conversa) toca nele, o som fica de fora para a conversa não vazar."
+msgstr "On Windows 10 Orbit can only send everything playing on one output device. If Discord (or another chat app) plays there, the sound is left out so the conversation doesn't leak."
+
+msgid "Deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo) e escolha o do jogo em “Dispositivo de saída” ao criar a sala. No Windows 11 dá para escolher cada aplicativo."
+msgstr "Keep the game or video on one device and the chat app on another (Windows Settings > Sound > App volume and device preferences), then pick the game's one under “Output device” when creating the room. On Windows 11 you can pick each app."
+
+msgid "Tudo o que toca no dispositivo escolhido. Apps de conversa nunca vão junto."
+msgstr "Everything playing on the chosen device. Chat apps never go along."
+
+msgid "Dispositivo de saída"
+msgstr "Output device"
+
+msgid "{} toca aqui: som fica de fora"
+msgstr "{} plays here: sound left out"
+
+msgid "não deu para verificar: som fica de fora"
+msgstr "couldn't check: sound left out"
+
+msgid "padrão do Windows"
+msgstr "Windows default"
+
+msgid "fora: app de conversa no mesmo dispositivo"
+msgstr "left out: chat app on the same device"
+
+msgid "O som do PC voltou para a transmissão."
+msgstr "The PC's sound is back in the stream."

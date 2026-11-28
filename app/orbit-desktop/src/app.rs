@@ -500,6 +500,7 @@ impl App {
                     self.config.audio.share_audio,
                 );
                 self.lists.audio_selected = self.config.audio.apps.iter().map(|a| a.to_lowercase()).collect();
+                self.lists.audio_device = self.config.audio.system_device.clone();
                 self.lists.crop =
                     self.config.last_room.as_ref().and_then(|l| l.crop.map(|c| (l.source_key.clone(), c)));
                 self.refresh_sources(None);

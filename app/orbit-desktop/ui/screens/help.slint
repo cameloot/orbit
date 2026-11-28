@@ -150,6 +150,11 @@ export component HelpDialog inherits Rectangle {
                         fix: @tr("Peça um convite novo e cole inteiro, do orbit:// até o fim. Salas pela internet têm convite de no máximo 1 hora.");
                     }
                     Problem {
+                        title: @tr("Windows 10: os amigos não ouvem o som da sua tela");
+                        cause: @tr("No Windows 10 o Orbit só consegue enviar tudo o que toca num dispositivo de saída. Se o Discord (ou outro app de conversa) toca nele, o som fica de fora para a conversa não vazar.");
+                        fix: @tr("Deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo) e escolha o do jogo em “Dispositivo de saída” ao criar a sala. No Windows 11 dá para escolher cada aplicativo.");
+                    }
+                    Problem {
                         title: @tr("“Versão diferente”");
                         cause: @tr("Todos na sala precisam da mesma versão do Orbit.");
                         fix: @tr("Fechem e abram o Orbit: ele procura a versão nova ao abrir e instala sozinho.");

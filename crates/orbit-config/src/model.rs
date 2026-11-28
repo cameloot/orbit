@@ -130,6 +130,9 @@ pub struct AudioConfig {
     /// Executable names (e.g. "chrome") whose audio is shared. Remembered
     /// between rooms; communication apps are refused by the audio layer.
     pub apps: Vec<String>,
+    /// Windows 10: endpoint id of the output device whose sound is sent;
+    /// `None` follows Windows' default device.
+    pub system_device: Option<String>,
 }
 
 impl AudioConfig {
@@ -139,14 +142,15 @@ impl AudioConfig {
         let ok = self.apps.len() <= Self::MAX_APPS
             && self.apps.iter().all(|a| {
                 !a.is_empty() && a.len() <= 64 && a.chars().all(|c| c.is_alphanumeric() || "._- ".contains(c))
-            });
+            })
+            && self.system_device.as_ref().is_none_or(|d| d.len() <= 512);
         if ok { Ok(()) } else { Err(ValidationError::AudioApps) }
     }
 }
 
 impl Default for AudioConfig {
     fn default() -> Self {
-        Self { share_audio: true, bitrate_kbps: AudioBitrate::default(), apps: Vec::new() }
+        Self { share_audio: true, bitrate_kbps: AudioBitrate::default(), apps: Vec::new(), system_device: None }
     }
 }
 

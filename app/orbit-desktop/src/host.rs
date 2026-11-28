@@ -131,6 +131,7 @@ pub fn quick(app: &mut App) {
         // Per-app capture needs apps; Windows 10 sends the PC's sound.
         audio: c.audio.share_audio && (!orbit_audio::process_loopback_supported() || !c.audio.apps.is_empty()),
         apps: c.audio.apps.clone(),
+        device: c.audio.system_device.clone(),
         crop: last.crop.filter(|_| matches!(source.id, orbit_capture::SourceId::Monitor(_))),
     };
     let internet = last.internet && app.config.network.internet_option;
