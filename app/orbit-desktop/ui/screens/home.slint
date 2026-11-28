@@ -267,6 +267,47 @@ export component HomeScreen inherits Rectangle {
                             clicked => { Orbit.help-open = true; }
                         }
                     }
+                    // Update check on demand (the automatic one runs only
+                    // when Orbit opens).
+                    if Orbit.update-state == 0: HorizontalLayout {
+                        alignment: center;
+                        padding-top: Theme.space-1;
+                        update-check := Rectangle {
+                            property <bool> busy: Orbit.update-check == 1;
+                            height: 28px;
+                            width: uc.preferred-width;
+                            border-radius: 14px;
+                            background: uct.has-hover && Orbit.update-check == 0 ? Theme.surface-hover : transparent;
+                            uct := TouchArea {
+                                mouse-cursor: Orbit.update-check == 0 ? MouseCursor.pointer : MouseCursor.default;
+                                clicked => {
+                                    if (Orbit.update-check == 0) { Orbit.check-updates-now(); }
+                                }
+                            }
+                            uc := HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        source: Orbit.update-check == 2 ? Icons.check : Icons.refresh;
+                                        color: Orbit.update-check == 2 ? Theme.success : Theme.text-faint;
+                                        size: 13px;
+                                    }
+                                }
+                                Text {
+                                    text: Orbit.update-check == 1 ? @tr("Procurando atualizações…")
+                                        : Orbit.update-check == 2 ? @tr("Você já tem a versão mais recente")
+                                        : Orbit.update-check == 3 ? @tr("Não deu para verificar agora")
+                                        : @tr("Procurar atualizações");
+                                    color: Orbit.update-check == 3 ? Theme.warning : Theme.text-faint;
+                                    font-size: Theme.text-s;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if Orbit.update-state != 0: UpdateBanner {}

@@ -61,34 +61,80 @@ pub fn on_startup(app: &mut App) {
             if let Some(dir) = &dir {
                 let _ = std::fs::remove_dir_all(dir);
             }
-            if !check {
-                return;
-            }
-            let url = format!("{REPO}/releases/latest/download/{MANIFEST_NAME}");
-            let text = match get(&url, MAX_MANIFEST, |_, _| {}) {
-                Ok(b) => String::from_utf8_lossy(&b).into_owned(),
-                Err(e) => {
-                    tracing::info!(error = %e, "update check skipped");
-                    return;
-                }
-            };
-            let info = match update::read_manifest(&text, &key) {
-                Ok(i) => i,
-                Err(e) => {
-                    tracing::warn!(error = %e, "update manifest rejected");
-                    return;
-                }
-            };
-            let newer = update::parse_version(&info.version) > update::parse_version(current);
-            tracing::info!(latest = %info.version, newer, "update check");
-            if newer {
-                post(move |app| {
-                    app.update = Some(Pending { info, file: None });
-                    publish(app, State::Available, 0.0);
-                });
+            if check {
+                let found = latest(&key);
+                post(move |app| found_update(app, found, false));
             }
         })
         .ok();
+}
+
+/// "Procurar atualizações" on the home screen: the same check, on demand
+/// (whether or not the automatic one is on), with an answer either way.
+pub fn check_now(app: &mut App) {
+    let Some(key) = update::public_key(KEY) else {
+        app.orbit_set(|o| o.set_update_check(3));
+        return;
+    };
+    if app.update.is_some() {
+        return;
+    }
+    app.orbit_set(|o| o.set_update_check(1));
+    std::thread::Builder::new()
+        .name("orbit-update".into())
+        .spawn(move || {
+            let found = latest(&key);
+            post(move |app| found_update(app, found, true));
+        })
+        .ok();
+}
+
+/// What the latest release offers: `Ok(Some)` when it is newer.
+fn latest(key: &[u8; 32]) -> Result<Option<update::UpdateInfo>, ()> {
+    let url = format!("{REPO}/releases/latest/download/{MANIFEST_NAME}");
+    let text = match get(&url, MAX_MANIFEST, |_, _| {}) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) => {
+            tracing::info!(error = %e, "update check failed");
+            return Err(());
+        }
+    };
+    let info = match update::read_manifest(&text, key) {
+        Ok(i) => i,
+        Err(e) => {
+            tracing::warn!(error = %e, "update manifest rejected");
+            return Err(());
+        }
+    };
+    let current = env!("CARGO_PKG_VERSION");
+    let newer = update::parse_version(&info.version) > update::parse_version(current);
+    tracing::info!(latest = %info.version, newer, "update check");
+    Ok(newer.then_some(info))
+}
+
+fn found_update(app: &mut App, found: Result<Option<update::UpdateInfo>, ()>, manual: bool) {
+    match found {
+        Ok(Some(info)) => {
+            app.orbit_set(|o| o.set_update_check(0));
+            app.update = Some(Pending { info, file: None });
+            publish(app, State::Available, 0.0);
+        }
+        Ok(None) if manual => app.orbit_set(|o| o.set_update_check(2)),
+        Err(()) if manual => app.orbit_set(|o| o.set_update_check(3)),
+        _ => {}
+    }
+    if manual {
+        // The answer stays a few seconds, then the button comes back.
+        slint::Timer::single_shot(std::time::Duration::from_secs(5), || {
+            crate::app::with_app(|app| {
+                app.orbit_set(|o| {
+                    if o.get_update_check() >= 2 {
+                        o.set_update_check(0);
+                    }
+                })
+            });
+        });
+    }
 }
 
 /// "Atualizar": downloads, verifies and installs (Orbit closes and reopens).

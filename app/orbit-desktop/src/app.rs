@@ -1534,6 +1534,11 @@ fn wire(o: &Orbit<'_>) {
         crate::update::update_now(app);
         let _ = app;
     });
+    on!(o, on_check_updates_now, |app| {
+        #[cfg(windows)]
+        crate::update::check_now(app);
+        let _ = app;
+    });
     on!(o, on_update_notes, |app| {
         #[cfg(windows)]
         crate::update::open_notes(app);

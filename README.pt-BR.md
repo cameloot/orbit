@@ -14,6 +14,27 @@ Todas as versões ficam na [página de releases](https://github.com/Cameloot/orb
 
 Precisa de Windows 10 (1903 ou mais novo) ou Windows 11, 64 bits. Para mandar o som de um aplicativo só, é preciso Windows 11 ou Windows 10 build 20348. Todo mundo da sala tem que estar na mesma versão do Orbit e na mesma rede privada (Radmin VPN, Tailscale, ZeroTier...), a não ser que o anfitrião tenha aberto a sala pela internet.
 
+### "O Windows protegeu o computador" ou aviso do antivírus
+
+Ao abrir o instalador, o Windows pode mostrar uma tela azul **"O Windows protegeu o computador"** (SmartScreen), e alguns antivírus podem desconfiar dele. Isso é esperado para um app novo de um projeto pequeno, e não quer dizer que o arquivo tenha vírus:
+
+- O Windows confia nos programas pela **reputação**: arquivos assinados com um certificado de assinatura de código (pago) e baixados por muita gente durante bastante tempo. O Orbit é novo e ainda não tem assinatura, então o Windows só não o conhece.
+- Alguns antivírus também desconfiam do que qualquer app de compartilhar tela faz por natureza: capturar a tela e o som de outros programas e abrir uma conexão de rede.
+
+Para abrir mesmo assim: clique em **Mais informações** e depois em **Executar assim mesmo**. Se preferir conferir antes, compare o SHA-256 do instalador com o da página de releases (`Get-FileHash Orbit-Setup.exe` no PowerShell), leia o código ou compile você mesmo (abaixo).
+
+### Como o instalador é feito
+
+Ninguém gera o instalador no próprio PC. Tudo acontece em público, a partir do código deste repositório:
+
+1. Uma tag de versão (como `v0.19.0`) inicia o [workflow de Release](.github/workflows/release.yml) no GitHub Actions, numa máquina Windows limpa do próprio GitHub.
+2. Ele confere se a tag bate com a versão do `Cargo.toml` e compila o Orbit a partir do código com `cargo build --release` ([scripts/package.ps1](scripts/package.ps1)).
+3. O [Inno Setup](https://jrsoftware.org/isinfo.php) empacota o `Orbit.exe` e o runtime do Visual C++ no instalador, seguindo o [scripts/installer.iss](scripts/installer.iss). Ele instala só para o seu usuário (sem administrador), com desinstalador nas Configurações do Windows.
+4. O workflow calcula o SHA-256 do instalador e assina o arquivo de atualização (`orbit-update.txt`) com a chave Ed25519 do projeto, que só existe como segredo do repositório. O Orbit só instala uma atualização quando essa assinatura confere.
+5. Tudo vai para um rascunho de release, que o mantenedor revisa antes de publicar.
+
+Qualquer pessoa pode abrir o log do Actions de uma versão e ver cada passo, ou rodar o `scripts/package.ps1` e obter o mesmo programa.
+
 ## Imagens
 
 <p align="center">

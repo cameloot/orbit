@@ -305,6 +305,9 @@ export global Orbit {
     // A newer version found when Orbit opened: 0 none, 1 available,
     // 2 downloading, 3 downloaded (waiting for the room to end), 4 failed.
     in property <int> update-state;
+    // Manual check: 0 idle, 1 checking, 2 up to date, 3 could not check.
+    in property <int> update-check;
+    callback check-updates-now();
     in property <string> update-version;
     in property <float> update-progress;
     callback update-now();

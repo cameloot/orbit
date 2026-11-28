@@ -14,6 +14,27 @@ Every release is on the [releases page](https://github.com/Cameloot/orbit/releas
 
 You need Windows 10 (1903 or newer) or Windows 11, 64 bit. Sending the sound of a single app needs Windows 11 or Windows 10 build 20348. Everyone in the room has to be on the same Orbit version, and on the same private network (Radmin VPN, Tailscale, ZeroTier…) unless the host opened the room to the internet.
 
+### "Windows protected your PC" or an antivirus warning
+
+When you open the installer, Windows may show a blue **"Windows protected your PC"** screen (SmartScreen), and some antivirus programs may flag it. This is expected for a new app from a small project, and it does not mean the file is a virus:
+
+- Windows trusts programs by **reputation**: files signed with a paid code signing certificate, downloaded by many people for a long time. Orbit is new and not code signed yet, so Windows simply doesn't know it.
+- Some antivirus engines are also wary of what any screen sharing app does by nature: capturing the screen and the sound of other apps and opening a network connection.
+
+To run it anyway: click **More info**, then **Run anyway**. If you would rather check first, compare the installer's SHA-256 with the one on the releases page (`Get-FileHash Orbit-Setup.exe` in PowerShell), read the code, or build it yourself (below).
+
+### How the installer is made
+
+Nobody builds the installer on their own PC. Everything happens in public, from the code in this repository:
+
+1. A version tag (like `v0.19.0`) starts the [Release workflow](.github/workflows/release.yml) on GitHub Actions, on a clean Windows machine provided by GitHub.
+2. It checks that the tag matches the version in `Cargo.toml` and compiles Orbit from source with `cargo build --release` ([scripts/package.ps1](scripts/package.ps1)).
+3. [Inno Setup](https://jrsoftware.org/isinfo.php) packs `Orbit.exe` and the Visual C++ runtime into the installer, following [scripts/installer.iss](scripts/installer.iss). It installs only for your user (no administrator rights), with an uninstaller in Windows Settings.
+4. The workflow computes the SHA-256 of the installer and signs the update file (`orbit-update.txt`) with the project's Ed25519 key, which only exists as a secret of the repository. Orbit installs an update only when that signature checks out.
+5. Everything goes to a draft release, which the maintainer reviews before publishing.
+
+Anyone can open the Actions log of a release and see each step, or run `scripts/package.ps1` and get the same program.
+
 ## Screenshots
 
 <p align="center">

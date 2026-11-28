@@ -1742,3 +1742,15 @@ msgstr "Point"
 
 msgid "Clique com o botão direito numa tela para marcar um ponto: todos que estão vendo aquela tela, e quem compartilha, veem um círculo com o seu nome."
 msgstr "Right-click a screen to mark a spot: everyone watching that screen, and whoever shares it, sees a circle with your name."
+
+msgid "Procurando atualizações…"
+msgstr "Checking for updates…"
+
+msgid "Você já tem a versão mais recente"
+msgstr "You have the latest version"
+
+msgid "Não deu para verificar agora"
+msgstr "Couldn't check right now"
+
+msgid "Procurar atualizações"
+msgstr "Check for updates"
