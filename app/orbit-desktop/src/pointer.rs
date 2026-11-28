@@ -256,9 +256,9 @@ impl Overlay {
                     None,
                 )
             };
-            // Before Windows 10 2004 the exclusion flag silently acts as
-            // "black in captures": the mark would go out as a black shape.
-            let excludable = orbit_audio::windows_build() >= 19041;
+            // On Windows 10 an excluded window still reaches the screen
+            // capture as a black shape: there the mark goes out as it is.
+            let excludable = orbit_audio::windows_build() >= 22000;
             for layered in [true, false].into_iter().filter(|_| excludable) {
                 let ex = if layered { WS_EX_LAYERED | WS_EX_TRANSPARENT } else { WINDOW_EX_STYLE(0) };
                 let hwnd = match make(ex) {
