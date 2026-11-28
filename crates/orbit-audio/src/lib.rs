@@ -112,6 +112,9 @@ pub(crate) fn display_name_for(exe: &str) -> String {
 pub struct AudioCaptureConfig {
     /// Executable stems chosen by the host (communication apps are filtered out).
     pub apps: Vec<String>,
+    /// Windows 10 without per-app capture: everything the default output
+    /// device plays, held back whenever a communication app plays there.
+    pub system: bool,
     pub bitrate_kbps: u32,
     pub epoch: u32,
     pub clock_base_100ns: i64,
@@ -124,6 +127,8 @@ pub struct AudioStats {
     pub bitrate_kbps: u32,
     /// Peak level of the last second, 0..1 (drives the activity meter).
     pub peak: f32,
+    /// System audio is held back: a communication app plays on that device.
+    pub blocked: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default)]

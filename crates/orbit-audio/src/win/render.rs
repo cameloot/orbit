@@ -349,7 +349,11 @@ fn run_device(
                 Err(e) => break Err(e.into()),
             };
             let out = std::slice::from_raw_parts_mut(ptr, avail * 2);
-            let gain = f32::from_bits(volume.load(Ordering::Relaxed));
+            let gain = if super::capture::SUPPRESS_PLAYBACK.load(Ordering::Relaxed) {
+                0.0
+            } else {
+                f32::from_bits(volume.load(Ordering::Relaxed))
+            };
             let take = if st.prebuffering { 0 } else { avail.min(st.frames()) };
             for (o, s) in out.iter_mut().zip(st.pcm.drain(..take * 2)) {
                 *o = s;

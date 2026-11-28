@@ -38,6 +38,7 @@ pub fn point_tile(app: &mut App, id: i32, u: f32, v: f32) {
         },
         _ => return,
     }
+    tracing::info!(id, "pointer mark sent");
     show_on_tile(app, id, u, v, me);
 }
 
@@ -49,10 +50,16 @@ pub fn pointed(app: &mut App, stream: u32, from: u32, x: u16, y: u16) {
         Mode::Viewer(v) => (name_in(&v.roster, from), v.me == Some(stream)),
         Mode::Idle => return,
     };
+    tracing::info!(stream, mine, "pointer mark received");
     if mine {
         show_on_tile(app, SELF_TILE, u, v, name.clone());
-        if app.config.ui.show_pointer_overlay {
-            show_on_screen(app, u, v, &name);
+        if app.config.ui.show_pointer_overlay && !show_on_screen(app, u, v, &name) {
+            // No overlay (older Windows): at least say it happened.
+            app.toast(if name.is_empty() {
+                tr!("Alguém apontou para algo na sua tela.").to_owned()
+            } else {
+                tr!("{} apontou para algo na sua tela.", name)
+            });
         }
     } else {
         show_on_tile(app, stream as i32, u, v, name);
@@ -105,8 +112,9 @@ fn shared_rect(app: &mut App) -> Option<(RECT, Option<orbit_core::Crop>)> {
     Some((r, choice.crop))
 }
 
-fn show_on_screen(app: &mut App, u: f32, v: f32, name: &str) {
-    let Some((r, crop)) = shared_rect(app) else { return };
+/// Returns whether the overlay could be shown.
+fn show_on_screen(app: &mut App, u: f32, v: f32, name: &str) -> bool {
+    let Some((r, crop)) = shared_rect(app) else { return false };
     let (u, v) = match crop {
         Some(c) => (c.x + u * c.w, c.y + v * c.h),
         None => (u, v),
@@ -117,8 +125,12 @@ fn show_on_screen(app: &mut App, u: f32, v: f32, name: &str) {
         let mut o = o.borrow_mut();
         if o.is_none() {
             *o = Overlay::create();
+            if o.is_none() {
+                tracing::info!("pointer overlay unavailable (no capture exclusion on this Windows)");
+            }
         }
-        if let Some(ov) = o.as_mut() {
+        let Some(ov) = o.as_mut() else { return false };
+        {
             ov.seq += 1;
             let seq = ov.seq;
             ov.show(px - C, py - C, name);
@@ -132,7 +144,8 @@ fn show_on_screen(app: &mut App, u: f32, v: f32, name: &str) {
                 });
             });
         }
-    });
+        true
+    })
 }
 
 thread_local! {

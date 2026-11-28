@@ -16,7 +16,7 @@ use windows::Win32::System::Variant::VT_BLOB;
 use windows::core::{HRESULT, Interface, implement};
 
 use super::common::{AudioThread, float_stereo_48k};
-use super::sessions::{app_roots, process_loopback_supported, process_table};
+use super::sessions::{app_roots, communication_on_default_device, process_loopback_supported, process_table};
 use crate::codec::ContentEncoder;
 use crate::mixer::{SourceFifo, TICKS_PER_SEC, frames_to_ticks, soft_clip};
 use crate::{AudioCaptureConfig, AudioError, AudioStats, is_communication_app};
@@ -43,13 +43,117 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Completion_Impl {
 }
 
 struct Source {
+    /// 0 for the default output device (system audio).
     pid: u32,
     client: IAudioClient,
     capture: IAudioCaptureClient,
     event: HANDLE,
     fifo: SourceFifo,
     delivered: bool,
+    /// Device format when Windows couldn't convert to 48 kHz stereo itself.
+    conv: Option<Converter>,
 }
+
+/// Interleaved float at any rate and channel count to 48 kHz stereo
+/// (first two channels, linear interpolation).
+struct Converter {
+    channels: usize,
+    step: f64,
+    pos: f64,
+    prev: [f32; 2],
+    out: Vec<f32>,
+}
+
+impl Converter {
+    fn run(&mut self, input: &[f32]) -> &[f32] {
+        self.out.clear();
+        let frames = input.len() / self.channels;
+        let at = |i: usize| -> [f32; 2] {
+            let f = &input[i * self.channels..];
+            [f[0], if self.channels > 1 { f[1] } else { f[0] }]
+        };
+        // `pos` runs from -1 (the previous packet's last frame) onward.
+        while self.pos < frames as f64 - 1.0 {
+            let i = self.pos.floor();
+            let t = (self.pos - i) as f32;
+            let a = if i < 0.0 { self.prev } else { at(i as usize) };
+            let b = at((i + 1.0) as usize);
+            self.out.push(a[0] + (b[0] - a[0]) * t);
+            self.out.push(a[1] + (b[1] - a[1]) * t);
+            self.pos += self.step;
+        }
+        if frames > 0 {
+            self.prev = at(frames - 1);
+            self.pos -= frames as f64;
+        }
+        &self.out
+    }
+}
+
+/// Plays the last `frames` of silence through the converter's timeline.
+fn silent_frames(conv: &Option<Converter>, frames: usize) -> usize {
+    conv.as_ref().map_or(frames, |c| (frames as f64 / c.step) as usize)
+}
+
+/// Loopback of the default output device: everything it plays.
+fn activate_system() -> Result<Source, AudioError> {
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    // SAFETY: COM calls on interfaces we own; the mix format is freed with
+    // CoTaskMemFree after reading it.
+    unsafe {
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = en.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+        let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
+        let fmt = float_stereo_48k();
+        let mut conv = None;
+        let converted = client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            200_000,
+            0,
+            &fmt.Format,
+            None,
+        );
+        let client = if converted.is_ok() {
+            client
+        } else {
+            // Older drivers: take the device's own format and convert here.
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            let mix = client.GetMixFormat()?;
+            let (channels, rate, bits, tag) =
+                ((*mix).nChannels as usize, (*mix).nSamplesPerSec, (*mix).wBitsPerSample, (*mix).wFormatTag);
+            let float = tag == windows::Win32::Media::Multimedia::WAVE_FORMAT_IEEE_FLOAT as u16
+                || (tag == windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE as u16 && {
+                    std::ptr::addr_of!((*(mix as *const WAVEFORMATEXTENSIBLE)).SubFormat).read_unaligned()
+                }
+                    == windows::Win32::Media::Multimedia::KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
+            let r = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 200_000, 0, mix, None);
+            windows::Win32::System::Com::CoTaskMemFree(Some(mix as *const _));
+            r?;
+            if !float || bits != 32 || channels == 0 || rate == 0 {
+                return Err(AudioError::Device);
+            }
+            conv = Some(Converter {
+                channels,
+                step: f64::from(rate) / 48_000.0,
+                pos: 0.0,
+                prev: [0.0; 2],
+                out: Vec::new(),
+            });
+            client
+        };
+        let event = CreateEventW(None, false, false, None)?;
+        client.SetEventHandle(event)?;
+        let capture: IAudioCaptureClient = client.GetService()?;
+        client.Start()?;
+        Ok(Source { pid: 0, client, capture, event, fifo: SourceFifo::default(), delivered: false, conv })
+    }
+}
+
+/// Mutes Orbit's own playback while it captures system audio, or the
+/// other screens' sound would be sent back to everyone.
+pub(crate) static SUPPRESS_PLAYBACK: AtomicBool = AtomicBool::new(false);
 
 impl Drop for Source {
     fn drop(&mut self) {
@@ -123,7 +227,7 @@ fn activate(pid: u32) -> Result<Source, AudioError> {
         client.SetEventHandle(event)?;
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
-        Ok(Source { pid, client, capture, event, fifo: SourceFifo::default(), delivered: false })
+        Ok(Source { pid, client, capture, event, fifo: SourceFifo::default(), delivered: false, conv: None })
     }
 }
 
@@ -140,7 +244,8 @@ impl AudioCapture {
         mut sink: Box<dyn FnMut(EncodedAudioPacket) + Send>,
         on_stats: Arc<dyn Fn(AudioStats) + Send + Sync>,
     ) -> Result<Self, AudioError> {
-        if !process_loopback_supported() {
+        let system = cfg.system;
+        if !system && !process_loopback_supported() {
             return Err(AudioError::Unsupported);
         }
         let apps: Vec<String> = cfg.apps.iter().filter(|a| !is_communication_app(a)).cloned().collect();
@@ -152,12 +257,24 @@ impl AudioCapture {
             .spawn(move || {
                 let _t = AudioThread::enter();
                 let mut sources: Vec<Source> = Vec::new();
+                let mut blocked = false;
+                if system {
+                    blocked = communication_on_default_device();
+                    match activate_system() {
+                        Ok(s) => sources.push(s),
+                        Err(e) => {
+                            let _ = ready_tx.send(Err(e));
+                            return;
+                        }
+                    }
+                    SUPPRESS_PLAYBACK.store(true, Ordering::Relaxed);
+                }
                 // Orbit itself (room audio, notification sounds) is never a source.
                 let me = std::process::id();
                 let roots = |table: &_| {
                     apps.iter().flat_map(|a| app_roots(a, table)).filter(|pid| *pid != me).collect::<Vec<_>>()
                 };
-                for pid in roots(&process_table()) {
+                for pid in if system { Vec::new() } else { roots(&process_table()) } {
                     match activate(pid) {
                         Ok(s) => sources.push(s),
                         Err(e) => tracing::warn!(pid, error = %e, "process loopback activation failed"),
@@ -171,7 +288,7 @@ impl AudioCapture {
                     }
                 };
                 let _ = ready_tx.send(Ok(sources.len()));
-                tracing::info!(sources = sources.len(), "application audio capture running");
+                tracing::info!(sources = sources.len(), system, "audio capture running");
 
                 let frame = ContentEncoder::samples_per_frame();
                 let frame_ticks = frames_to_ticks(frame as i64);
@@ -207,7 +324,21 @@ impl AudioCapture {
                     }
 
                     // Apps started after the room was created are picked up here.
-                    if last_scan.elapsed() >= RESCAN_EVERY {
+                    if system && last_scan.elapsed() >= RESCAN_EVERY {
+                        last_scan = Instant::now();
+                        let now_blocked = communication_on_default_device();
+                        if now_blocked != blocked {
+                            tracing::info!(blocked = now_blocked, "system audio held back for a communication app");
+                            blocked = now_blocked;
+                        }
+                        // The default device changed (or vanished): follow it.
+                        if sources.is_empty()
+                            && let Ok(s) = activate_system()
+                        {
+                            tracing::info!("system audio source reopened");
+                            sources.push(s);
+                        }
+                    } else if last_scan.elapsed() >= RESCAN_EVERY {
                         last_scan = Instant::now();
                         let table = process_table();
                         for pid in roots(&table) {
@@ -226,6 +357,10 @@ impl AudioCapture {
                         mix.iter_mut().for_each(|s| *s = 0.0);
                         for s in sources.iter_mut() {
                             s.delivered |= s.fifo.mix_into(next_start, &mut mix);
+                        }
+                        // A conversation on the same device must never go out.
+                        if blocked {
+                            mix.iter_mut().for_each(|s| *s = 0.0);
                         }
                         peak = peak.max(soft_clip(&mut mix));
                         match encoder.encode(&mix) {
@@ -253,6 +388,7 @@ impl AudioCapture {
                             active_sources: sources.iter().filter(|s| s.delivered).count() as u32,
                             bitrate_kbps: (bytes as f32 * 8.0 / 1000.0 / el.as_secs_f32()) as u32,
                             peak,
+                            blocked,
                         });
                         sources.iter_mut().for_each(|s| s.delivered = false);
                         (bytes, peak, stats_at) = (0, 0.0, Instant::now());
@@ -268,6 +404,7 @@ impl AudioCapture {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+            SUPPRESS_PLAYBACK.store(false, Ordering::Relaxed);
         }
     }
 }
@@ -293,8 +430,14 @@ fn drain(s: &mut Source, base: i64, now_ticks: i64) -> windows::core::Result<()>
             s.capture.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))?;
             let n = frames as usize;
             let ticks = if qpc > 0 { qpc as i64 - base } else { now_ticks - frames_to_ticks(n as i64) };
-            if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null() {
-                s.fifo.push(ticks, None, n);
+            let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null();
+            if silent {
+                let out = silent_frames(&s.conv, n);
+                s.fifo.push(ticks, None, out);
+            } else if let Some(c) = s.conv.as_mut() {
+                let pcm = std::slice::from_raw_parts(data as *const f32, n * c.channels);
+                let out = c.run(pcm);
+                s.fifo.push(ticks, Some(out), out.len() / 2);
             } else {
                 let pcm = std::slice::from_raw_parts(data as *const f32, n * 2);
                 s.fifo.push(ticks, Some(pcm), n);

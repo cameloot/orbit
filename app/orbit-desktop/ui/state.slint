@@ -185,6 +185,8 @@ export global Orbit {
     in property <[AudioAppItem]> audio-apps;
     in property <string> audio-notice;
     in property <bool> audio-supported: true;
+    // Windows 10: "Som do PC" instead of per-app audio.
+    in property <bool> audio-system;
     callback toggle-audio-app(int);
     callback refresh-audio-apps();
     in-out property <bool> create-autostart: true;

@@ -34,7 +34,7 @@ const NO_CAPTURE_WINDOWS: &str =
     "Nenhuma tela ou janela disponível. A captura requer Windows 10 (1903 ou superior) ou Windows 11.";
 const NO_ADAPTERS: &str =
     "Nenhuma rede ativa encontrada. Conecte-se à Radmin VPN, ao Tailscale ou a outra rede privada e atualize.";
-const AUDIO_UNSUPPORTED: &str = "O áudio por aplicativo requer Windows 11 (ou Windows 10 build 20348+). Nesta versão do Windows a transmissão será somente de vídeo.";
+const AUDIO_UNSUPPORTED: &str = "No Windows 10 não dá para separar o som de cada aplicativo: vai tudo o que toca no seu dispositivo de som padrão. Se o Discord ou outro app de conversa estiver tocando nele, o som fica de fora para ninguém ouvir a conversa (coloque o app de conversa em outro dispositivo de saída, como o fone). Enquanto isso, o som das telas dos outros fica mudo para você.";
 const NO_AUDIO_APPS: &str = "Nenhum aplicativo está reproduzindo áudio. Abra o vídeo e toque em atualizar.";
 
 impl Lists {
@@ -125,9 +125,11 @@ impl Lists {
         let o = ui.global::<Orbit>();
         let supported = orbit_audio::process_loopback_supported();
         o.set_audio_supported(supported);
+        // Windows 10: no per-app capture, but the PC's sound can still go
+        // (held back while a communication app plays on the same device).
+        o.set_audio_system(!supported);
         if !supported {
             o.set_audio_notice(tr!(AUDIO_UNSUPPORTED).into());
-            o.set_create_share_audio(false);
             o.set_audio_apps(ModelRc::default());
             return;
         }

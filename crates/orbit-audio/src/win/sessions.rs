@@ -56,6 +56,33 @@ pub(crate) fn app_roots(exe: &str, table: &HashMap<u32, (String, u32)>) -> Vec<u
         .collect()
 }
 
+/// Whether a communication app (Discord, Teams…) has an audio session on
+/// the default output device, i.e. would be heard in its loopback.
+pub fn communication_on_default_device() -> bool {
+    let table = process_table();
+    // SAFETY: COM calls on owned interfaces; COM is initialized on the
+    // calling (audio) thread.
+    let r: windows::core::Result<bool> = unsafe {
+        (|| {
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let dev = en.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let mgr: IAudioSessionManager2 = dev.Activate(CLSCTX_ALL, None)?;
+            let sessions = mgr.GetSessionEnumerator()?;
+            for j in 0..sessions.GetCount()? {
+                let Ok(ctl2) = sessions.GetSession(j)?.cast::<IAudioSessionControl2>() else { continue };
+                let Ok(pid) = ctl2.GetProcessId() else { continue };
+                // Helper processes of these apps carry the same name.
+                if table.get(&pid).is_some_and(|(name, _)| is_communication_app(name)) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })()
+    };
+    // Unknown counts as "maybe": better silence than a leaked conversation.
+    r.unwrap_or(true)
+}
+
 /// Applications with audio sessions on any active output device.
 pub fn list_audio_apps() -> Vec<AudioApp> {
     let table = process_table();

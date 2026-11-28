@@ -1409,8 +1409,6 @@ msgstr "No screen or window available. Capture needs Windows 10 (1903 or newer) 
 msgid "Nenhuma rede ativa encontrada. Conecte-se à Radmin VPN, ao Tailscale ou a outra rede privada e atualize."
 msgstr "No active network found. Connect to Radmin VPN, Tailscale or another private network and refresh."
 
-msgid "O áudio por aplicativo requer Windows 11 (ou Windows 10 build 20348+). Nesta versão do Windows a transmissão será somente de vídeo."
-msgstr "Per-app audio needs Windows 11 (or Windows 10 build 20348+). On this version of Windows only video is sent."
 
 msgid "Nenhum aplicativo está reproduzindo áudio. Abra o vídeo e toque em atualizar."
 msgstr "No app is playing sound. Start the video and click refresh."
@@ -1656,11 +1654,7 @@ msgstr "In your screen settings, lower the resolution or pick Smooth. Prefer a c
 msgid "Sem som da tela"
 msgstr "No sound from a screen"
 
-msgid "O Orbit só envia o som dos aplicativos marcados, e precisa do Windows 11 ou do Windows 10 build 20348."
-msgstr "Orbit only sends the sound of the apps you tick, and needs Windows 11 or Windows 10 build 20348."
 
-msgid "Marque o aplicativo em Áudio ao criar a sala ou em Ajustes da sua tela. Se ele não aparecer, toque algo nele e atualize a lista."
-msgstr "Tick the app under Audio when creating the room or in your screen settings. If it isn't listed, play something in it and refresh the list."
 
 msgid "Tela preta"
 msgstr "Black screen"
@@ -1754,3 +1748,27 @@ msgstr "Couldn't check right now"
 
 msgid "Procurar atualizações"
 msgstr "Check for updates"
+
+msgid "Transmitir o som do PC"
+msgstr "Share the PC's sound"
+
+msgid "Tudo o que toca no seu dispositivo de som padrão. Apps de conversa nunca vão junto."
+msgstr "Everything playing on your default sound device. Chat apps never go along."
+
+msgid "No Windows 10 não dá para separar o som de cada aplicativo: vai tudo o que toca no seu dispositivo de som padrão. Se o Discord ou outro app de conversa estiver tocando nele, o som fica de fora para ninguém ouvir a conversa (coloque o app de conversa em outro dispositivo de saída, como o fone). Enquanto isso, o som das telas dos outros fica mudo para você."
+msgstr "On Windows 10 the sound of each app can't be separated: everything playing on your default sound device goes. If Discord or another chat app plays on it, the sound is left out so nobody hears the conversation (set the chat app to another output device, like your headset). Meanwhile, the other screens' sound is muted for you."
+
+msgid "Alguém apontou para algo na sua tela."
+msgstr "Someone pointed at something on your screen."
+
+msgid "{} apontou para algo na sua tela."
+msgstr "{} pointed at something on your screen."
+
+msgid "O som do PC está fora da transmissão: um app de conversa (Discord…) está tocando no mesmo dispositivo. Coloque-o em outro dispositivo de saída."
+msgstr "The PC's sound is left out of the stream: a chat app (Discord…) is playing on the same device. Set it to another output device."
+
+msgid "No Windows 11 o Orbit só envia o som dos aplicativos marcados. No Windows 10 vai o som do PC, que fica de fora enquanto um app de conversa toca no mesmo dispositivo."
+msgstr "On Windows 11 Orbit only sends the sound of the apps you tick. On Windows 10 it sends the PC's sound, left out while a chat app plays on the same device."
+
+msgid "Windows 11: marque o aplicativo em Áudio. Windows 10: coloque o Discord (ou outro app de conversa) em outro dispositivo de saída, como o fone."
+msgstr "Windows 11: tick the app under Audio. Windows 10: set Discord (or another chat app) to another output device, like your headset."

@@ -128,7 +128,8 @@ pub fn quick(app: &mut App) {
         source_title: source.title.clone(),
         video: forms::video_from_config(c),
         cursor: c.video.capture_cursor,
-        audio: c.audio.share_audio && orbit_audio::process_loopback_supported() && !c.audio.apps.is_empty(),
+        // Per-app capture needs apps; Windows 10 sends the PC's sound.
+        audio: c.audio.share_audio && (!orbit_audio::process_loopback_supported() || !c.audio.apps.is_empty()),
         apps: c.audio.apps.clone(),
         crop: last.crop.filter(|_| matches!(source.id, orbit_capture::SourceId::Monitor(_))),
     };

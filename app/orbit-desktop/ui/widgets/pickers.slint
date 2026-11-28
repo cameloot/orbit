@@ -347,11 +347,13 @@ component AudioAppRow inherits Rectangle {
 export component AudioPicker inherits VerticalLayout {
     spacing: Theme.space-3;
     InlineField {
-        label: @tr("Transmitir áudio do conteúdo");
-        helper: @tr("Somente os aplicativos marcados são capturados. Aplicativos de comunicação nunca são incluídos.");
+        label: Orbit.audio-system ? @tr("Transmitir o som do PC") : @tr("Transmitir áudio do conteúdo");
+        helper: Orbit.audio-system
+            ? @tr("Tudo o que toca no seu dispositivo de som padrão. Apps de conversa nunca vão junto.")
+            : @tr("Somente os aplicativos marcados são capturados. Aplicativos de comunicação nunca são incluídos.");
         Toggle {
             checked <=> Orbit.create-share-audio;
-            enabled: Orbit.audio-supported;
+            enabled: Orbit.audio-supported || Orbit.audio-system;
         }
     }
     if Orbit.create-share-audio && Orbit.audio-supported: VerticalLayout {
@@ -370,5 +372,5 @@ export component AudioPicker inherits VerticalLayout {
             toggled => { Orbit.toggle-audio-app(index); }
         }
     }
-    if !Orbit.audio-supported: Notice { text: Orbit.audio-notice; }
+    if !Orbit.audio-supported && (!Orbit.audio-system || Orbit.create-share-audio): Notice { text: Orbit.audio-notice; }
 }

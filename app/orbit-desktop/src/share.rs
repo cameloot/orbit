@@ -253,10 +253,12 @@ pub fn read_choice(app: &App) -> Result<StreamChoice, String> {
     let o = ui.global::<Orbit>();
     let source = app.lists.selected_source(&ui).ok_or(tr!("Escolha o que compartilhar."))?;
     let video = app.read_video_form(&ui)?;
-    let audio = o.get_create_share_audio() && o.get_audio_supported();
+    let per_app = orbit_audio::process_loopback_supported();
+    let audio = o.get_create_share_audio();
     let apps: Vec<String> =
         app.lists.audio_selected.iter().filter(|a| !orbit_audio::is_communication_app(a)).cloned().collect();
-    if audio && apps.is_empty() {
+    // Windows 10 sends the PC's sound instead: no apps to pick.
+    if audio && per_app && apps.is_empty() {
         return Err(tr!("Marque ao menos um aplicativo de áudio ou desative o áudio do conteúdo.").into());
     }
     let crop = match (&app.lists.crop, source.id) {
@@ -385,9 +387,11 @@ pub fn start(app: &mut App) {
     sh.active = Some(active.clone());
 
     let mut audio_note = None;
-    if choice.audio && !choice.apps.is_empty() {
+    let system = !orbit_audio::process_loopback_supported();
+    if choice.audio && (system || !choice.apps.is_empty()) {
         let sink = sh.sink.clone();
         let acfg = AudioCaptureConfig {
+            system,
             apps: choice.apps.clone(),
             bitrate_kbps: audio_kbps,
             epoch: sh.epoch,
@@ -395,14 +399,19 @@ pub fn start(app: &mut App) {
         };
         let on_stats = Arc::new(|s: AudioStats| {
             post(move |app| {
-                if let Some(sh) = share_mut(app) {
-                    sh.audio_stats = s;
+                let Some(sh) = share_mut(app) else { return };
+                let newly_blocked = s.blocked && !sh.audio_stats.blocked;
+                sh.audio_stats = s;
+                if newly_blocked {
+                    app.toast(tr!(
+                        "O som do PC está fora da transmissão: um app de conversa (Discord…) está tocando no mesmo dispositivo. Coloque-o em outro dispositivo de saída."
+                    ));
                 }
             })
         });
         match AudioCapture::start(acfg, Box::new(move |p| sink.send_audio(&p)), on_stats) {
             Ok(a) => {
-                if a.sources == 0 {
+                if a.sources == 0 && !system {
                     audio_note = Some(tr!(
                         "Nenhum aplicativo de áudio selecionado está aberto; o som entra assim que ele começar a tocar."
                     ));
