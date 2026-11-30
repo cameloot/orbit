@@ -43,8 +43,19 @@ fn own_marks_in_stream(app: &mut App) -> bool {
     crate::share::share_mut(app).is_some_and(|s| s.live() && s.marks_in_stream)
 }
 
+/// Minimum time between two marks from this PC.
+const POINT_COOLDOWN: Duration = Duration::from_secs(1);
+
 /// The user right-clicked tile `id` at (u, v), 0..1 across the picture.
 pub fn point_tile(app: &mut App, id: i32, u: f32, v: f32) {
+    // A short pause between marks: a burst of right-clicks would only
+    // clutter the screen (the host enforces a pause too).
+    thread_local! {
+        static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    }
+    if LAST.get().is_some_and(|t| t.elapsed() < POINT_COOLDOWN) {
+        return;
+    }
     if let Some(name) = stage_mut(app).and_then(|s| s.pointing_blocked(id).map(str::to_owned)) {
         app.toast(tr!("{} não deixa apontar na tela dele.", name));
         return;
@@ -60,6 +71,7 @@ pub fn point_tile(app: &mut App, id: i32, u: f32, v: f32) {
         },
         _ => return,
     }
+    LAST.set(Some(std::time::Instant::now()));
     tracing::info!(id, "pointer mark sent");
     let streamed =
         if id == SELF_TILE { own_marks_in_stream(app) } else { stage_mut(app).is_some_and(|s| s.marks_in_stream(id)) };

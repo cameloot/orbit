@@ -369,7 +369,8 @@ impl App {
             // A capture stops when the display sleeps, so sharing keeps it on
             // even with Orbit in the tray.
             let sharing = crate::share::share_mut(self).is_some_and(|s| s.live());
-            crate::system::keep_awake(if sharing || (watching && !hidden) {
+            let watch_awake = watching && !hidden && self.config.playback.keep_awake;
+            crate::system::keep_awake(if sharing || watch_awake {
                 crate::system::Awake::Display
             } else {
                 crate::system::Awake::System
@@ -606,6 +607,8 @@ impl App {
         #[cfg(windows)]
         o.set_fixed_room_saved(crate::fixed_room::exists(self));
         o.set_set_balance(f.balance);
+        o.set_set_keep_awake(f.keep_awake);
+        o.set_set_notifications(f.notifications);
         o.set_set_pointer_overlay(f.pointer_overlay);
         o.set_set_allow_pointing(f.allow_pointing);
         o.set_remembered_volumes(self.config.playback.people_volume.len() as i32);
@@ -658,6 +661,8 @@ impl App {
             close_to_tray: o.get_set_close_to_tray(),
             internet_option: o.get_set_internet_option(),
             balance: o.get_set_balance(),
+            keep_awake: o.get_set_keep_awake(),
+            notifications: o.get_set_notifications(),
             pointer_overlay: o.get_set_pointer_overlay(),
             allow_pointing: o.get_set_allow_pointing(),
         };

@@ -127,7 +127,7 @@ export component HelpDialog inherits Rectangle {
                     Problem {
                         title: @tr("“Não foi possível conectar” ou “tempo esgotado”");
                         cause: @tr("O amigo não alcança o seu PC: rede privada diferente ou desligada, Firewall bloqueando, ou a sala já fechou.");
-                        fix: @tr("Confiram se os dois estão na mesma rede no Radmin/Tailscale e conectados. Quem cria a sala clica em “Liberar no Firewall”. Sem VPN, crie a sala com “Também pela internet”.");
+                        fix: @tr("Confiram se os dois estão na mesma rede no Radmin/Tailscale e conectados. Quem cria a sala clica em “Liberar no Firewall”. Sem VPN, crie a sala com acesso “Internet (sem VPN)”.");
                     }
                     Problem {
                         title: @tr("“Não deu para abrir pela internet: CGNAT”");
@@ -196,7 +196,7 @@ export component HelpDialog inherits Rectangle {
                     Tip {
                         icon: Icons.network;
                         title: @tr("Ninguém consegue entrar?");
-                        text: @tr("Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com \"Também pela internet\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez.");
+                        text: @tr("Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com acesso \"Internet (sem VPN)\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez.");
                     }
                     Tip {
                         icon: Icons.share-screen;

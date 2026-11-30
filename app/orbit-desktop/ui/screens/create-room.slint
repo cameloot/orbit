@@ -53,14 +53,14 @@ export component CreateRoomScreen inherits Rectangle {
                     Section {
                         title: @tr("REDE");
                         if Orbit.internet-option: Field {
-                            label: @tr("Quem pode entrar");
+                            label: @tr("Acesso à sala");
                             Segmented {
-                                options: [@tr("Só pela rede privada (VPN)"), @tr("Também pela internet")];
+                                options: [@tr("Rede privada (VPN)"), @tr("Internet (sem VPN)")];
                                 selected <=> Orbit.create-internet;
                             }
                         }
                         if Orbit.internet-option && Orbit.create-internet == 1: Notice {
-                            text: @tr("Amigos sem VPN entram pela internet. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa que entrar por ali precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado.");
+                            text: @tr("Amigos sem VPN entram pela internet, e quem está na VPN continua entrando por ela. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa nova precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado.");
                         }
                         Text {
                             text: Orbit.internet-option && Orbit.create-internet == 1

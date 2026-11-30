@@ -550,9 +550,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
             .collect(),
     ));
-    for (i, name) in ["video", "encoder", "audio", "network", "diagnostics", "appearance", "shortcuts", "app", "about"]
-        .iter()
-        .enumerate()
+    for (i, name) in
+        ["video", "encoder", "audio", "room", "network", "appearance", "shortcuts", "app", "diagnostics", "about"]
+            .iter()
+            .enumerate()
     {
         o.set_settings_page(i as i32);
         render(&format!("{:02}-settings-{name}", 11 + i))?;

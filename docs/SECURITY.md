@@ -46,7 +46,7 @@
 
 ## Joining over the internet (opt-in)
 
-Off unless the host picks "Também pela internet" when creating a room, and the
+Off unless the host picks "Internet (sem VPN)" access when creating a room, and the
 option itself can be hidden in Configurações › Rede. Viewers choose nothing:
 they try the invite's addresses, private network first. Every layer above
 still applies (pinned TLS 1.3, HMAC proof, limits); on top of that:

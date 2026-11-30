@@ -63,7 +63,7 @@ const MAX_PENDING: usize = 3;
 /// How long a join request waits for the host's answer.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(90);
 /// Pointer marks per participant: at most one per this interval.
-const POINT_INTERVAL: Duration = Duration::from_millis(300);
+const POINT_INTERVAL: Duration = Duration::from_millis(800);
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
@@ -319,6 +319,9 @@ struct Shared {
     /// Internet-facing endpoints (internet rooms only).
     public: Mutex<Vec<quinn::Endpoint>>,
     public_inflight: AtomicUsize,
+    /// Internet join attempts that reached Orbit, and of those, the ones
+    /// that answered the address check (diagnostics only).
+    public_seen: [AtomicUsize; 2],
 }
 
 impl Shared {
@@ -733,6 +736,7 @@ impl HostRoom {
             endpoint: endpoint.clone(),
             public: Mutex::new(public.endpoints.clone()),
             public_inflight: AtomicUsize::new(0),
+            public_seen: [AtomicUsize::new(0), AtomicUsize::new(0)],
         });
         {
             let mut st = shared.lock();
@@ -780,6 +784,13 @@ impl HostRoom {
     /// The room also accepts joins from the internet.
     pub fn internet(&self) -> bool {
         self.shared.settings.internet
+    }
+
+    /// Internet join attempts so far: (reached Orbit, answered the address
+    /// check). Both zero after someone tried means nothing gets through.
+    pub fn internet_attempts(&self) -> (usize, usize) {
+        let [a, b] = &self.shared.public_seen;
+        (a.load(Ordering::Relaxed), b.load(Ordering::Relaxed))
     }
 
     /// Answers a [`HostEvent::JoinRequest`].
@@ -1185,6 +1196,7 @@ async fn accept_loop(shared: Arc<Shared>, endpoint: quinn::Endpoint, public: boo
     };
     while let Some(incoming) = endpoint.accept().await {
         if public {
+            shared.public_seen[usize::from(incoming.remote_address_validated())].fetch_add(1, Ordering::Relaxed);
             note(
                 usize::from(incoming.remote_address_validated()),
                 if incoming.remote_address_validated() {

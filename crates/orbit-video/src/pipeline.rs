@@ -106,7 +106,7 @@ impl VideoPipeline {
         let thread = std::thread::Builder::new()
             .name("orbit-video".into())
             .spawn(move || {
-                init_thread();
+                let _mmcss = init_thread();
                 let _mf = match MfRuntime::start() {
                     Ok(m) => m,
                     Err(e) => {
@@ -143,13 +143,45 @@ impl Drop for VideoPipeline {
     }
 }
 
-fn init_thread() {
+fn init_thread() -> Mmcss {
     use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
     use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
     // SAFETY: per-thread initialization calls without pointer arguments.
     unsafe {
         let _ = RoInitialize(RO_INIT_MULTITHREADED);
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    }
+    Mmcss::join("Capture")
+}
+
+/// Windows' multimedia scheduler (MMCSS) for the current thread: frames keep
+/// their timing while a game or a build loads the CPU. Left on drop.
+pub(crate) struct Mmcss(Option<windows::Win32::Foundation::HANDLE>);
+
+impl Mmcss {
+    pub(crate) fn join(task: &str) -> Self {
+        let name: Vec<u16> = task.encode_utf16().chain(Some(0)).collect();
+        let mut index = 0u32;
+        // SAFETY: `name` is NUL-terminated and outlives the call.
+        let h = unsafe {
+            windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW(
+                windows::core::PCWSTR(name.as_ptr()),
+                &mut index,
+            )
+        };
+        Self(h.ok())
+    }
+}
+
+impl Drop for Mmcss {
+    fn drop(&mut self) {
+        if let Some(h) = self.0 {
+            // SAFETY: the handle came from AvSetMmThreadCharacteristicsW on
+            // this same thread.
+            unsafe {
+                let _ = windows::Win32::System::Threading::AvRevertMmThreadCharacteristics(h);
+            }
+        }
     }
 }
 

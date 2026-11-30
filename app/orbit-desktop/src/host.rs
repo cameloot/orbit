@@ -529,13 +529,17 @@ fn on_host_event(app: &mut App, e: HostEvent) {
             h.requests.push((req, name.clone()));
             publish_requests(app);
             sounds.play(SoundKind::Join);
-            // The card is on screen; from the tray, a notification instead
-            // (never stealing focus from a game).
-            if !app.ui().window().is_visible() {
-                crate::shell::notify(
-                    &tr!("{} quer entrar pela internet", name),
-                    tr!("Abra o Orbit para aceitar ou recusar."),
-                );
+            // The card is on screen; when Orbit is behind something else,
+            // minimized or in the tray, a notification and a flashing taskbar
+            // button too (never stealing focus from a game).
+            if !crate::shell::in_front(&app.ui()) {
+                if app.config.ui.notifications {
+                    crate::shell::notify(
+                        &tr!("{} quer entrar na sala", name),
+                        tr!("Abra o Orbit para aceitar ou recusar."),
+                    );
+                }
+                crate::shell::flash(&app.ui());
             }
         }
         HostEvent::Pointed { stream, from, x, y } => crate::pointer::pointed(app, stream, from, x, y),

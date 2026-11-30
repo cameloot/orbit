@@ -98,7 +98,15 @@ fn build(app: &mut App) -> String {
     let _ = writeln!(r, "Language: {}", c.ui.language);
     let mode = match &app.mode {
         Mode::Idle => "idle".to_owned(),
-        Mode::Host(h) => format!("hosting, {} participant(s), internet {}", h.room.viewer_count(), h.room.internet()),
+        Mode::Host(h) => {
+            let (reached, answered) = h.room.internet_attempts();
+            format!(
+                "hosting, {} participant(s), internet {}, internet attempts reached {reached} / answered check {answered}, status: {}",
+                h.room.viewer_count(),
+                h.room.internet(),
+                slint::ComponentHandle::global::<crate::Orbit>(&app.ui()).get_internet_status()
+            )
+        }
         Mode::Viewer(_) => "in a room".to_owned(),
     };
     let _ = writeln!(r, "Now: {mode}");

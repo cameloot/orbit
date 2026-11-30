@@ -23,7 +23,7 @@ external service. The host picks the adapter; Orbit suggests known VPN adapters
 
 ## Joining over the internet
 
-Rooms created with "Também pela internet" add internet endpoints next to the
+Rooms created with "Internet (sem VPN)" access add internet endpoints next to the
 private one: one on the local IPv4 that routes to the internet and, if the PC
 has one, one on its global IPv6, both on the same random port. A background
 task asks the router (UPnP IGD, then NAT-PMP) for a mapping of that port and,

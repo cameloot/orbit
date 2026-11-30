@@ -195,7 +195,7 @@ export global Orbit {
     callback toggle-audio-app(int);
     callback refresh-audio-apps();
     in-out property <bool> create-autostart: true;
-    // "Também pela internet" is offered (Configurações › Rede).
+    // Internet access is offered when creating a room (Configurações › Rede).
     in property <bool> internet-option: true;
     // 0 private network only, 1 also over the internet.
     in-out property <int> create-internet;
@@ -350,6 +350,8 @@ export global Orbit {
     in-out property <bool> set-balance: true;
     in-out property <bool> set-pointer-overlay: true;
     in-out property <bool> set-allow-pointing: true;
+    in-out property <bool> set-keep-awake: true;
+    in-out property <bool> set-notifications: true;
     // Room toggle: applies (and saves) right away.
     callback allow-pointing-changed(bool);
     in property <int> remembered-volumes;

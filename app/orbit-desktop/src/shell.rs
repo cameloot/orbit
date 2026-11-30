@@ -249,6 +249,38 @@ pub fn update(in_room: bool, sharing: bool, tip: &str) {
 }
 
 /// Shows a notification balloon from the tray icon.
+/// Whether the user is looking at Orbit right now: visible, not minimized
+/// and the foreground window.
+pub fn in_front(ui: &crate::AppWindow) -> bool {
+    use slint::ComponentHandle;
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let w = ui.window();
+    if !w.is_visible() || w.is_minimized() {
+        return false;
+    }
+    // SAFETY: plain query without arguments.
+    let fg = unsafe { GetForegroundWindow() };
+    main_hwnd(ui).is_some_and(|h| h == fg)
+}
+
+/// Flashes Orbit's taskbar button until it comes to the front (never steals
+/// focus from a game).
+pub fn flash(ui: &crate::AppWindow) {
+    use windows::Win32::UI::WindowsAndMessaging::{FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx};
+    let Some(hwnd) = main_hwnd(ui) else { return };
+    let info = FLASHWINFO {
+        cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+        hwnd,
+        dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+        uCount: 0,
+        dwTimeout: 0,
+    };
+    // SAFETY: the struct is fully initialized and only read by the call.
+    unsafe {
+        let _ = FlashWindowEx(&info);
+    }
+}
+
 pub fn notify(title: &str, text: &str) {
     if let Ok(mut b) = BALLOON.lock() {
         *b = Some((title.to_owned(), text.to_owned()));

@@ -66,6 +66,10 @@ impl VideoPlayback {
                         windows::Win32::System::Threading::GetCurrentThread(),
                         windows::Win32::System::Threading::THREAD_PRIORITY_ABOVE_NORMAL,
                     );
+                }
+                let _mmcss = Mmcss::join();
+                // SAFETY: as above.
+                unsafe {
                     if MFStartup(MF_VERSION, MFSTARTUP_LITE).is_err() {
                         events(PlaybackEvent::Failed("Media Foundation indisponível".into()));
                         return;
@@ -396,5 +400,32 @@ impl Player {
         let target = target.clone();
         (self.present)(out.0, out.1, &mut |buf| readback.read(&target, buf).is_ok());
         Ok(())
+    }
+}
+
+/// Windows' multimedia scheduler (MMCSS "Playback", as video players use)
+/// for the current thread; left on drop.
+struct Mmcss(Option<windows::Win32::Foundation::HANDLE>);
+
+impl Mmcss {
+    fn join() -> Self {
+        let mut index = 0u32;
+        // SAFETY: the task name is a static NUL-terminated string.
+        let h = unsafe {
+            windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW(windows::core::w!("Playback"), &mut index)
+        };
+        Self(h.ok())
+    }
+}
+
+impl Drop for Mmcss {
+    fn drop(&mut self) {
+        if let Some(h) = self.0 {
+            // SAFETY: the handle came from AvSetMmThreadCharacteristicsW on
+            // this same thread.
+            unsafe {
+                let _ = windows::Win32::System::Threading::AvRevertMmThreadCharacteristics(h);
+            }
+        }
     }
 }

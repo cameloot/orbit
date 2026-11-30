@@ -1434,20 +1434,20 @@ msgstr "Side panel"
 msgid "Copiar convite (anfitrião)"
 msgstr "Copy invite (host)"
 
-msgid "Quem pode entrar"
-msgstr "Who can join"
+msgid "Acesso à sala"
+msgstr "Room access"
 
-msgid "Só pela rede privada (VPN)"
-msgstr "Private network only (VPN)"
+msgid "Rede privada (VPN)"
+msgstr "Private network (VPN)"
 
-msgid "Também pela internet"
-msgstr "Also over the internet"
+msgid "Internet (sem VPN)"
+msgstr "Internet (no VPN)"
 
-msgid "Amigos sem VPN entram pela internet. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa que entrar por ali precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado."
-msgstr "Friends without a VPN join over the internet. The invite then carries your internet address and lasts at most 1 hour; everyone joining that way needs your approval. Orbit asks your router (UPnP) for a random port only while the room is open. Everything stays encrypted."
+msgid "Amigos sem VPN entram pela internet, e quem está na VPN continua entrando por ela. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa nova precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado."
+msgstr "Friends without a VPN join over the internet, and those on the VPN keep joining through it. The invite then carries your internet address and lasts at most 1 hour; each new person needs your approval. Orbit asks the router (UPnP) for a random port only while the room is open. Everything stays encrypted."
 
-msgid "Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com \"Também pela internet\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez."
-msgstr "Everyone needs to be on the same private network (Radmin VPN, Tailscale…), or the room must have been created with \"Also over the internet\". Whoever hosts the room clicks \"Allow through Firewall\" once."
+msgid "Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com acesso \"Internet (sem VPN)\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez."
+msgstr "Everyone needs to be on the same private network (Radmin VPN, Tailscale…), or the room needs to be created with \"Internet (no VPN)\" access. Whoever creates the room clicks \"Allow through Firewall\" once."
 
 msgid "Ver de perto"
 msgstr "Take a closer look"
@@ -1458,8 +1458,8 @@ msgstr "Ctrl + mouse wheel over a screen zooms in; drag to move around. Click th
 msgid "Configurações › Diagnóstico › Copiar relatório: cole na conversa com quem for ajudar."
 msgstr "Settings › Diagnostics › Copy report: paste it in the chat with whoever is helping."
 
-msgid "Oferecer “Também pela internet”"
-msgstr "Offer “Also over the internet”"
+msgid "Oferecer acesso pela internet"
+msgstr "Offer internet access"
 
 msgid "Mostra ao criar a sala a opção de deixar amigos entrarem sem VPN. Desligado, o Orbit só usa a rede privada."
 msgstr "Shows the option to let friends join without a VPN when creating a room. Off, Orbit only uses the private network."
@@ -1514,9 +1514,6 @@ msgstr "{}. You can hand the room over to whoever has the best connection (it go
 
 msgid "Sala criada. Preparando a entrada pela internet…"
 msgstr "Room created. Getting the internet way in ready…"
-
-msgid "{} quer entrar pela internet"
-msgstr "{} wants to join over the internet"
 
 msgid "Abra o Orbit para aceitar ou recusar."
 msgstr "Open Orbit to accept or decline."
@@ -1588,8 +1585,8 @@ msgstr "“Could not connect” or “timed out”"
 msgid "O amigo não alcança o seu PC: rede privada diferente ou desligada, Firewall bloqueando, ou a sala já fechou."
 msgstr "Your friend can't reach your PC: a different or disconnected private network, the Firewall blocking, or the room already closed."
 
-msgid "Confiram se os dois estão na mesma rede no Radmin/Tailscale e conectados. Quem cria a sala clica em “Liberar no Firewall”. Sem VPN, crie a sala com “Também pela internet”."
-msgstr "Check that you're both on the same Radmin/Tailscale network and connected. Whoever hosts clicks “Allow through Firewall”. Without a VPN, create the room with “Also over the internet”."
+msgid "Confiram se os dois estão na mesma rede no Radmin/Tailscale e conectados. Quem cria a sala clica em “Liberar no Firewall”. Sem VPN, crie a sala com acesso “Internet (sem VPN)”."
+msgstr "Check that both are on the same Radmin/Tailscale network and connected. Whoever creates the room clicks “Allow through Firewall”. Without a VPN, create the room with “Internet (no VPN)” access."
 
 msgid "“Não deu para abrir pela internet: CGNAT”"
 msgstr "“Couldn't open over the internet: CGNAT”"
@@ -1832,3 +1829,24 @@ msgstr "Your antivirus ({}) has a firewall too. If your friends can't get in, al
 
 msgid "O Windows está bloqueando todas as conexões de entrada nesta rede, até as de apps liberados. Em Segurança do Windows > Firewall, desmarque “Bloquear todas as conexões de entrada” ou marque esta rede como privada."
 msgstr "Windows is blocking every incoming connection on this network, even for allowed apps. In Windows Security > Firewall, uncheck “Block all incoming connections” or mark this network as private."
+
+msgid "Na sala"
+msgstr "In the room"
+
+msgid "Manter a tela ligada ao assistir"
+msgstr "Keep the screen on while watching"
+
+msgid "O monitor não apaga nem o PC dorme enquanto você assiste com o Orbit aberto. Ao compartilhar, a tela fica sempre ligada (senão a captura para)."
+msgstr "The monitor doesn't turn off and the PC doesn't sleep while you watch with Orbit open. While sharing, the screen always stays on (otherwise the capture stops)."
+
+msgid "AO COMPARTILHAR"
+msgstr "WHEN SHARING"
+
+msgid "Avisos do Windows"
+msgstr "Windows notifications"
+
+msgid "Com o Orbit atrás de outra janela ou na bandeja, avisa quando alguém pede para entrar. O botão na barra de tarefas pisca de qualquer jeito."
+msgstr "With Orbit behind another window or in the tray, tells you when someone asks to join. The taskbar button flashes either way."
+
+msgid "{} quer entrar na sala"
+msgstr "{} wants to join the room"

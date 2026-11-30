@@ -252,6 +252,8 @@ pub struct PlaybackConfig {
     pub latency: LatencyMode,
     /// Evens out loudness between screens (a loud game next to a quiet video).
     pub balance: bool,
+    /// Display stays on while watching (sharing always keeps it on).
+    pub keep_awake: bool,
     /// Each friend's screen volume, by display name, kept between rooms.
     pub people_volume: std::collections::BTreeMap<String, f32>,
 }
@@ -304,6 +306,7 @@ impl Default for PlaybackConfig {
             volume: 0.8,
             latency: LatencyMode::default(),
             balance: true,
+            keep_awake: true,
             people_volume: std::collections::BTreeMap::new(),
         }
     }
@@ -354,6 +357,8 @@ pub struct UiConfig {
     pub show_pointer_overlay: bool,
     /// Others may point at the screen you share.
     pub allow_pointing: bool,
+    /// Windows notifications while Orbit is in the background.
+    pub notifications: bool,
 }
 
 impl Default for UiConfig {
@@ -379,6 +384,7 @@ impl Default for UiConfig {
             language: "auto".into(),
             show_pointer_overlay: true,
             allow_pointing: true,
+            notifications: true,
         }
     }
 }

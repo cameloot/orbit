@@ -122,7 +122,8 @@ component AboutText inherits VerticalLayout {
 }
 
 export component SettingsScreen inherits Rectangle {
-    property <[string]> pages: [@tr("Vídeo"), @tr("Codificador"), @tr("Áudio"), @tr("Rede"), @tr("Diagnóstico"), @tr("Aparência"), @tr("Atalhos"), @tr("Aplicativo"), @tr("Sobre")];
+    property <[string]> pages: [@tr("Vídeo"), @tr("Codificador"), @tr("Áudio"), @tr("Na sala"), @tr("Rede"), @tr("Aparência"), @tr("Atalhos"), @tr("Aplicativo")];
+    property <[string]> more-pages: [@tr("Diagnóstico"), @tr("Sobre")];
 
     VerticalLayout {
         HorizontalLayout {
@@ -149,6 +150,22 @@ export component SettingsScreen inherits Rectangle {
                             text: name;
                             active: index == Orbit.settings-page;
                             clicked => { Orbit.settings-page = index; }
+                        }
+                        // Diagnostics and About sit apart, at the end.
+                        Rectangle { height: Theme.space-5; }
+                        for name[index] in root.more-pages: NavItem {
+                            text: name;
+                            active: index + root.pages.length == Orbit.settings-page;
+                            clicked => { Orbit.settings-page = index + root.pages.length; }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.space-3;
+                            padding-top: Theme.space-1;
+                            Text {
+                                text: "Orbit " + Orbit.version;
+                                color: Theme.text-faint;
+                                font-size: Theme.text-s;
+                            }
                         }
                     }
                 }
@@ -256,8 +273,10 @@ export component SettingsScreen inherits Rectangle {
                                 ReadOnlyValue { text: @tr("Opus · 48 kHz · estéreo"); }
                             }
                         }
-                        if Orbit.settings-page == 2: Section {
+
+                        if Orbit.settings-page == 3: Section {
                             title: @tr("AO ASSISTIR");
+                            first: true;
                             InlineField {
                                 label: @tr("Equilibrar volume entre telas");
                                 helper: @tr("Deixa um jogo alto e um vídeo baixo no mesmo nível, aos poucos e sem cortar o som. Seus volumes continuam valendo por cima.");
@@ -276,6 +295,14 @@ export component SettingsScreen inherits Rectangle {
                                 }
                             }
                             InlineField {
+                                label: @tr("Manter a tela ligada ao assistir");
+                                helper: @tr("O monitor não apaga nem o PC dorme enquanto você assiste com o Orbit aberto. Ao compartilhar, a tela fica sempre ligada (senão a captura para).");
+                                Toggle { checked <=> Orbit.set-keep-awake; }
+                            }
+                        }
+                        if Orbit.settings-page == 3: Section {
+                            title: @tr("AO COMPARTILHAR");
+                            InlineField {
                                 label: @tr("Deixar apontarem na minha tela");
                                 helper: @tr("Desligado, ninguém consegue marcar pontos na tela que você compartilha. Dá para mudar na sala enquanto compartilha.");
                                 Toggle { checked <=> Orbit.set-allow-pointing; }
@@ -286,8 +313,7 @@ export component SettingsScreen inherits Rectangle {
                                 Toggle { checked <=> Orbit.set-pointer-overlay; }
                             }
                         }
-
-                        if Orbit.settings-page == 3: Section {
+                        if Orbit.settings-page == 4: Section {
                             title: @tr("REDE");
                             first: true;
                             HorizontalLayout {
@@ -361,7 +387,7 @@ export component SettingsScreen inherits Rectangle {
                                 }
                             }
                             InlineField {
-                                label: @tr("Oferecer “Também pela internet”");
+                                label: @tr("Oferecer acesso pela internet");
                                 helper: @tr("Mostra ao criar a sala a opção de deixar amigos entrarem sem VPN. Desligado, o Orbit só usa a rede privada.");
                                 Toggle { checked <=> Orbit.set-internet-option; }
                             }
@@ -370,7 +396,7 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
 
-                        if Orbit.settings-page == 4: Section {
+                        if Orbit.settings-page == 8: Section {
                             title: @tr("DIAGNÓSTICO");
                             first: true;
                             InlineField {
@@ -587,6 +613,11 @@ export component SettingsScreen inherits Rectangle {
                                 Toggle { checked <=> Orbit.set-close-to-tray; }
                             }
                             InlineField {
+                                label: @tr("Avisos do Windows");
+                                helper: @tr("Com o Orbit atrás de outra janela ou na bandeja, avisa quando alguém pede para entrar. O botão na barra de tarefas pisca de qualquer jeito.");
+                                Toggle { checked <=> Orbit.set-notifications; }
+                            }
+                            InlineField {
                                 label: @tr("Abrir junto com o Orbit");
                                 helper: Orbit.startup-program != ""
                                     ? @tr("{} abre com o Orbit (se ainda não estiver aberto).", Orbit.startup-program)
@@ -642,7 +673,7 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
 
-                        if Orbit.settings-page == 8: Section {
+                        if Orbit.settings-page == 9: Section {
                             title: @tr("SOBRE O ORBIT");
                             first: true;
                             AboutText {
@@ -691,7 +722,7 @@ export component SettingsScreen inherits Rectangle {
         }
 
         // Save bar (nothing to save in Sobre)
-        if Orbit.settings-page != 8: Rectangle {
+        if Orbit.settings-page != 9: Rectangle {
             height: 64px;
             Rectangle {
                 y: 0;
