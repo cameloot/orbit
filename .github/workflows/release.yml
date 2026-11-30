@@ -11,6 +11,9 @@ permissions:
 jobs:
   package:
     runs-on: windows-latest
+    # The signing key lives in this environment: only version tags reach it,
+    # and the maintainer approves each run.
+    environment: release
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

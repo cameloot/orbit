@@ -16,6 +16,7 @@ permissions:
 jobs:
   submit:
     runs-on: windows-latest
+    environment: release
     steps:
       - name: Write manifests and submit
         shell: pwsh
