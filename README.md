@@ -14,6 +14,20 @@ Every release is on the [releases page](https://github.com/Cameloot/orbit/releas
 
 You need Windows 10 (1903 or newer) or Windows 11, 64 bit. On Windows 11 and updated Windows 10 (2004 or newer) Orbit sends the sound of only the apps you pick; on older Windows 10 it sends everything one output device plays, which stays out of the stream while a chat app (Discord, Teams…) plays on that device. Everyone in the room has to be on the same Orbit version, and on the same private network (Radmin VPN, Tailscale, ZeroTier…) unless the host opened the room to the internet.
 
+### From the command line
+
+PowerShell, no administrator needed. It downloads the latest installer from the releases page, checks it against the published SHA-256 and installs it silently ([read the script](scripts/install.ps1)):
+
+```powershell
+irm https://raw.githubusercontent.com/Cameloot/orbit/main/scripts/install.ps1 | iex
+```
+
+With winget, once the package is accepted into the winget catalog:
+
+```
+winget install Cameloot.Orbit
+```
+
 ### "Windows protected your PC" or an antivirus warning
 
 When you open the installer, Windows may show a blue **"Windows protected your PC"** screen (SmartScreen), and some antivirus programs may flag it. This is expected for a new app from a small project, and it does not mean the file is a virus:

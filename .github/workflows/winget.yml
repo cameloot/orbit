@@ -1,0 +1,81 @@
+# When a release is published, writes the winget manifests for it (installer URL and SHA-256 taken from the release itself) and opens the pull request on microsoft/winget-pkgs; needs the WINGET_TOKEN secret (a classic token with public_repo) and does nothing without it.
+name: Winget
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to submit (e.g. v0.22.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: windows-latest
+    steps:
+      - name: Write manifests and submit
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          if (-not $env:WINGET_TOKEN) { Write-Host "::notice::WINGET_TOKEN not set: skipping winget."; exit 0 }
+          $version = $env:TAG.TrimStart('v')
+          $name = "Orbit-Setup-$version.exe"
+          $url = "https://github.com/Cameloot/orbit/releases/download/$($env:TAG)/$name"
+          Invoke-WebRequest -Uri $url -OutFile $name
+          $sha = (Get-FileHash -Algorithm SHA256 $name).Hash
+          $dir = "manifests/c/Cameloot/Orbit/$version"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $id = 'Cameloot.Orbit'
+          @"
+          PackageIdentifier: $id
+          PackageVersion: $version
+          DefaultLocale: en-US
+          ManifestType: version
+          ManifestVersion: 1.6.0
+          "@ | Set-Content -Encoding utf8 "$dir/$id.yaml"
+          @"
+          PackageIdentifier: $id
+          PackageVersion: $version
+          MinimumOSVersion: 10.0.18362.0
+          InstallerType: inno
+          Scope: user
+          InstallModes:
+          - interactive
+          - silent
+          - silentWithProgress
+          UpgradeBehavior: install
+          Installers:
+          - Architecture: x64
+            InstallerUrl: $url
+            InstallerSha256: $sha
+          ManifestType: installer
+          ManifestVersion: 1.6.0
+          "@ | Set-Content -Encoding utf8 "$dir/$id.installer.yaml"
+          @"
+          PackageIdentifier: $id
+          PackageVersion: $version
+          PackageLocale: en-US
+          Publisher: Cameloot
+          PublisherUrl: https://github.com/Cameloot
+          PackageName: Orbit
+          PackageUrl: https://github.com/Cameloot/orbit
+          License: GPL-3.0-only
+          LicenseUrl: https://github.com/Cameloot/orbit/blob/main/LICENSE
+          ShortDescription: Peer-to-peer screen sharing with friends, with the screen's sound and no account.
+          Tags:
+          - screen-sharing
+          - streaming
+          - p2p
+          ReleaseNotesUrl: https://github.com/Cameloot/orbit/releases/tag/$($env:TAG)
+          ManifestType: defaultLocale
+          ManifestVersion: 1.6.0
+          "@ | Set-Content -Encoding utf8 "$dir/$id.locale.en-US.yaml"
+          Get-ChildItem $dir | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_ }
+          Invoke-WebRequest -Uri https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe submit --token $env:WINGET_TOKEN $dir
