@@ -140,6 +140,11 @@ export component HelpDialog inherits Rectangle {
                         fix: @tr("Entre nas configurações do roteador (geralmente 192.168.0.1 ou 192.168.1.1), ative “UPnP” (às vezes em Rede, NAT ou Avançado) e crie a sala de novo. Ou use a VPN.");
                     }
                     Problem {
+                        title: @tr("Pela internet: o roteador aceitou, mas ninguém entra");
+                        cause: @tr("Quase sempre é um firewall no seu PC: o do Windows (Wi-Fi e Radmin costumam ser “rede pública”, e um “Cancelar” no aviso do Windows deixa uma regra de bloqueio) ou o do antivírus. Às vezes há um segundo roteador ou repetidor no caminho.");
+                        fix: @tr("Em Configurações > Rede, clique em “Liberar no Firewall” (isso também apaga bloqueios antigos). Se tiver antivírus com firewall, libere o Orbit nele. Com dois roteadores, ligue o UPnP no principal ou use VPN.");
+                    }
+                    Problem {
                         title: @tr("O amigo fica em “Aguardando o anfitrião aceitar”");
                         cause: @tr("Quem entra pela internet precisa da sua aprovação, e o pedido some depois de 90 segundos.");
                         fix: @tr("Deixe o Orbit aberto (ou na bandeja: chega uma notificação) e clique em Aceitar no cartão que aparece sobre a tela.");

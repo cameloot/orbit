@@ -1,7 +1,8 @@
 import { Theme } from "../theme.slint";
 import { Icon, Icons } from "icon.slint";
 
-export enum ButtonKind { primary, secondary, ghost, danger }
+// `stop`: solid red, always (ending your own share must be unmistakable).
+export enum ButtonKind { primary, secondary, ghost, danger, stop }
 
 export component Button inherits Rectangle {
     in property <string> text;
@@ -23,6 +24,9 @@ export component Button inherits Rectangle {
         if (kind == ButtonKind.danger) {
             return !enabled ? Theme.danger-subtle : touch.pressed ? #e0574f33 : touch.has-hover ? #e0574f26 : Theme.danger-subtle;
         }
+        if (kind == ButtonKind.stop) {
+            return touch.pressed ? #ad2b25 : touch.has-hover ? #c5322b : #d93a32;
+        }
         if (kind == ButtonKind.ghost) {
             return !enabled ? transparent : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : transparent;
         }
@@ -30,7 +34,7 @@ export component Button inherits Rectangle {
     }
     animate background { duration: Theme.quick; }
 
-    property <color> fg: kind == ButtonKind.primary ? Theme.on-accent : kind == ButtonKind.danger ? Theme.danger : Theme.text;
+    property <color> fg: kind == ButtonKind.primary ? Theme.on-accent : kind == ButtonKind.stop ? #ffffff : kind == ButtonKind.danger ? Theme.danger : Theme.text;
 
     content := HorizontalLayout {
         alignment: center;
@@ -64,6 +68,8 @@ export component IconButton inherits Rectangle {
     in property <string> tooltip;
     in property <bool> enabled: true;
     in property <color> icon-color: Theme.text-muted;
+    // Solid red with a white icon (stop sharing).
+    in property <bool> alert;
     in property <length> size: 32px;
     in property <length> icon-size: 18px;
     // Lets a parent keep hover-revealed controls visible while the pointer
@@ -75,14 +81,15 @@ export component IconButton inherits Rectangle {
     height: size;
     border-radius: Theme.radius-m;
     opacity: enabled ? 1.0 : 0.4;
-    background: !enabled ? transparent : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : transparent;
+    background: root.alert ? (touch.pressed ? #ad2b25 : touch.has-hover ? #c5322b : #d93a32)
+        : !enabled ? transparent : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : transparent;
     animate background { duration: Theme.quick; }
     accessible-role: button;
     accessible-label: tooltip;
 
     Icon {
         source: root.icon;
-        color: touch.has-hover && root.enabled ? Theme.text : root.icon-color;
+        color: root.alert ? #ffffff : touch.has-hover && root.enabled ? Theme.text : root.icon-color;
         size: root.icon-size;
     }
 

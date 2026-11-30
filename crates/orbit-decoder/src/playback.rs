@@ -56,9 +56,16 @@ impl VideoPlayback {
         let thread = std::thread::Builder::new()
             .name("orbit-playback".into())
             .spawn(move || {
-                // SAFETY: per-thread COM/MF initialization, balanced below.
+                // SAFETY: per-thread COM/MF initialization, balanced below;
+                // the priority call only affects this thread.
                 unsafe {
                     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                    // Frames are due on a clock: stay ahead of ordinary work
+                    // (a game running alongside) like the capture side does.
+                    let _ = windows::Win32::System::Threading::SetThreadPriority(
+                        windows::Win32::System::Threading::GetCurrentThread(),
+                        windows::Win32::System::Threading::THREAD_PRIORITY_ABOVE_NORMAL,
+                    );
                     if MFStartup(MF_VERSION, MFSTARTUP_LITE).is_err() {
                         events(PlaybackEvent::Failed("Media Foundation indisponível".into()));
                         return;

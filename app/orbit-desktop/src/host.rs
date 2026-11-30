@@ -93,6 +93,7 @@ pub fn create(app: &mut App) {
         return fail(tr!("Escolha a rede pela qual seus amigos vão se conectar."));
     };
     app.config.ui.auto_start = o.get_create_autostart();
+    app.config.network.approve_joins = o.get_create_approve();
     let internet = app.config.network.internet_option && o.get_create_internet() == 1;
     if !internet {
         app.config.network.fixed_room = o.get_create_fixed();
@@ -192,6 +193,7 @@ pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr, intern
             .then(|| crate::fixed_room::load_or_create(app))
             .flatten()
             .map(std::sync::Arc::new),
+        approve_all: app.config.network.approve_joins,
     };
     let port = net.port;
     let on_event: Arc<dyn Fn(HostEvent) + Send + Sync> =
@@ -537,6 +539,11 @@ fn on_host_event(app: &mut App, e: HostEvent) {
             }
         }
         HostEvent::Pointed { stream, from, x, y } => crate::pointer::pointed(app, stream, from, x, y),
+        HostEvent::Pointing { stream, allowed } => {
+            if let Some(stage) = crate::stage::stage_mut(app) {
+                stage.set_pointing(stream, allowed);
+            }
+        }
         HostEvent::JoinRequestGone { req } => {
             h.requests.retain(|(r, _)| *r != req);
             publish_requests(app);

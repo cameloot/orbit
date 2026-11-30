@@ -91,6 +91,9 @@ pub struct HostSettings {
     /// the same, without expiry. Private network only (ignored with
     /// `internet`).
     pub saved: Option<Arc<SavedRoom>>,
+    /// New participants need the host's approval on the private network
+    /// too (a leaked invite alone isn't enough).
+    pub approve_all: bool,
 }
 
 /// How an internet room can be reached.
@@ -203,6 +206,11 @@ pub enum HostEvent {
         from: u32,
         x: u16,
         y: u16,
+    },
+    /// A participant allowed or blocked pointing at their screen.
+    Pointing {
+        stream: u32,
+        allowed: bool,
     },
 }
 
@@ -380,10 +388,29 @@ impl Shared {
         }
     }
 
+    /// A presenter changed whether others may point at its screen.
+    fn set_pointing(&self, st: &mut HostState, stream: u32, allowed: bool) {
+        let Some(e) = st.streams.get_mut(&stream) else { return };
+        if e.info.pointing == allowed {
+            return;
+        }
+        e.info.pointing = allowed;
+        for (id, v) in &st.viewers {
+            if *id != stream {
+                let _ = v.control.try_send(HostMessage::Pointing { stream, allowed });
+            }
+        }
+        if stream != HOST_ID {
+            (self.on_event)(HostEvent::Pointing { stream, allowed });
+        }
+    }
+
     /// Relays a mark on `stream` to everyone watching it and to its
     /// presenter, never back to whoever made it.
     fn point(&self, st: &HostState, stream: u32, from: u32, x: u16, y: u16) {
-        if !st.streams.contains_key(&stream) {
+        // Enforced here, not only in the presenter's UI.
+        let Some(e) = st.streams.get(&stream) else { return };
+        if !e.info.pointing && from != stream {
             return;
         }
         let msg = HostMessage::Pointed { stream, from, x, y };
@@ -966,6 +993,12 @@ impl MediaSink {
         self.shared.announce_stream(&mut st, HOST_ID, info);
     }
 
+    /// The host lets others point at its screen, or stops it.
+    pub fn allow_pointing(&self, allowed: bool) {
+        let mut st = self.shared.lock();
+        self.shared.set_pointing(&mut st, HOST_ID, allowed);
+    }
+
     pub fn stop_stream(&self) {
         let mut st = self.shared.lock();
         self.shared.end_stream(&mut st, HOST_ID);
@@ -1140,8 +1173,26 @@ impl Drop for Inflight<'_> {
 }
 
 async fn accept_loop(shared: Arc<Shared>, endpoint: quinn::Endpoint, public: bool) {
+    // Diagnostics for "nobody gets in over the internet": whether attempts
+    // reach Orbit at all (if not, the router or a firewall stops them).
+    // Rate-limited, and never with the address.
+    let mut noted: [Option<Instant>; 2] = [None, None];
+    let mut note = |i: usize, msg: &str| {
+        if noted[i].is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
+            noted[i] = Some(Instant::now());
+            tracing::info!("{msg}");
+        }
+    };
     while let Some(incoming) = endpoint.accept().await {
         if public {
+            note(
+                usize::from(incoming.remote_address_validated()),
+                if incoming.remote_address_validated() {
+                    "internet join attempt answered the address check"
+                } else {
+                    "internet join attempt reached Orbit"
+                },
+            );
             let shut = {
                 let st = shared.lock();
                 st.closed || st.public_locked
@@ -1282,9 +1333,10 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
         return reject(&conn, &mut send, RejectReason::InvalidName).await;
     };
 
-    // From the internet, a new member (not someone coming back) needs the
-    // host's yes. Checked first so a bad invite never bothers the host.
-    if public {
+    // From the internet (or always, if the host asked), a new member (not
+    // someone coming back) needs the host's yes. Checked first so a bad
+    // invite never bothers the host.
+    if public || shared.settings.approve_all {
         let new_member = {
             let mut st = shared.lock();
             validate(&mut st, &exporter, &auth, resume).and_then(|(_, resumed)| {
@@ -1624,6 +1676,10 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
             Ok(ClientMessage::Leave) => {
                 conn.close(CloseCode::Normal.varint(), b"bye");
                 break;
+            }
+            Ok(ClientMessage::AllowPointing(allowed)) => {
+                let mut st = shared.lock();
+                shared.set_pointing(&mut st, id, allowed);
             }
             Ok(ClientMessage::Point { stream, x, y }) => {
                 let mut st = shared.lock();

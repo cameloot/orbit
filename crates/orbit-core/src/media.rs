@@ -97,6 +97,8 @@ pub struct StreamInfo {
     /// Pointer marks are drawn on the presenter's screen and captured with
     /// it (Windows 10 can't keep them out): viewers then skip their own copy.
     pub marks_in_stream: bool,
+    /// Others may point at this screen (the presenter can turn it off).
+    pub pointing: bool,
 }
 
 /// Encodes the room needs from a shared screen right now.

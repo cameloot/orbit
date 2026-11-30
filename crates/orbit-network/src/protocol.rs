@@ -1,7 +1,7 @@
 use orbit_core::{CodecSet, Demand, StreamInfo};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 11;
+pub const PROTOCOL_VERSION: u16 = 12;
 /// Longest invite accepted in a handover message.
 pub const MAX_INVITE_LEN: usize = 1024;
 /// Upper bound for a single control message (after the length prefix).
@@ -52,6 +52,8 @@ pub enum ClientMessage {
         x: u16,
         y: u16,
     },
+    /// The presenter lets others point at their screen, or stops it.
+    AllowPointing(bool),
 }
 
 /// One screen a participant wants to receive.
@@ -144,6 +146,11 @@ pub enum HostMessage {
         from: u32,
         x: u16,
         y: u16,
+    },
+    /// The presenter of `stream` allowed or blocked pointing at it.
+    Pointing {
+        stream: u32,
+        allowed: bool,
     },
 }
 

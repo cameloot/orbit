@@ -2,7 +2,7 @@
 
 Everything needed to pick Orbit back up after a break: what it is, the rules it follows, how the code is laid out, how the pieces talk, the numbers that tune it, and how a release goes out. When you come back to the project, send this file (plus the current zip or repo) at the start of the conversation.
 
-Version when written: **0.20.0** (protocol 11).
+Version when written: **0.21.0** (protocol 12).
 
 ---
 
@@ -86,7 +86,7 @@ README.md / README.pt-BR.md, SECURITY.md, PRIVACY.md, CODE_SIGNING.md
 
 ### orbit-core
 - `video.rs`: `Resolution` (720p/1080p/Source), `FrameRate` (30/60/Source), `StreamProfile` (Balanced/Quality/Smooth), `VideoBitrate` (2–100 Mbps, presets 12/20/35), `Crop` (part of a monitor, min 160 px).
-- `media.rs`: `VideoCodec` (H264/Hevc/Av1, `label()`), `CodecSet` (bitmask: HEVC=1, AV1=2), `AudioFormat::CONTENT` (48 kHz, 2 ch, 10 ms), `StreamInfo` (epoch, codec, size, fps, kbps, profile, audio, `marks_in_stream`), `Demand`.
+- `media.rs`: `VideoCodec` (H264/Hevc/Av1, `label()`), `CodecSet` (bitmask: HEVC=1, AV1=2), `AudioFormat::CONTENT` (48 kHz, 2 ch, 10 ms), `StreamInfo` (epoch, codec, size, fps, kbps, profile, audio, `marks_in_stream`, `pointing`), `Demand`.
 - `encoder.rs`: `EncoderPreference` (Auto/NVENC/AMF/QuickSync), `CodecPreference` (Auto/Hevc/H264) with `pick(encode, room)`.
 - `sync.rs`: A/V sync clock (extra delay steps of 20 ms, max 300 ms; video-only delay 40 ms).
 - `display_name.rs`: validated name (max 32 chars). `APP_VERSION` from Cargo.
@@ -107,14 +107,14 @@ README.md / README.pt-BR.md, SECURITY.md, PRIVACY.md, CODE_SIGNING.md
 - `update.rs`: `orbit-update.txt` manifest (version, file, sha256) signed with Ed25519, context `orbit-update-v1`.
 
 ### orbit-network
-- `protocol.rs`: `PROTOCOL_VERSION = 11`. Messages below (§6).
+- `protocol.rs`: `PROTOCOL_VERSION = 12`. Messages below (§6).
 - `framing.rs`: video header (stream, seq, pts, capture time, flags: keyframe / discontinuity / lite), audio header; max Opus packet 1275.
 - `endpoint.rs`: quinn endpoints; `public_endpoint` for internet rooms (Retry address validation, max_incoming 64, retry token 10 s).
 - `adapters.rs`: lists adapters, marks VPNs (radmin, tailscale, zerotier, hamachi, wireguard), `gateway_v4`.
 - `internet.rs`: `open(local_v4, v6) -> Opened`: UPnP IGD first (1 h lease, renewed every 20 min, plus IPv6 pinholes), NAT-PMP fallback (own client, port 5351). Random external port 49152–65535.
 
 ### orbit-session
-- `host.rs` (biggest file): admission (Hello → auth → Welcome / Reject), roster, approval of internet joiners (`Waiting`, 90 s timeout, max 3 pending), circuit breaker (30 public failures), max 8 public handshakes, internet invite cap 1 h, bans 24 h, resume window 120 s, keyframe requests (250 ms gap), presenter policy and handover, `point()` (rate 300 ms), per-viewer `ViewerStat`. Settings: `HostSettings { codecs, internet, saved, … }`. Events: `HostEvent` (Roster, Joined, Left, Stats, InviteChanged, StreamStarted/Stopped, Internet, JoinRequest…).
+- `host.rs` (biggest file): admission (Hello → auth → Welcome / Reject), roster, approval of internet joiners, or of everyone with `HostSettings.approve_all` (`Waiting`, 90 s timeout, max 3 pending), pointing allowed per stream (enforced by the host), rate-limited log lines when internet attempts arrive, circuit breaker (30 public failures), max 8 public handshakes, internet invite cap 1 h, bans 24 h, resume window 120 s, keyframe requests (250 ms gap), presenter policy and handover, `point()` (rate 300 ms), per-viewer `ViewerStat`. Settings: `HostSettings { codecs, internet, saved, … }`. Events: `HostEvent` (Roster, Joined, Left, Stats, InviteChanged, StreamStarted/Stopped, Internet, JoinRequest…).
 - `viewer.rs`: `connect_any` races the invite's addresses (300 ms stagger), reconnect backoff 0.5→8 s within 60 s, welcome timeout 6 s, approval wait 100 s; events (Waiting, Pointed…), `point()`, `room_codecs()`; uploads the guest's own screen.
 - `link.rs`: per-connection rate controller: "main" vs "lite" (low-res tile stream 600–12000 kbps), probing, cut cooldowns.
 - `sender.rs` (latency-bounded ordered send), `reorder.rs` (frame order, gap 2 s), `router.rs` (media to per-screen consumers).
@@ -164,7 +164,7 @@ WGC sessions for monitors and windows (3 pooled buffers), cursor toggle, yellow 
 | `update.rs` | checks GitHub releases on start and on demand, verifies the signed manifest, downloads and runs the installer |
 | `report.rs` | "Copiar relatório": system info plus log tail (48 KB / 250 lines), no secrets |
 | `shell.rs` | tray icon, global hotkey (Ctrl+Alt+O by default), single instance, notifications |
-| `system.rs` | firewall rule "Orbit", timer resolution, `keep_awake` (screen stays on while watching) |
+| `system.rs` | firewall rule "Orbit" (allowing also deletes every other inbound rule for the exe, e.g. block rules Windows leaves after a cancelled prompt), `firewall_issues()` (block rules, "block all inbound" on the current profile, third-party firewall via Security Center WMI; run off the UI thread), timer resolution, `keep_awake` |
 | `floating.rs` | picture-in-picture floating window |
 | `shortcuts.rs`, `sounds.rs`, `startup.rs`, `theme.rs`, `text.rs` (formatting, `initial`, `hue`), `i18n.rs`, `clipboard.rs` | small helpers |
 
@@ -180,12 +180,12 @@ Write UI text in pt-BR with `@tr("…")` (Slint) or `tr!("…")` (Rust; also wor
 
 ---
 
-## 6. Protocol (v11)
+## 6. Protocol (v12)
 
 Control messages are postcard-encoded on a QUIC control stream; media uses unidirectional streams with the `framing.rs` headers.
 
-- **Client → host**: `Hello { name, version, auth, codecs, … }`, `RequestKeyframe`, `Report(ViewerReport)`, `Subscribe([Subscription])` (max 16), `Present(Option<StreamInfo>)`, `UploadLimited`, `HandoverReady/Failed`, `Leave`, `Point { stream, u, v }`.
-- **Host → client**: `Welcome`, `Reject(BadCredentials | Expired | RoomFull | Removed | InvalidName | UnsupportedVersion | Denied …)`, `Roster([PeerInfo])`, `StreamStarted/Stopped`, `Demand`, `KeyframeRequest`, `PresentDenied/Stopped/Policy`, `RoomCodecs(CodecSet)`, `Removed`, `Closing`, `HandOver/HandoverCancel/Moved`, `Waiting`, `Pointed`.
+- **Client → host**: `Hello { name, version, auth, codecs, … }`, `RequestKeyframe`, `Report(ViewerReport)`, `Subscribe([Subscription])` (max 16), `Present(Option<StreamInfo>)`, `UploadLimited`, `HandoverReady/Failed`, `Leave`, `Point { stream, x, y }`, `AllowPointing(bool)`.
+- **Host → client**: `Welcome`, `Reject(BadCredentials | Expired | RoomFull | Removed | InvalidName | UnsupportedVersion | Denied …)`, `Roster([PeerInfo])`, `StreamStarted/Stopped`, `Demand`, `KeyframeRequest`, `PresentDenied/Stopped/Policy`, `RoomCodecs(CodecSet)`, `Removed`, `Closing`, `HandOver/HandoverCancel/Moved`, `Waiting`, `Pointed`, `Pointing { stream, allowed }`.
 - Limits: control message 16 KB, video frame 8 MB, 6 streams.
 - **Any change to messages bumps `PROTOCOL_VERSION`**, and the release notes then say that older versions can't join.
 
@@ -294,6 +294,8 @@ Applied to the **SignPath Foundation** (free for OSS; cert issued to "SignPath F
 | `audio capture running sources=… system=…` | audio started (system=true means device loopback) |
 | `system audio held back for a communication app app=…` / `system audio released` | the chat-app guard |
 | `pointer mark received …`, `pointer overlay …` | pointing. The overlay lines say whether exclusion is used or why it failed |
+| `internet join attempt reached Orbit` / `… answered the address check` | packets from outside arrive (if a friend tried and neither shows, the router or a firewall stops them) |
+| `firewall keeps Orbit out block_rule=… block_all=…`, `another firewall is active firewall=…` | firewall problems found at start |
 | `network rtt_ms … loss_pct … upload_limited` | link health |
 | `playback … decoded_fps … late … audio_buffer_ms … underruns` | viewer side health |
 
@@ -306,6 +308,7 @@ Applied to the **SignPath Foundation** (free for OSS; cert issued to "SignPath F
 - **0.19.4**: per-app audio on Windows 10 2004+ (probe), colored avatars (`Theme.avatars`, `text::hue`), Windows build in the log.
 - **0.19.5**: pointer overlay uses capture exclusion only on Windows 11 (on Windows 10 it showed as a black shape in the stream); this handbook.
 - **0.20.0** (protocol 11): `StreamInfo.marks_in_stream` so Windows 10 marks aren't shown twice; recycled frame buffers for tiles and own preview.
+- **0.21.0** (protocol 12): block pointing on your share (setting + room toggle, `AllowPointing`/`Pointing`), "Aprovar quem entrar" for private-network rooms, firewall diagnosis/repair (block rules, block-all, antivirus firewalls), internet attempt logging, solid red stop-sharing buttons (`ButtonKind.stop`, `IconButton.alert`), playback thread above normal priority.
 
 ## 13. Ideas not done yet
 Pop-out tile window, text-sharp mode (for code/text), intra-refresh, connection test before creating a room, screenshot of a tile, richer tray menu, winget package.

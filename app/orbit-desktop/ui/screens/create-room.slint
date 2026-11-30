@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Orbit, Screen } from "../state.slint";
 import { Icons } from "../widgets/icon.slint";
-import { Button, ButtonKind, Notice, Segmented, TextField, Toggle } from "../widgets/controls.slint";
+import { Button, ButtonKind, Notice, NoticeKind, Segmented, TextField, Toggle } from "../widgets/controls.slint";
 import { PageHeader, Section, Field, InlineField } from "../widgets/layout.slint";
 import { VideoFields } from "../widgets/video-fields.slint";
 import { AdapterPicker, AudioPicker, SourcePicker } from "../widgets/pickers.slint";
@@ -72,6 +72,11 @@ export component CreateRoomScreen inherits Rectangle {
                         }
                         AdapterPicker { }
                         if !(Orbit.internet-option && Orbit.create-internet == 1): InlineField {
+                            label: @tr("Aprovar quem entrar");
+                            helper: @tr("Cada pessoa nova só entra depois que você aceitar, mesmo com o convite. Bom para convite fixo ou se o convite vazar. Pela internet isso já é sempre assim.");
+                            Toggle { checked <=> Orbit.create-approve; }
+                        }
+                        if !(Orbit.internet-option && Orbit.create-internet == 1): InlineField {
                             label: @tr("Convite fixo");
                             helper: @tr("O convite não expira e continua o mesmo nas próximas salas, então dá para deixá-lo salvo no grupo. Só funciona pela rede privada; “Novo” troca o convite quando quiser.");
                             Toggle { checked <=> Orbit.create-fixed; }
@@ -81,7 +86,7 @@ export component CreateRoomScreen inherits Rectangle {
                             Text {
                                 text: Orbit.firewall-ok
                                     ? @tr("O Firewall do Windows já permite que seus amigos entrem.")
-                                    : @tr("Se seus amigos não conseguirem entrar, libere o Orbit no Firewall do Windows (a Radmin VPN costuma ser tratada como rede pública).");
+                                    : @tr("Se seus amigos não conseguirem entrar, libere o Orbit no Firewall do Windows (Radmin VPN e Wi-Fi costumam ser tratados como rede pública).");
                                 color: Theme.text-faint;
                                 font-size: Theme.text-xs;
                                 wrap: word-wrap;
@@ -99,6 +104,10 @@ export component CreateRoomScreen inherits Rectangle {
                                 font-size: Theme.text-s;
                                 vertical-alignment: center;
                             }
+                        }
+                        if Orbit.firewall-note != "": Notice {
+                            kind: Orbit.firewall-blocked ? NoticeKind.error : NoticeKind.info;
+                            text: Orbit.firewall-note;
                         }
                         HorizontalLayout {
                             alignment: start;

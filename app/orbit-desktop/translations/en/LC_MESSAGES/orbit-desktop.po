@@ -101,9 +101,6 @@ msgstr "Pick the network your friends will connect through. The room only accept
 msgid "O Firewall do Windows já permite que seus amigos entrem."
 msgstr "Windows Firewall already lets your friends in."
 
-msgid "Se seus amigos não conseguirem entrar, libere o Orbit no Firewall do Windows (a Radmin VPN costuma ser tratada como rede pública)."
-msgstr "If your friends cannot get in, allow Orbit through the Windows Firewall (Radmin VPN is usually treated as a public network)."
-
 msgid "Liberar no Firewall"
 msgstr "Allow through Firewall"
 
@@ -1479,9 +1476,6 @@ msgstr "Copy report"
 msgid "orbit://••••••••••••••••••••"
 msgstr "orbit://••••••••••••••••••••"
 
-msgid "quer entrar pela internet"
-msgstr "wants to join over the internet"
-
 msgid "Recusar"
 msgstr "Decline"
 
@@ -1710,9 +1704,6 @@ msgstr "Forget"
 msgid "Mostrar marcações na minha tela"
 msgstr "Show marks on my screen"
 
-msgid "Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. Ele não entra na transmissão."
-msgstr "When someone right-clicks your shared screen, a circle with their name shows on your monitor for 2 seconds. It never goes into the stream."
-
 msgid "Sala fixa salva"
 msgstr "Saved fixed room"
 
@@ -1799,3 +1790,45 @@ msgstr "left out: chat app on the same device"
 
 msgid "O som do PC voltou para a transmissão."
 msgstr "The PC's sound is back in the stream."
+
+msgid "Aprovar quem entrar"
+msgstr "Approve who joins"
+
+msgid "Cada pessoa nova só entra depois que você aceitar, mesmo com o convite. Bom para convite fixo ou se o convite vazar. Pela internet isso já é sempre assim."
+msgstr "Each new person only gets in after you accept, even with the invite. Good for a fixed invite or if the invite leaks. Over the internet it's always like this."
+
+msgid "Se seus amigos não conseguirem entrar, libere o Orbit no Firewall do Windows (Radmin VPN e Wi-Fi costumam ser tratados como rede pública)."
+msgstr "If your friends can't get in, allow Orbit through Windows Firewall (Radmin VPN and Wi-Fi are often treated as public networks)."
+
+msgid "Pela internet: o roteador aceitou, mas ninguém entra"
+msgstr "Over the internet: the router accepted, but nobody gets in"
+
+msgid "Quase sempre é um firewall no seu PC: o do Windows (Wi-Fi e Radmin costumam ser “rede pública”, e um “Cancelar” no aviso do Windows deixa uma regra de bloqueio) ou o do antivírus. Às vezes há um segundo roteador ou repetidor no caminho."
+msgstr "It's almost always a firewall on your PC: Windows' own (Wi-Fi and Radmin are often “public networks”, and a “Cancel” on Windows' prompt leaves a block rule) or your antivirus'. Sometimes there's a second router or a repeater in the way."
+
+msgid "Em Configurações > Rede, clique em “Liberar no Firewall” (isso também apaga bloqueios antigos). Se tiver antivírus com firewall, libere o Orbit nele. Com dois roteadores, ligue o UPnP no principal ou use VPN."
+msgstr "In Settings > Network, click “Allow through Firewall” (it also removes old blocks). If your antivirus has a firewall, allow Orbit there too. With two routers, turn on UPnP on the main one or use a VPN."
+
+msgid "Deixar apontarem na minha tela"
+msgstr "Let others point at my screen"
+
+msgid "Desligado, ninguém consegue marcar pontos na tela que você compartilha. Dá para mudar na sala enquanto compartilha."
+msgstr "When off, nobody can mark spots on the screen you share. You can change it in the room while sharing."
+
+msgid "Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. No Windows 11 ele não entra na transmissão; no Windows 10 vai junto, no mesmo lugar que todos já veem."
+msgstr "When someone right-clicks your shared screen, a circle with their name shows on your monitor for 2 seconds. On Windows 11 it stays out of the stream; on Windows 10 it goes along, in the same spot everyone already sees."
+
+msgid "quer entrar na sala"
+msgstr "wants to join the room"
+
+msgid "Deixar apontarem"
+msgstr "Allow pointing"
+
+msgid "{} não deixa apontar na tela dele."
+msgstr "{} doesn't allow pointing at their screen."
+
+msgid "Seu antivírus ({}) também tem firewall. Se seus amigos não conseguirem entrar, libere o Orbit nele também."
+msgstr "Your antivirus ({}) has a firewall too. If your friends can't get in, allow Orbit there as well."
+
+msgid "O Windows está bloqueando todas as conexões de entrada nesta rede, até as de apps liberados. Em Segurança do Windows > Firewall, desmarque “Bloquear todas as conexões de entrada” ou marque esta rede como privada."
+msgstr "Windows is blocking every incoming connection on this network, even for allowed apps. In Windows Security > Firewall, uncheck “Block all incoming connections” or mark this network as private."

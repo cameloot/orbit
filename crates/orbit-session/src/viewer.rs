@@ -121,6 +121,11 @@ pub enum ViewerEvent {
         x: u16,
         y: u16,
     },
+    /// The presenter of `stream` allowed or blocked pointing at it.
+    Pointing {
+        stream: u32,
+        allowed: bool,
+    },
     Ended(EndReason),
 }
 
@@ -134,6 +139,7 @@ enum Command {
     HandoverFailed,
     Leave,
     Point(u32, u16, u16),
+    AllowPointing(bool),
 }
 
 /// Cheap handle for decode/playback threads and the UI.
@@ -217,6 +223,15 @@ impl Uplink {
         u.limited.store(false, Ordering::Relaxed);
         *lock_link(&u.link) = upload_link(info);
         let _ = u.cmd.send(Command::Present(info));
+    }
+
+    /// Lets others point at the shared screen, or stops it (no restart).
+    pub fn allow_pointing(&self, allowed: bool) {
+        let u = &self.inner;
+        if let Some(i) = lock(&u.info).as_mut() {
+            i.pointing = allowed;
+        }
+        let _ = u.cmd.send(Command::AllowPointing(allowed));
     }
 
     pub fn send_video(&self, tier: Tier, frame: EncodedVideoFrame) {
@@ -557,6 +572,7 @@ async fn session(
                         Some(Command::HandoverReady(invite)) => ClientMessage::HandoverReady { invite },
                         Some(Command::HandoverFailed) => ClientMessage::HandoverFailed,
                         Some(Command::Point(stream, x, y)) => ClientMessage::Point { stream, x, y },
+                        Some(Command::AllowPointing(b)) => ClientMessage::AllowPointing(b),
                         Some(Command::Leave) | None => {
                             let _ = write_message(&mut send, &ClientMessage::Leave).await;
                             conn.close(CloseCode::Normal.varint(), b"bye");
@@ -660,6 +676,7 @@ async fn control_reader(
             }
             Ok(HostMessage::Moved { .. }) => return Some(EndReason::RoomClosed),
             Ok(HostMessage::Pointed { stream, from, x, y }) => on_event(ViewerEvent::Pointed { stream, from, x, y }),
+            Ok(HostMessage::Pointing { stream, allowed }) => on_event(ViewerEvent::Pointing { stream, allowed }),
             Ok(HostMessage::Removed) => return Some(EndReason::Removed),
             Ok(HostMessage::Closing) => return Some(EndReason::RoomClosed),
             Ok(HostMessage::Welcome { .. } | HostMessage::Reject(_) | HostMessage::Waiting) => return None,

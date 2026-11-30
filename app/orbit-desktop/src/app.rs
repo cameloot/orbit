@@ -492,6 +492,7 @@ impl App {
                 // Internet access is chosen every time, never carried over.
                 o.set_create_internet(0);
                 o.set_create_fixed(self.config.network.fixed_room);
+                o.set_create_approve(self.config.network.approve_joins);
                 o.set_internet_option(self.config.network.internet_option);
                 self.load_stream_form(
                     &ui,
@@ -606,6 +607,7 @@ impl App {
         o.set_fixed_room_saved(crate::fixed_room::exists(self));
         o.set_set_balance(f.balance);
         o.set_set_pointer_overlay(f.pointer_overlay);
+        o.set_set_allow_pointing(f.allow_pointing);
         o.set_remembered_volumes(self.config.playback.people_volume.len() as i32);
         o.set_settings_error(SharedString::new());
         o.set_settings_status(SharedString::new());
@@ -657,6 +659,7 @@ impl App {
             internet_option: o.get_set_internet_option(),
             balance: o.get_set_balance(),
             pointer_overlay: o.get_set_pointer_overlay(),
+            allow_pointing: o.get_set_allow_pointing(),
         };
         match forms::settings_from_form(&self.config, &form) {
             Ok(c) => {
@@ -673,6 +676,7 @@ impl App {
                             if let Some(stage) = crate::stage::stage_mut(self) {
                                 stage.set_balance(balance);
                             }
+                            crate::share::apply_pointing(self);
                         }
                         o.set_settings_error(SharedString::new());
                         o.set_settings_status(tr!("Configurações salvas.").into());
@@ -692,6 +696,12 @@ impl App {
         tr!("O Orbit transmite e reproduz somente no Windows.")
     }
 }
+
+#[cfg(windows)]
+const OTHER_FIREWALL_NOTE: &str =
+    "Seu antivírus ({}) também tem firewall. Se seus amigos não conseguirem entrar, libere o Orbit nele também.";
+#[cfg(windows)]
+const BLOCK_ALL_NOTE: &str = "O Windows está bloqueando todas as conexões de entrada nesta rede, até as de apps liberados. Em Segurança do Windows > Firewall, desmarque “Bloquear todas as conexões de entrada” ou marque esta rede como privada.";
 
 /// An invite currently on the clipboard, if any.
 fn clipboard_invite() -> Option<String> {
@@ -1143,6 +1153,35 @@ impl App {
         #[cfg(not(windows))]
         let ok = false;
         self.orbit_set(|o| o.set_firewall_ok(ok));
+        // The full rule walk takes a moment: off the UI thread.
+        #[cfg(windows)]
+        std::thread::spawn(|| {
+            let issues = crate::system::firewall_issues();
+            if issues.block_rule || issues.block_all {
+                tracing::info!(
+                    block_rule = issues.block_rule,
+                    block_all = issues.block_all,
+                    "firewall keeps Orbit out"
+                );
+            }
+            if let Some(other) = &issues.other {
+                tracing::info!(firewall = %other, "another firewall is active");
+            }
+            post(move |app| {
+                app.orbit_set(|o| {
+                    if issues.block_rule {
+                        o.set_firewall_ok(false);
+                    }
+                    let note = match (issues.block_all, &issues.other) {
+                        (true, _) => tr!(BLOCK_ALL_NOTE).to_string(),
+                        (false, Some(other)) => tr!(OTHER_FIREWALL_NOTE, other),
+                        (false, None) => String::new(),
+                    };
+                    o.set_firewall_note(note.into());
+                    o.set_firewall_blocked(issues.block_all);
+                });
+            });
+        });
         ok
     }
 
@@ -1671,6 +1710,13 @@ fn wire(o: &Orbit<'_>) {
         on!(o, on_clear_region, |app| crate::region::clear(app));
         on!(o, on_copy_report, |app| crate::report::copy(app));
         on!(o, on_point_tile, |app, id, x, y| crate::pointer::point_tile(app, id, x, y));
+        on!(o, on_allow_pointing_changed, |app, allowed| {
+            app.config.ui.allow_pointing = allowed;
+            app.persist();
+            app.orbit_set(|o| o.set_set_allow_pointing(allowed));
+            #[cfg(windows)]
+            crate::share::apply_pointing(app);
+        });
         on!(o, on_forget_fixed_room, |app| {
             crate::fixed_room::forget(app);
             app.orbit_set(|o| o.set_fixed_room_saved(false));

@@ -45,6 +45,10 @@ fn own_marks_in_stream(app: &mut App) -> bool {
 
 /// The user right-clicked tile `id` at (u, v), 0..1 across the picture.
 pub fn point_tile(app: &mut App, id: i32, u: f32, v: f32) {
+    if let Some(name) = stage_mut(app).and_then(|s| s.pointing_blocked(id).map(str::to_owned)) {
+        app.toast(tr!("{} não deixa apontar na tela dele.", name));
+        return;
+    }
     let (x, y) = (to_u16(u), to_u16(v));
     let me = tr!("Você").to_owned();
     match &app.mode {

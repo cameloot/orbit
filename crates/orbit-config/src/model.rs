@@ -195,6 +195,9 @@ pub struct NetworkConfig {
     pub internet_option: bool,
     /// Rooms keep the same invite ("sala fixa"), private network only.
     pub fixed_room: bool,
+    /// Every new participant needs the host's yes, on the private network
+    /// too (internet joins always do).
+    pub approve_joins: bool,
     /// A router mapping without expiry that a crash may have left open;
     /// removed on the next start.
     pub upnp_leftover: Option<u16>,
@@ -235,6 +238,7 @@ impl Default for NetworkConfig {
             allow_guest_sharing: true,
             internet_option: true,
             fixed_room: false,
+            approve_joins: false,
             upnp_leftover: None,
         }
     }
@@ -348,6 +352,8 @@ pub struct UiConfig {
     pub language: String,
     /// Marks others make on the screen you share also show on your monitor.
     pub show_pointer_overlay: bool,
+    /// Others may point at the screen you share.
+    pub allow_pointing: bool,
 }
 
 impl Default for UiConfig {
@@ -372,6 +378,7 @@ impl Default for UiConfig {
             sound_level: 1,
             language: "auto".into(),
             show_pointer_overlay: true,
+            allow_pointing: true,
         }
     }
 }

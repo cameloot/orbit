@@ -81,6 +81,13 @@ impl ShareSink {
         }
     }
 
+    fn allow_pointing(&self, allowed: bool) {
+        match self {
+            Self::Host(m) => m.allow_pointing(allowed),
+            Self::Guest(u) => u.allow_pointing(allowed),
+        }
+    }
+
     fn announce(&self, info: Option<StreamInfo>) {
         match (self, info) {
             (Self::Host(m), Some(i)) => m.start_stream(i),
@@ -335,6 +342,7 @@ pub fn start(app: &mut App) {
     let audio_kbps = app.config.audio.bitrate_kbps.kbps();
     let preview_on = app.config.ui.host_preview;
     let overlay_on = app.config.ui.show_pointer_overlay;
+    let pointing = app.config.ui.allow_pointing;
     let viewport = stage_mut(app).map(|s| (s.self_viewport.clone(), s.self_pool.clone()));
     let Some(sh) = share_mut(app) else { return };
     let Some(choice) = sh.choice.clone() else { return };
@@ -440,6 +448,7 @@ pub fn start(app: &mut App) {
         profile: choice.video.profile,
         audio: sh.audio.is_some().then_some(AudioFormat::CONTENT),
         marks_in_stream: sh.marks_in_stream,
+        pointing,
     }));
     tracing::info!(w = active.width, h = active.height, fps = active.fps, encoder = %active.encoder.name, codec = ?active.codec, "sharing started");
     if let Some(stage) = stage_mut(app) {
@@ -502,6 +511,16 @@ pub fn toggle(app: &mut App) {
         start(app);
     } else {
         open_settings(app);
+    }
+}
+
+/// Applies the "others may point at my screen" choice to a live share.
+pub fn apply_pointing(app: &mut App) {
+    let allowed = app.config.ui.allow_pointing;
+    if let Some(sh) = share_mut(app)
+        && sh.live()
+    {
+        sh.sink.allow_pointing(allowed);
     }
 }
 

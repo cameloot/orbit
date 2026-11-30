@@ -311,6 +311,12 @@ fn on_event(app: &mut App, e: ViewerEvent) {
             crate::pointer::pointed(app, stream, from, x, y);
             return;
         }
+        ViewerEvent::Pointing { stream, allowed } => {
+            if let Some(stage) = crate::stage::stage_mut(app) {
+                stage.set_pointing(stream, allowed);
+            }
+            return;
+        }
         ViewerEvent::HandOver { address } => return take_over(app, address),
         ViewerEvent::HandoverCancel => {
             v.takeover = None; // closes the room opened for it

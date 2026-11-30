@@ -19,10 +19,14 @@ pub fn allow_through_firewall() -> bool {
     if exe.contains('"') {
         return false;
     }
-    // Delete first so repeated clicks never stack duplicate rules.
+    // Delete first so repeated clicks never stack duplicate rules. Every
+    // other inbound rule for this exe goes too: when Windows' own prompt was
+    // cancelled on a public network (often Wi-Fi), it leaves block rules,
+    // and a block rule beats any allow rule.
     let params = format!(
         "/c netsh advfirewall firewall delete rule name=\"{LEGACY_RULE}\" & \
          netsh advfirewall firewall delete rule name=\"{RULE_NAME}\" & \
+         netsh advfirewall firewall delete rule name=all dir=in program=\"{exe}\" & \
          netsh advfirewall firewall add rule name=\"{RULE_NAME}\" dir=in action=allow \
          program=\"{exe}\" protocol=UDP profile=any enable=yes"
     );
@@ -55,6 +59,134 @@ pub fn firewall_allowed() -> bool {
         let same_exe =
             rule.ApplicationName().is_ok_and(|a| a.to_string().eq_ignore_ascii_case(&exe.display().to_string()));
         enabled && same_exe
+    }
+}
+
+/// What else in Windows Firewall keeps friends out, beyond Orbit's own rule.
+#[derive(Debug, Default, Clone)]
+pub struct FirewallIssues {
+    /// An enabled inbound block rule for this exe (left by Windows' prompt).
+    pub block_rule: bool,
+    /// A current network profile blocks every inbound connection, allowed
+    /// apps included ("Block all incoming connections").
+    pub block_all: bool,
+    /// Another firewall (usually an antivirus suite) is registered with
+    /// Windows; it has its own rules that Orbit can't see or change.
+    pub other: Option<String>,
+}
+
+/// Walks all firewall rules (slower than [`firewall_allowed`]: run it off
+/// the UI thread).
+pub fn firewall_issues() -> FirewallIssues {
+    use windows::Win32::NetworkManagement::WindowsFirewall::{
+        INetFwPolicy2, INetFwRule, NET_FW_ACTION_BLOCK, NET_FW_PROFILE_TYPE2, NET_FW_RULE_DIR_IN, NetFwPolicy2,
+    };
+    use windows::Win32::System::Com::IDispatch;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+    use windows::Win32::System::Ole::IEnumVARIANT;
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::core::Interface;
+    let mut out = FirewallIssues { other: third_party_firewall(), ..Default::default() };
+    let Ok(exe) = std::env::current_exe() else { return out };
+    let exe = exe.display().to_string();
+    // SAFETY: COM calls on interfaces owned here, on a thread initialized
+    // for COM first; every VARIANT is owned and dropped by Rust.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(policy) = CoCreateInstance::<_, INetFwPolicy2>(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER) else {
+            return out;
+        };
+        let current = policy.CurrentProfileTypes().unwrap_or(0);
+        for bit in [1, 2, 4] {
+            let p = NET_FW_PROFILE_TYPE2(bit);
+            if current & bit != 0
+                && policy.get_FirewallEnabled(p).is_ok_and(|b| b.as_bool())
+                && policy.get_BlockAllInboundTraffic(p).is_ok_and(|b| b.as_bool())
+            {
+                out.block_all = true;
+            }
+        }
+        let Some(list) =
+            policy.Rules().ok().and_then(|r| r._NewEnum().ok()).and_then(|e| e.cast::<IEnumVARIANT>().ok())
+        else {
+            return out;
+        };
+        loop {
+            let mut v = [VARIANT::default()];
+            let mut got = 0u32;
+            if list.Next(&mut v, &mut got).is_err() || got == 0 {
+                break;
+            }
+            let Some(rule) = IDispatch::try_from(&v[0]).ok().and_then(|d| d.cast::<INetFwRule>().ok()) else {
+                continue;
+            };
+            let applies = rule.Enabled().is_ok_and(|e| e.as_bool())
+                && rule.Direction().is_ok_and(|d| d == NET_FW_RULE_DIR_IN)
+                && rule.Action().is_ok_and(|a| a == NET_FW_ACTION_BLOCK)
+                // UDP (17) or any protocol (256).
+                && rule.Protocol().is_ok_and(|p| p == 17 || p == 256)
+                && rule.ApplicationName().is_ok_and(|a| a.to_string().eq_ignore_ascii_case(&exe));
+            if applies {
+                out.block_rule = true;
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Name of a firewall other than Windows' own, as Windows Security Center
+/// lists it (antivirus suites register there).
+fn third_party_firewall() -> Option<String> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::System::Wmi::{
+        IWbemClassObject, IWbemLocator, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
+        WbemLocator,
+    };
+    use windows::core::BSTR;
+    // SAFETY: COM/WMI calls on interfaces owned here, on a thread initialized
+    // for COM first; VARIANTs are owned and dropped by Rust.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER).ok()?;
+        let services = locator
+            .ConnectServer(
+                &BSTR::from("ROOT\\SecurityCenter2"),
+                &BSTR::new(),
+                &BSTR::new(),
+                &BSTR::new(),
+                0,
+                &BSTR::new(),
+                None,
+            )
+            .ok()?;
+        let rows = services
+            .ExecQuery(
+                &BSTR::from("WQL"),
+                &BSTR::from("SELECT displayName FROM FirewallProduct"),
+                WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+                None,
+            )
+            .ok()?;
+        let mut names = Vec::new();
+        loop {
+            let mut row: [Option<IWbemClassObject>; 1] = [None];
+            let mut got = 0u32;
+            if rows.Next(WBEM_INFINITE, &mut row, &mut got).is_err() || got == 0 {
+                break;
+            }
+            let Some(obj) = row[0].take() else { break };
+            let mut v = VARIANT::default();
+            if obj.Get(windows::core::w!("displayName"), 0, &mut v, None, None).is_ok() {
+                let name = v.to_string();
+                // Windows' own firewall isn't listed here, but be safe.
+                if !name.is_empty() && !name.to_lowercase().contains("windows") {
+                    names.push(name.chars().take(60).collect::<String>());
+                }
+            }
+        }
+        (!names.is_empty()).then(|| names.join(", "))
     }
 }
 

@@ -105,6 +105,7 @@ pub struct SettingsForm {
     pub internet_option: bool,
     pub balance: bool,
     pub pointer_overlay: bool,
+    pub allow_pointing: bool,
 }
 
 pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
@@ -129,6 +130,7 @@ pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
         internet_option: config.network.internet_option,
         balance: config.playback.balance,
         pointer_overlay: config.ui.show_pointer_overlay,
+        allow_pointing: config.ui.allow_pointing,
     }
 }
 
@@ -163,6 +165,7 @@ pub fn settings_from_form(base: &AppConfig, form: &SettingsForm) -> Result<AppCo
     cfg.network.internet_option = form.internet_option;
     cfg.playback.balance = form.balance;
     cfg.ui.show_pointer_overlay = form.pointer_overlay;
+    cfg.ui.allow_pointing = form.allow_pointing;
     if let Some(l) = pick(&LatencyMode::ALL, form.latency) {
         cfg.playback.latency = l;
     }

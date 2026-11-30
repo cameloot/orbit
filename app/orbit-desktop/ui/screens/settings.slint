@@ -276,8 +276,13 @@ export component SettingsScreen inherits Rectangle {
                                 }
                             }
                             InlineField {
+                                label: @tr("Deixar apontarem na minha tela");
+                                helper: @tr("Desligado, ninguém consegue marcar pontos na tela que você compartilha. Dá para mudar na sala enquanto compartilha.");
+                                Toggle { checked <=> Orbit.set-allow-pointing; }
+                            }
+                            InlineField {
                                 label: @tr("Mostrar marcações na minha tela");
-                                helper: @tr("Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. Ele não entra na transmissão.");
+                                helper: @tr("Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. No Windows 11 ele não entra na transmissão; no Windows 10 vai junto, no mesmo lugar que todos já veem.");
                                 Toggle { checked <=> Orbit.set-pointer-overlay; }
                             }
                         }
@@ -341,6 +346,10 @@ export component SettingsScreen inherits Rectangle {
                                     kind: ButtonKind.secondary;
                                     clicked => { Orbit.allow-firewall(); }
                                 }
+                            }
+                            if Orbit.firewall-note != "": Notice {
+                                kind: Orbit.firewall-blocked ? NoticeKind.error : NoticeKind.info;
+                                text: Orbit.firewall-note;
                             }
                             if Orbit.fixed-room-saved: InlineField {
                                 label: @tr("Sala fixa salva");

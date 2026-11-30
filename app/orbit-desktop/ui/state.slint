@@ -201,6 +201,7 @@ export global Orbit {
     in-out property <int> create-internet;
     // "Convite fixo" (private network rooms).
     in-out property <bool> create-fixed;
+    in-out property <bool> create-approve;
     // A fixed room is saved on this PC (Configurações › Rede).
     in property <bool> fixed-room-saved;
     callback forget-fixed-room();
@@ -322,6 +323,9 @@ export global Orbit {
     callback update-dismiss();
     // Windows Firewall lets Orbit receive connections.
     in property <bool> firewall-ok;
+    // Something beyond Orbit's rule blocks incoming connections.
+    in property <string> firewall-note;
+    in property <bool> firewall-blocked;
     in-out property <bool> firewall-prompt;
     callback firewall-answer(bool);
     in-out property <bool> help-open;
@@ -345,6 +349,9 @@ export global Orbit {
     in-out property <bool> set-internet-option: true;
     in-out property <bool> set-balance: true;
     in-out property <bool> set-pointer-overlay: true;
+    in-out property <bool> set-allow-pointing: true;
+    // Room toggle: applies (and saves) right away.
+    callback allow-pointing-changed(bool);
     in property <int> remembered-volumes;
     callback forget-volumes();
     callback toggle-share();

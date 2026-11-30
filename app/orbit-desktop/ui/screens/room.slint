@@ -110,6 +110,7 @@ component ParticipantRow inherits Rectangle {
             stop-btn := IconButton {
                 icon: Icons.stop;
                 tooltip: @tr("Parar o compartilhamento desta pessoa");
+                icon-color: Theme.danger;
                 size: 26px;
                 opacity: root.hot ? 1 : 0;
                 clicked => { root.stop-sharing(); }
@@ -308,7 +309,7 @@ component JoinRequestCard inherits Rectangle {
                 overflow: elide;
             }
             Text {
-                text: @tr("quer entrar pela internet");
+                text: @tr("quer entrar na sala");
                 color: Theme.text-muted;
                 font-size: Theme.text-s;
                 overflow: elide;
@@ -483,8 +484,8 @@ component Controls inherits HorizontalLayout {
     if Orbit.room.can-share && !root.slim: VerticalLayout {
         alignment: center;
         IconButton {
-            icon: Icons.share-screen;
-            icon-color: Orbit.room.live ? Theme.danger : Theme.text-muted;
+            icon: Orbit.room.live ? Icons.stop : Icons.share-screen;
+            alert: Orbit.room.live;
             tooltip: Orbit.room.live ? @tr("Parar de compartilhar sua tela ({})", Orbit.keys[3]) : @tr("Compartilhar sua tela ({})", Orbit.keys[3]);
             clicked => { Orbit.toggle-share(); }
         }
@@ -1514,10 +1515,24 @@ export component RoomScreen inherits Rectangle {
                             active: Orbit.room.audio-active;
                             level: Orbit.room.audio-level;
                         }
+                        if Orbit.room.live: HorizontalLayout {
+                            spacing: Theme.space-2;
+                            Text {
+                                text: @tr("Deixar apontarem");
+                                color: Theme.text-muted;
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Toggle {
+                                checked <=> Orbit.set-allow-pointing;
+                                toggled(b) => { Orbit.allow-pointing-changed(b); }
+                            }
+                        }
                         if Orbit.room.can-share: Button {
                             text: Orbit.room.busy ? @tr("Aguarde…") : Orbit.room.live ? @tr("Parar de compartilhar") : @tr("Compartilhar minha tela");
                             icon: Orbit.room.live ? Icons.stop : Icons.share-screen;
-                            kind: Orbit.room.live ? ButtonKind.secondary : ButtonKind.primary;
+                            kind: Orbit.room.live ? ButtonKind.stop : ButtonKind.primary;
                             enabled: !Orbit.room.busy;
                             clicked => { Orbit.toggle-share(); }
                         }

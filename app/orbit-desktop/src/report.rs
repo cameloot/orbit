@@ -61,6 +61,14 @@ fn build(app: &mut App) -> String {
     }
     let _ = writeln!(r, "Public IPv6 on this PC: {}", orbit_network::internet::route_source_v6().is_some());
     let _ = writeln!(r, "Firewall rule: {}", crate::system::firewall_allowed());
+    let fw = crate::system::firewall_issues();
+    let _ = writeln!(
+        r,
+        "Firewall: block rule {}, block all inbound {}, other firewall {}",
+        fw.block_rule,
+        fw.block_all,
+        fw.other.as_deref().unwrap_or("none")
+    );
 
     let c = &app.config;
     let _ = writeln!(

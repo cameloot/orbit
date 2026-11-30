@@ -344,6 +344,19 @@ impl Stage {
         self.order.contains(&id)
     }
 
+    /// Its presenter allowed or blocked pointing at it.
+    pub fn set_pointing(&mut self, id: u32, allowed: bool) {
+        if let Some(s) = self.screens.get_mut(&id) {
+            s.info.pointing = allowed;
+        }
+    }
+
+    /// Someone else's screen that can't be pointed at: its presenter's name.
+    pub fn pointing_blocked(&self, id: i32) -> Option<&str> {
+        let s = self.screens.get(&u32::try_from(id).ok()?)?;
+        (!s.info.pointing).then_some(s.name.as_str())
+    }
+
     /// Someone else's screen whose pointer marks arrive inside the picture.
     pub fn marks_in_stream(&self, id: i32) -> bool {
         id >= 0 && self.screens.get(&(id as u32)).is_some_and(|s| s.info.marks_in_stream)
