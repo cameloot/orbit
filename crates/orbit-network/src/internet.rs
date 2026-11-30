@@ -3,7 +3,7 @@
 //! Nothing here runs unless the host asked for it. The pieces:
 //! - which local addresses face the internet (the route to a public address,
 //!   found without sending anything),
-//! - a UPnP port mapping on the home router for IPv4, always with a lease,
+//! - a UPnP, PCP or NAT-PMP port mapping on the home router for IPv4,
 //!   renewed while the room lives and deleted when it closes,
 //! - an IPv6 firewall pinhole on the router when it offers one (IGDv2).
 //!
@@ -12,15 +12,19 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use igd_next::{AddPortError, Gateway, PortMappingProtocol, SearchOptions};
 
+mod pcp;
+
 /// Lease asked from the router. Renewed well before it runs out, so a
 /// crashed Orbit leaves nothing open for longer than this.
 pub const LEASE: Duration = Duration::from_secs(60 * 60);
-/// How often a live mapping is renewed.
-pub const RENEW_EVERY: Duration = Duration::from_secs(20 * 60);
+/// Upper bound on how long to wait before renewing a live lease.
+const RENEW_EVERY: Duration = Duration::from_secs(20 * 60);
+const RENEW_RETRY: Duration = Duration::from_secs(5);
 const SEARCH_TIMEOUT: Duration = Duration::from_millis(2_500);
 const DESCRIPTION: &str = "Orbit";
 
@@ -100,32 +104,52 @@ fn search_options(local: Ipv4Addr) -> SearchOptions {
 }
 
 /// How the router was asked.
-#[derive(Clone)]
 enum Via {
     Upnp(Box<Gateway>),
-    /// NAT-PMP (RFC 6886; PCP routers answer it too), at the gateway.
+    Pcp { gateway: Ipv4Addr, nonce: [u8; 12] },
     NatPmp(Ipv4Addr),
 }
 
 /// What the router gave us.
-#[derive(Clone)]
-pub struct Mapping {
+struct Mapping {
     via: Via,
     local: SocketAddrV4,
-    /// Port opened on the router (may differ from ours when ours was taken).
-    pub external_port: u16,
     /// The router's public address and the mapped port.
-    pub public: Option<SocketAddrV4>,
+    public: SocketAddrV4,
     /// The router only accepts mappings without expiry: delete it on close
     /// and on the next start after a crash.
-    pub permanent: bool,
-    pinhole: Option<u16>,
+    permanent: bool,
+    next_renewal: Option<Instant>,
+    valid_until: Option<Instant>,
+}
+
+struct Pinhole {
+    gateway: igd_next::Ipv6FirewallGateway,
+    local: SocketAddrV6,
+    id: u16,
+    next_renewal: Instant,
+    valid_until: Instant,
+}
+
+#[derive(Clone)]
+pub struct RouterAccess(Arc<Mutex<Option<Leases>>>);
+
+struct Leases {
+    ipv4: Option<Mapping>,
+    ipv6: Option<Pinhole>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AccessStatus {
+    pub ipv4: Option<SocketAddrV4>,
+    pub ipv6_opened: bool,
+    pub permanent_port: Option<u16>,
 }
 
 /// Outcome of asking the router.
-pub enum Opened {
+enum Opened {
     Mapped(Box<Mapping>),
-    /// The router has neither UPnP nor NAT-PMP (or they're off).
+    /// No supported port mapping protocol answered.
     NoGateway,
     /// The router is itself behind another NAT (CGNAT): mapping is useless.
     NotPublic,
@@ -133,31 +157,72 @@ pub enum Opened {
     Refused,
 }
 
-/// Asks the router for an IPv4 mapping to `local` (and an IPv6 pinhole to
-/// `v6` if the router can): UPnP first, then NAT-PMP. Blocks for a few
-/// seconds at most.
-pub fn open(local: SocketAddrV4, v6: Option<SocketAddrV6>) -> Opened {
-    match open_upnp(local, v6) {
-        Opened::NoGateway | Opened::Refused => {}
-        done => return done,
+pub fn open(local: Option<SocketAddrV4>, v6: Option<SocketAddrV6>) -> (RouterAccess, bool) {
+    let ipv6 = v6.and_then(|addr| open_ipv6(addr, local.map(|a| *a.ip()).or_else(route_source_v4)));
+    let opened = local.map_or(Opened::NoGateway, open_ipv4);
+    let cgnat = matches!(opened, Opened::NotPublic);
+    let ipv4 = match opened {
+        Opened::Mapped(mapping) => Some(*mapping),
+        _ => None,
+    };
+    (RouterAccess(Arc::new(Mutex::new(Some(Leases { ipv4, ipv6 })))), cgnat)
+}
+
+fn open_ipv6(local: SocketAddrV6, v4: Option<Ipv4Addr>) -> Option<Pinhole> {
+    if let Some(v4) = v4
+        && let Ok(gateway) = igd_next::search_ipv6_firewall_gateway(search_options(v4))
+        && let Some(pinhole) = Pinhole::open(gateway, local)
+    {
+        return Some(pinhole);
     }
-    let Some(gw) = crate::gateway_v4(*local.ip()) else { return Opened::NoGateway };
+    let scope = crate::adapters::interface_v6(*local.ip())?;
+    let mut options = SearchOptions::ipv6(scope);
+    options.timeout = Some(SEARCH_TIMEOUT);
+    options.single_search_timeout = Some(SEARCH_TIMEOUT);
+    Pinhole::open(igd_next::search_ipv6_firewall_gateway(options).ok()?, local)
+}
+
+fn open_ipv4(local: SocketAddrV4) -> Opened {
+    let upnp = open_upnp(local);
+    if matches!(upnp, Opened::Mapped(_)) {
+        return upnp;
+    }
+    let Some(gw) = crate::gateway_v4(*local.ip()) else { return upnp };
+    let mut not_public = matches!(upnp, Opened::NotPublic);
+    if let Ok(nonce) = orbit_security::random_bytes::<12>()
+        && let Some((public, granted)) = pcp::map(local, gw, nonce, None, LEASE.as_secs() as u32)
+    {
+        if is_public_v4(*public.ip()) {
+            tracing::info!("PCP mapping opened");
+            return Opened::Mapped(Box::new(Mapping {
+                via: Via::Pcp { gateway: gw, nonce },
+                local,
+                public,
+                permanent: false,
+                next_renewal: Some(next_renewal(granted)),
+                valid_until: Some(lease_end(granted)),
+            }));
+        }
+        let _ = pcp::map(local, gw, nonce, Some(public), 0);
+        not_public = true;
+    }
     match natpmp::external(local, gw) {
-        None => Opened::NoGateway,
+        None if not_public => Opened::NotPublic,
+        None => upnp,
         Some(ext) if !is_public_v4(ext) => {
             tracing::info!("router is behind another NAT; not mapping");
             Opened::NotPublic
         }
         Some(ext) => match natpmp::map(local, gw, local.port(), LEASE.as_secs() as u32) {
-            Some((port, _)) => {
+            Some((port, granted)) => {
                 tracing::info!("NAT-PMP mapping opened");
                 Opened::Mapped(Box::new(Mapping {
                     via: Via::NatPmp(gw),
                     local,
-                    external_port: port,
-                    public: Some(SocketAddrV4::new(ext, port)),
+                    public: SocketAddrV4::new(ext, port),
                     permanent: false,
-                    pinhole: None,
+                    next_renewal: Some(next_renewal(granted)),
+                    valid_until: Some(lease_end(granted)),
                 }))
             }
             None => Opened::Refused,
@@ -165,7 +230,7 @@ pub fn open(local: SocketAddrV4, v6: Option<SocketAddrV6>) -> Opened {
     }
 }
 
-fn open_upnp(local: SocketAddrV4, v6: Option<SocketAddrV6>) -> Opened {
+fn open_upnp(local: SocketAddrV4) -> Opened {
     let gateway = match igd_next::search_gateway(search_options(*local.ip())) {
         Ok(g) => g,
         Err(e) => {
@@ -206,70 +271,159 @@ fn open_upnp(local: SocketAddrV4, v6: Option<SocketAddrV6>) -> Opened {
             Err(()) => return Opened::Refused,
         },
     };
-    let pinhole = v6.and_then(|v6| {
-        let id = gateway.add_pinhole(PortMappingProtocol::UDP, v6, lease).ok()?;
-        tracing::info!("IPv6 pinhole opened");
-        Some(id)
-    });
     tracing::info!(permanent, "UPnP mapping opened");
     Opened::Mapped(Box::new(Mapping {
-        public: Some(SocketAddrV4::new(external, external_port)),
+        public: SocketAddrV4::new(external, external_port),
         via: Via::Upnp(Box::new(gateway)),
         local,
-        external_port,
         permanent,
-        pinhole,
+        next_renewal: (!permanent).then(|| Instant::now() + RENEW_EVERY),
+        valid_until: (!permanent).then(|| lease_end(lease)),
     }))
 }
 
-impl Mapping {
-    pub fn has_pinhole(&self) -> bool {
-        self.pinhole.is_some()
+impl Pinhole {
+    fn open(gateway: igd_next::Ipv6FirewallGateway, local: SocketAddrV6) -> Option<Self> {
+        let id = gateway.add_pinhole(PortMappingProtocol::UDP, local, LEASE.as_secs() as u32).ok()?;
+        tracing::info!("IPv6 pinhole opened");
+        Some(Self {
+            gateway,
+            local,
+            id,
+            next_renewal: Instant::now() + RENEW_EVERY,
+            valid_until: lease_end(LEASE.as_secs() as u32),
+        })
     }
 
-    /// Extends the lease (re-adding the same mapping is how both renew).
-    pub fn renew(&self) {
-        if self.permanent {
-            return;
+    fn renew(&mut self) {
+        use igd_next::PinholeError;
+
+        let lease = LEASE.as_secs() as u32;
+        let renewed = match self.gateway.update_pinhole(self.id, lease) {
+            Err(PinholeError::NoSuchEntry) => {
+                self.valid_until = Instant::now();
+                self.gateway.add_pinhole(PortMappingProtocol::UDP, self.local, lease).map(|id| self.id = id)
+            }
+            result => result,
+        };
+        self.next_renewal = Instant::now() + RENEW_EVERY;
+        match renewed {
+            Ok(()) => self.valid_until = lease_end(lease),
+            Err(e) => {
+                tracing::info!(error = %e, "IPv6 pinhole renewal failed");
+                self.next_renewal = Instant::now() + RENEW_RETRY;
+            }
         }
+    }
+}
+
+fn next_renewal(granted: u32) -> Instant {
+    Instant::now() + RENEW_EVERY.min(Duration::from_secs(u64::from(granted)) / 2)
+}
+
+fn lease_end(granted: u32) -> Instant {
+    Instant::now() + Duration::from_secs(u64::from(granted))
+}
+
+impl Mapping {
+    fn renew(&mut self) {
+        self.next_renewal = Some(Instant::now() + RENEW_RETRY);
         let lease = LEASE.as_secs() as u32;
         match &self.via {
             Via::Upnp(g) => {
                 if let Err(e) =
-                    g.add_port(PortMappingProtocol::UDP, self.external_port, self.local.into(), lease, DESCRIPTION)
+                    g.add_port(PortMappingProtocol::UDP, self.public.port(), self.local.into(), lease, DESCRIPTION)
                 {
                     tracing::info!(error = %e, "UPnP renewal failed");
-                }
-                if let Some(id) = self.pinhole {
-                    let _ = g.update_pinhole(id, lease);
-                }
-            }
-            Via::NatPmp(gw) => {
-                if natpmp::map(self.local, *gw, self.local.port(), lease).is_none() {
-                    tracing::info!("NAT-PMP renewal failed");
+                } else {
+                    self.next_renewal = Some(Instant::now() + RENEW_EVERY);
+                    self.valid_until = Some(lease_end(lease));
                 }
             }
+            Via::Pcp { gateway, nonce } => match pcp::map(self.local, *gateway, *nonce, Some(self.public), lease) {
+                Some((public, granted)) => {
+                    self.public = public;
+                    self.next_renewal = Some(next_renewal(granted));
+                    self.valid_until = Some(lease_end(granted));
+                }
+                None => tracing::info!("PCP renewal failed"),
+            },
+            Via::NatPmp(gw) => match natpmp::map(self.local, *gw, self.public.port(), lease) {
+                Some((port, granted)) => {
+                    self.public.set_port(port);
+                    self.next_renewal = Some(next_renewal(granted));
+                    self.valid_until = Some(lease_end(granted));
+                }
+                None => tracing::info!("NAT-PMP renewal failed"),
+            },
         }
     }
 
-    /// Deletes the mapping on a background thread; see [`wait_cleanups`].
+    fn close(self) {
+        match &self.via {
+            Via::Upnp(g) => {
+                if let Err(e) = g.remove_port(PortMappingProtocol::UDP, self.public.port()) {
+                    tracing::info!(error = %e, "UPnP mapping removal failed");
+                }
+            }
+            Via::Pcp { gateway, nonce } => {
+                let _ = pcp::map(self.local, *gateway, *nonce, Some(self.public), 0);
+            }
+            Via::NatPmp(gw) => {
+                let _ = natpmp::map(self.local, *gw, self.local.port(), 0);
+            }
+        }
+    }
+}
+
+impl RouterAccess {
+    pub fn status(&self) -> Option<AccessStatus> {
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let leases = state.as_ref()?;
+        Some(AccessStatus {
+            ipv4: leases
+                .ipv4
+                .as_ref()
+                .filter(|m| m.valid_until.is_none_or(|expiry| expiry > Instant::now()) && is_public_v4(*m.public.ip()))
+                .map(|m| m.public),
+            ipv6_opened: leases.ipv6.as_ref().is_some_and(|p| p.valid_until > Instant::now()),
+            permanent_port: leases.ipv4.as_ref().filter(|m| m.permanent).map(|m| m.public.port()),
+        })
+    }
+
+    pub fn renew_after(&self) -> Option<Duration> {
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let leases = state.as_ref()?;
+        let ipv4 = leases.ipv4.as_ref().and_then(|m| m.next_renewal);
+        let ipv6 = leases.ipv6.as_ref().map(|p| p.next_renewal);
+        ipv4.into_iter().chain(ipv6).min().map(|at| at.saturating_duration_since(Instant::now()))
+    }
+
+    pub fn renew(&self) {
+        let mut state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(leases) = state.as_mut() else { return };
+        if let Some(mapping) = &mut leases.ipv4
+            && mapping.next_renewal.is_some_and(|at| at <= Instant::now())
+        {
+            mapping.renew();
+        }
+        if let Some(pinhole) = &mut leases.ipv6
+            && pinhole.next_renewal <= Instant::now()
+        {
+            pinhole.renew();
+        }
+    }
+
     pub fn close(self) {
         CLEANUPS.fetch_add(1, Ordering::SeqCst);
-        let spawned = std::thread::Builder::new().name("orbit-upnp-close".into()).spawn(move || {
-            match &self.via {
-                Via::Upnp(g) => {
-                    if let Some(id) = self.pinhole {
-                        let _ = g.remove_pinhole(id);
-                    }
-                    match g.remove_port(PortMappingProtocol::UDP, self.external_port) {
-                        Ok(()) => tracing::info!("UPnP mapping removed"),
-                        Err(e) => tracing::info!(error = %e, "UPnP mapping removal failed"),
-                    }
+        let spawned = std::thread::Builder::new().name("orbit-router-close".into()).spawn(move || {
+            let leases = self.0.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(leases) = leases {
+                if let Some(pinhole) = leases.ipv6 {
+                    let _ = pinhole.gateway.remove_pinhole(pinhole.id);
                 }
-                Via::NatPmp(gw) => {
-                    // Lifetime 0 deletes the mapping.
-                    let _ = natpmp::map(self.local, *gw, self.local.port(), 0);
-                    tracing::info!("NAT-PMP mapping removed");
+                if let Some(mapping) = leases.ipv4 {
+                    mapping.close();
                 }
             }
             CLEANUPS.fetch_sub(1, Ordering::SeqCst);
@@ -316,16 +470,17 @@ mod natpmp {
 
     /// Maps UDP `port` for `lifetime` seconds (0 deletes). Returns the
     /// external port and the granted lifetime.
-    pub fn map(local: SocketAddrV4, gw: Ipv4Addr, port: u16, lifetime: u32) -> Option<(u16, u32)> {
+    pub fn map(local: SocketAddrV4, gw: Ipv4Addr, suggested: u16, lifetime: u32) -> Option<(u16, u32)> {
         let mut req = [0u8; 12];
         req[1] = 1;
-        req[4..6].copy_from_slice(&port.to_be_bytes());
-        req[6..8].copy_from_slice(&(if lifetime == 0 { 0 } else { port }).to_be_bytes());
+        req[4..6].copy_from_slice(&local.port().to_be_bytes());
+        req[6..8].copy_from_slice(&(if lifetime == 0 { 0 } else { suggested }).to_be_bytes());
         req[8..12].copy_from_slice(&lifetime.to_be_bytes());
         let r = ask(local, gw, &req, 16)?;
         let external = u16::from_be_bytes([r[10], r[11]]);
         let granted = u32::from_be_bytes([r[12], r[13], r[14], r[15]]);
-        (lifetime == 0 || external != 0).then_some((external, granted))
+        (r[8..10] == local.port().to_be_bytes() && (lifetime == 0 || (external != 0 && granted != 0)))
+            .then_some((external, granted))
     }
 }
 

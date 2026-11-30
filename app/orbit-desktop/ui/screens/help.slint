@@ -132,12 +132,12 @@ export component HelpDialog inherits Rectangle {
                     Problem {
                         title: @tr("“Não deu para abrir pela internet: CGNAT”");
                         cause: @tr("Sua operadora divide um mesmo IP entre vários clientes, então ninguém de fora chega até o seu roteador.");
-                        fix: @tr("Use a VPN (Radmin ou Tailscale, ambos grátis). Outra saída: pedir IP público (ou “IP fixo”) à operadora; algumas liberam sem custo. Se o amigo tiver IPv6, pode funcionar mesmo assim.");
+                        fix: @tr("Se os dois tiverem IPv6, tente por ele. Se só a rede de quem vai assistir aceita a conexão, essa pessoa pode escolher “Internet (sem VPN)” e ativar “Criar sala para assistir”. Quem vai transmitir entra pelo convite e clica em Compartilhar.");
                     }
                     Problem {
-                        title: @tr("“O roteador não aceitou (UPnP desligado?)”");
+                        title: @tr("“O roteador não abriu a porta”");
                         cause: @tr("O roteador não deixa programas pedirem portas sozinhos.");
-                        fix: @tr("Entre nas configurações do roteador (geralmente 192.168.0.1 ou 192.168.1.1), ative “UPnP” (às vezes em Rede, NAT ou Avançado) e crie a sala de novo. Ou use a VPN.");
+                        fix: @tr("Nas configurações do roteador, ative UPnP, PCP ou NAT-PMP se houver essa opção, e crie a sala de novo. Outra opção é pedir para quem vai assistir criar a sala.");
                     }
                     Problem {
                         title: @tr("Pela internet: o roteador aceitou, mas ninguém entra");

@@ -7,6 +7,9 @@ import { VideoFields } from "../widgets/video-fields.slint";
 import { AdapterPicker, AudioPicker, SourcePicker } from "../widgets/pickers.slint";
 
 export component CreateRoomScreen inherits Rectangle {
+    private property <bool> internet: Orbit.internet-option && Orbit.create-internet == 1;
+    private property <bool> watch-only: root.internet && Orbit.create-watch-only;
+
     VerticalLayout {
         Flickable {
             vertical-stretch: 1;
@@ -41,7 +44,7 @@ export component CreateRoomScreen inherits Rectangle {
                         }
                     }
 
-                    Section {
+                    if !root.watch-only: Section {
                         title: @tr("O QUE COMPARTILHAR");
                         SourcePicker { }
                         InlineField {
@@ -59,8 +62,13 @@ export component CreateRoomScreen inherits Rectangle {
                                 selected <=> Orbit.create-internet;
                             }
                         }
-                        if Orbit.internet-option && Orbit.create-internet == 1: Notice {
-                            text: @tr("Amigos sem VPN entram pela internet, e quem está na VPN continua entrando por ela. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa nova precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado.");
+                        if root.internet: Notice {
+                            text: @tr("O Orbit tenta abrir uma porta temporária no roteador para que seus amigos entrem direto pela internet. O convite vale no máximo 1 hora, cada entrada pela internet precisa da sua aprovação e tudo continua criptografado.");
+                        }
+                        if root.internet: InlineField {
+                            label: @tr("Criar sala para assistir");
+                            helper: @tr("Se quem vai transmitir não consegue abrir uma sala, crie você e envie o convite. A pessoa entra e clica em Compartilhar.");
+                            Toggle { checked <=> Orbit.create-watch-only; }
                         }
                         Text {
                             text: Orbit.internet-option && Orbit.create-internet == 1
@@ -123,7 +131,7 @@ export component CreateRoomScreen inherits Rectangle {
                         }
                     }
 
-                    Section {
+                    if !root.watch-only: Section {
                         title: @tr("VÍDEO");
                         VideoFields {
                             resolution <=> Orbit.create-resolution;
@@ -134,12 +142,12 @@ export component CreateRoomScreen inherits Rectangle {
                         }
                     }
 
-                    Section {
+                    if !root.watch-only: Section {
                         title: @tr("ÁUDIO");
                         AudioPicker { }
                     }
 
-                    Section {
+                    if !root.watch-only: Section {
                         title: @tr("AO CRIAR");
                         InlineField {
                             label: @tr("Começar a transmitir imediatamente");
