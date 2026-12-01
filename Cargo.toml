@@ -18,7 +18,7 @@ members = [
 exclude = ["tools/ui-preview"]
 
 [workspace.package]
-version = "0.22.1"
+version = "0.22.2"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-only"
@@ -49,6 +49,7 @@ slint-build = "1.19"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 igd-next = { version = "0.18", default-features = false, features = ["io_sync", "ipv6"] }
+socket2 = "0.6"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto"] }
 ring = "0.17"

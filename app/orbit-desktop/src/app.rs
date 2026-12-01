@@ -622,6 +622,7 @@ impl App {
         o.set_set_notifications(f.notifications);
         o.set_set_pointer_overlay(f.pointer_overlay);
         o.set_set_allow_pointing(f.allow_pointing);
+        o.set_set_hide_from_share(f.hide_from_share);
         o.set_remembered_volumes(self.config.playback.people_volume.len() as i32);
         o.set_settings_error(SharedString::new());
         o.set_settings_status(SharedString::new());
@@ -677,6 +678,7 @@ impl App {
             notifications: o.get_set_notifications(),
             pointer_overlay: o.get_set_pointer_overlay(),
             allow_pointing: o.get_set_allow_pointing(),
+            hide_from_share: o.get_set_hide_from_share(),
         };
         match forms::settings_from_form(&self.config, &form) {
             Ok(c) => {
@@ -695,6 +697,7 @@ impl App {
                             }
                             crate::share::apply_pointing(self);
                             crate::devmode::apply(self);
+                            crate::room::refresh(self);
                         }
                         o.set_settings_error(SharedString::new());
                         o.set_settings_status(tr!("Configurações salvas.").into());
@@ -1720,6 +1723,7 @@ fn wire(o: &Orbit<'_>) {
         on!(o, on_tile_mute, |app, id| crate::stage::tile_mute(app, id));
         on!(o, on_zoom_tile, |app, id| crate::stage::zoom_tile(app, id));
         on!(o, on_watch_all, |app| crate::stage::watch_all(app));
+        on!(o, on_room_escape, |app| crate::stage::escape(app));
         on!(o, on_focus_tile, |app, id| crate::stage::focus_tile(app, id));
         on!(o, on_set_layout, |app, grid| crate::stage::set_layout(app, grid));
         on!(o, on_stop_presenter, |app, id| crate::host::stop_presenter(app, id));

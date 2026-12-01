@@ -27,9 +27,17 @@
         $setup = Join-Path $dir $setupName
         Write-Host "Orbit: downloading $version..."
         Invoke-WebRequest -Uri $setupAsset.browser_download_url -OutFile $setup -UseBasicParsing
-        $expected = ((Invoke-WebRequest -Uri $hashAsset.browser_download_url -UseBasicParsing).Content -split '\s+')[0].Trim().ToUpperInvariant()
+        # Saved to disk and read as text: GitHub serves release files as
+        # binary, and Windows PowerShell then hands back bytes, not text.
+        $hashFile = Join-Path $dir 'setup.sha256.txt'
+        Invoke-WebRequest -Uri $hashAsset.browser_download_url -OutFile $hashFile -UseBasicParsing
+        $found = [regex]::Match([IO.File]::ReadAllText($hashFile), '\b[0-9A-Fa-f]{64}\b')
+        if (-not $found.Success) {
+            throw 'The published checksum could not be read. Nothing was installed.'
+        }
+        $expected = $found.Value.ToUpperInvariant()
         $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToUpperInvariant()
-        if ($expected -notmatch '^[0-9A-F]{64}$' -or $actual -ne $expected) {
+        if ($actual -ne $expected) {
             throw 'The download does not match the published SHA-256. Nothing was installed.'
         }
 

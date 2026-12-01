@@ -312,6 +312,11 @@ export component SettingsScreen inherits Rectangle {
                                 helper: @tr("Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. No Windows 11 ele não entra na transmissão; no Windows 10 vai junto, no mesmo lugar que todos já veem.");
                                 Toggle { checked <=> Orbit.set-pointer-overlay; }
                             }
+                            InlineField {
+                                label: @tr("Esconder o Orbit da transmissão");
+                                helper: @tr("Ao compartilhar um monitor inteiro, a janela do Orbit não aparece para quem assiste: nada de efeito espelho nem do convite à mostra. Desligado, ela aparece como qualquer outra janela. Não muda desempenho nem qualidade.");
+                                Toggle { checked <=> Orbit.set-hide-from-share; }
+                            }
                         }
                         if Orbit.settings-page == 4: Section {
                             title: @tr("REDE");

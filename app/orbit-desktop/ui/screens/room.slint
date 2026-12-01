@@ -1240,7 +1240,8 @@ export component RoomScreen inherits Rectangle {
                 if (Orbit.stream-settings-open) { Orbit.stream-settings-open = false; return accept; }
                 if (Orbit.fullscreen) { Orbit.toggle-fullscreen(); return accept; }
                 if (Orbit.compact) { Orbit.toggle-compact(); return accept; }
-                return reject;
+                Orbit.room-escape();
+                return accept;
             }
             if (event.text == Key.UpArrow) {
                 Orbit.volume = min(1.0, Orbit.volume + 0.05);

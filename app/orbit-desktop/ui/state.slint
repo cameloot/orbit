@@ -298,6 +298,8 @@ export global Orbit {
     callback tile-mute(int);
     callback zoom-tile(int);
     callback watch-all();
+    /// Esc in the room with nothing else to close.
+    callback room-escape();
     // Shared screens not on stage (the waiting mosaic).
     in property <[ScreenCard]> idle-screens;
     // Start-up: program opened together with Orbit, start with Windows.
@@ -395,6 +397,7 @@ export global Orbit {
     in-out property <string> set-timeout;
     in-out property <bool> set-overlay;
     in-out property <bool> set-developer;
+    in-out property <bool> set-hide-from-share;
     /// Developer mode is recording (after saving).
     in property <bool> developer-active;
     in property <[DiagLine]> dev-readout;

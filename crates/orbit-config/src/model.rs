@@ -362,6 +362,8 @@ pub struct UiConfig {
     pub allow_pointing: bool,
     /// Windows notifications while Orbit is in the background.
     pub notifications: bool,
+    /// Orbit's own window stays out of a shared monitor.
+    pub hide_from_share: bool,
 }
 
 impl Default for UiConfig {
@@ -388,6 +390,7 @@ impl Default for UiConfig {
             show_pointer_overlay: true,
             allow_pointing: true,
             notifications: true,
+            hide_from_share: true,
         }
     }
 }

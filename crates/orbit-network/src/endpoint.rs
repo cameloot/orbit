@@ -41,6 +41,24 @@ fn transport(t: TransportTuning) -> quinn::TransportConfig {
     c
 }
 
+/// OS buffer per UDP socket. Windows starts with 64 KB, which a keyframe
+/// burst fills in a few milliseconds whenever the network thread is a bit
+/// late; every packet dropped there costs a retransmission and a hitch.
+const SOCKET_BUFFER: usize = 4 * 1024 * 1024;
+
+fn udp_socket(addr: SocketAddr) -> std::io::Result<std::net::UdpSocket> {
+    let s = std::net::UdpSocket::bind(addr)?;
+    let r = socket2::SockRef::from(&s);
+    // The system may cap these; whatever it grants is still an improvement.
+    let _ = r.set_recv_buffer_size(SOCKET_BUFFER);
+    let _ = r.set_send_buffer_size(SOCKET_BUFFER);
+    Ok(s)
+}
+
+fn endpoint(server: Option<quinn::ServerConfig>, addr: SocketAddr) -> std::io::Result<quinn::Endpoint> {
+    quinn::Endpoint::new(quinn::EndpointConfig::default(), server, udp_socket(addr)?, Arc::new(quinn::TokioRuntime))
+}
+
 /// Host endpoint bound to one specific adapter address.
 pub fn server_endpoint(
     bind: SocketAddr,
@@ -53,7 +71,7 @@ pub fn server_endpoint(
     cfg.transport_config(Arc::new(transport(tuning)));
     // Address validation (Retry) is unnecessary on private networks and costs an RTT.
     cfg.migration(false);
-    Ok(quinn::Endpoint::server(cfg, bind)?)
+    Ok(endpoint(Some(cfg), bind)?)
 }
 
 /// Host endpoint facing the internet (rooms that opt in). Same transport as
@@ -74,7 +92,7 @@ pub fn public_endpoint(
     cfg.incoming_buffer_size(64 * 1024);
     cfg.incoming_buffer_size_total(2 * 1024 * 1024);
     cfg.retry_token_lifetime(Duration::from_secs(10));
-    Ok(quinn::Endpoint::server(cfg, bind)?)
+    Ok(endpoint(Some(cfg), bind)?)
 }
 
 /// Viewer endpoint pinned to the host certificate.
@@ -92,7 +110,7 @@ pub fn client_endpoint(
         IpAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
     };
     // Ephemeral client port: outbound only, no listener exposed.
-    let mut ep = quinn::Endpoint::client(local)?;
+    let mut ep = endpoint(None, local)?;
     ep.set_default_client_config(cfg);
     Ok(ep)
 }

@@ -12,11 +12,13 @@ pub fn refresh(app: &mut App) {
         Mode::Idle => {}
     }
     // Sharing a whole monitor: Orbit's own window stays out of the picture
-    // (no mirror tunnel, and the invite or room panel never goes out).
+    // (no mirror tunnel, and the invite or room panel never goes out),
+    // unless the user wants it seen. Free either way: the compositor does it.
     #[cfg(windows)]
     {
+        let hide = app.config.ui.hide_from_share;
         let monitor = crate::share::share_mut(app).is_some_and(|s| s.live() && s.monitor);
-        crate::shell::hide_from_capture(&app.ui(), monitor);
+        crate::shell::hide_from_capture(&app.ui(), monitor && hide);
     }
 }
 

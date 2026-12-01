@@ -447,6 +447,21 @@ async fn session(
     let tuning = TransportTuning { idle_timeout: settings.idle_timeout };
     // The address that worked last time goes first on reconnection.
     let mut addrs = inv.addrs.clone();
+    // Public IPv6 addresses can't be reached without IPv6 here: trying them
+    // only burns the connect timeout.
+    if orbit_network::internet::route_source_v6().is_none() {
+        let reachable: Vec<_> = addrs
+            .iter()
+            .copied()
+            .filter(|a| match a.ip() {
+                std::net::IpAddr::V6(ip) => !orbit_network::internet::is_public_v6(ip),
+                std::net::IpAddr::V4(_) => true,
+            })
+            .collect();
+        if !reachable.is_empty() {
+            addrs = reachable;
+        }
+    }
     if let Some(i) = addrs.iter().position(|a| Some(*a) == *preferred) {
         addrs[..=i].rotate_right(1);
     }
@@ -460,6 +475,15 @@ async fn session(
         }
     };
     *preferred = Some(conn.remote_address());
+    let via = match conn.remote_address().ip() {
+        // 26.x is Radmin VPN's range, public on paper.
+        std::net::IpAddr::V4(ip) if orbit_network::internet::is_public_v4(ip) && ip.octets()[0] != 26 => {
+            "internet (IPv4)"
+        }
+        std::net::IpAddr::V6(ip) if orbit_network::internet::is_public_v6(ip) => "internet (IPv6)",
+        _ => "private network",
+    };
+    tracing::info!(via, rtt_ms = conn.rtt().as_millis() as u64, "connected to the host");
 
     let Ok((mut send, mut recv)) = conn.open_bi().await else {
         return Outcome::Retry { connected: false };

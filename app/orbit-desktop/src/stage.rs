@@ -845,6 +845,22 @@ pub fn toggle_watch(app: &mut App, id: i32) {
     crate::room::refresh(app);
 }
 
+/// Esc in the room: stop watching everything on the stage; with nothing
+/// on it, leave (closing a room with people in it still asks first).
+pub fn escape(app: &mut App) {
+    let Some(stage) = stage_mut(app) else { return };
+    if stage.order.is_empty() {
+        app.request(crate::app::Confirm::CloseRoom);
+        return;
+    }
+    for id in stage.order.clone() {
+        stage.unwatch(id);
+    }
+    stage.apply();
+    crate::room::refresh(app);
+    app.toast(tr!("Você parou de ver as telas. Esc de novo sai da sala."));
+}
+
 pub fn focus_tile(app: &mut App, id: i32) {
     let Some(stage) = stage_mut(app) else { return };
     if stage.focus() == Some(id) {

@@ -1925,3 +1925,12 @@ msgstr "This invite reaches the host only over IPv6, and your internet has no IP
 
 msgid "O anfitrião não respondeu pela internet: o roteador ou um firewall (do Windows ou do antivírus) do lado dele está barrando a conexão. Peça para ele ver o aviso na sala dele. Pela VPN funciona sempre."
 msgstr "The host didn't answer over the internet: the router or a firewall (Windows' or the antivirus') on their side is blocking the connection. Ask them to check the notice in their room. Over the VPN it always works."
+
+msgid "Você parou de ver as telas. Esc de novo sai da sala."
+msgstr "You stopped watching the screens. Press Esc again to leave the room."
+
+msgid "Esconder o Orbit da transmissão"
+msgstr "Hide Orbit from the stream"
+
+msgid "Ao compartilhar um monitor inteiro, a janela do Orbit não aparece para quem assiste: nada de efeito espelho nem do convite à mostra. Desligado, ela aparece como qualquer outra janela. Não muda desempenho nem qualidade."
+msgstr "When sharing a whole monitor, Orbit's window doesn't show to viewers: no mirror effect and no invite on display. Turned off, it shows like any other window. It doesn't change performance or quality."

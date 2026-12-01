@@ -109,6 +109,7 @@ pub struct SettingsForm {
     pub notifications: bool,
     pub pointer_overlay: bool,
     pub allow_pointing: bool,
+    pub hide_from_share: bool,
 }
 
 pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
@@ -137,6 +138,7 @@ pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
         notifications: config.ui.notifications,
         pointer_overlay: config.ui.show_pointer_overlay,
         allow_pointing: config.ui.allow_pointing,
+        hide_from_share: config.ui.hide_from_share,
     }
 }
 
@@ -175,6 +177,7 @@ pub fn settings_from_form(base: &AppConfig, form: &SettingsForm) -> Result<AppCo
     cfg.ui.notifications = form.notifications;
     cfg.ui.show_pointer_overlay = form.pointer_overlay;
     cfg.ui.allow_pointing = form.allow_pointing;
+    cfg.ui.hide_from_share = form.hide_from_share;
     if let Some(l) = pick(&LatencyMode::ALL, form.latency) {
         cfg.playback.latency = l;
     }
