@@ -42,6 +42,10 @@ pub fn gateway_v4(local: Ipv4Addr) -> Option<Ipv4Addr> {
     platform::gateway(local)
 }
 
+pub(crate) fn interface_v6(local: std::net::Ipv6Addr) -> Option<u32> {
+    platform::interface_v6(local)
+}
+
 pub fn list_adapters() -> Vec<NetAdapter> {
     let mut v = platform::list();
     v.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.name.cmp(&b.name)));
@@ -57,24 +61,59 @@ mod platform {
         GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
     };
     use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-    use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6, SOCKADDR_IN, SOCKADDR_IN6};
 
-    pub fn gateway(local: Ipv4Addr) -> Option<Ipv4Addr> {
-        let flags =
-            GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
+    pub fn interface_v6(local: std::net::Ipv6Addr) -> Option<u32> {
+        with_adapters(AF_INET6.0, Default::default(), |mut head| {
+            // SAFETY: the API lists valid unicast addresses for each adapter;
+            // check the address and family before reading it as IPv6.
+            #[allow(unsafe_code)]
+            unsafe {
+                while let Some(adapter) = head.as_ref() {
+                    let mut unicast = adapter.FirstUnicastAddress;
+                    while let Some(addr) = unicast.as_ref() {
+                        let sa = addr.Address.lpSockaddr;
+                        if !sa.is_null()
+                            && (*sa).sa_family == AF_INET6
+                            && (*sa.cast::<SOCKADDR_IN6>()).sin6_addr.u.Byte == local.octets()
+                        {
+                            return Some(adapter.Ipv6IfIndex).filter(|index| *index != 0);
+                        }
+                        unicast = addr.Next;
+                    }
+                    head = adapter.Next;
+                }
+            }
+            None
+        })
+    }
+
+    fn with_adapters<T>(
+        family: u16,
+        extra_flags: windows::Win32::NetworkManagement::IpHelper::GET_ADAPTERS_ADDRESSES_FLAGS,
+        inspect: impl FnOnce(*mut IP_ADAPTER_ADDRESSES_LH) -> Option<T>,
+    ) -> Option<T> {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | extra_flags;
         let mut size: u32 = 16 * 1024;
         for _ in 0..3 {
             let mut buf = vec![0u64; (size as usize).div_ceil(8)];
             let head = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
             // SAFETY: `head` points to `size` writable, aligned bytes; `size` is in/out.
             #[allow(unsafe_code)]
-            let rc = unsafe { GetAdaptersAddresses(u32::from(AF_INET.0), flags, None, Some(head), &mut size) };
+            let rc = unsafe { GetAdaptersAddresses(u32::from(family), flags, None, Some(head), &mut size) };
             if rc == ERROR_BUFFER_OVERFLOW.0 {
                 continue;
             }
             if rc != 0 {
                 return None;
             }
+            return inspect(head);
+        }
+        None
+    }
+
+    pub fn gateway(local: Ipv4Addr) -> Option<Ipv4Addr> {
+        with_adapters(AF_INET.0, GAA_FLAG_INCLUDE_GATEWAYS, |head| {
             let v4 = |sa: *const windows::Win32::Networking::WinSock::SOCKADDR| {
                 // SAFETY: `sa` comes from the list below and is checked for
                 // null and family before being read as an IPv4 address.
@@ -117,9 +156,8 @@ mod platform {
                     cur = a.Next;
                 }
             }
-            return None;
-        }
-        None
+            None
+        })
     }
 
     pub fn list() -> Vec<NetAdapter> {
@@ -184,6 +222,10 @@ mod platform {
     use super::*;
 
     pub fn gateway(_local: Ipv4Addr) -> Option<Ipv4Addr> {
+        None
+    }
+
+    pub fn interface_v6(_local: std::net::Ipv6Addr) -> Option<u32> {
         None
     }
 

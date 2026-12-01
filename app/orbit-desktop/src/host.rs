@@ -85,16 +85,23 @@ pub fn create(app: &mut App) {
         Ok(n) => n,
         Err(m) => return fail(&m),
     };
-    let stream = match share::read_choice(app) {
-        Ok(s) => s,
-        Err(m) => return fail(&m),
+    let internet = app.config.network.internet_option && o.get_create_internet() == 1;
+    let watch_only = internet && o.get_create_watch_only();
+    let stream = if watch_only {
+        None
+    } else {
+        match share::read_choice(app) {
+            Ok(s) => Some(s),
+            Err(m) => return fail(&m),
+        }
     };
     let Some(adapter) = app.lists.selected_adapter(&ui).cloned() else {
         return fail(tr!("Escolha a rede pela qual seus amigos vão se conectar."));
     };
-    app.config.ui.auto_start = o.get_create_autostart();
+    if !watch_only {
+        app.config.ui.auto_start = o.get_create_autostart();
+    }
     app.config.network.approve_joins = o.get_create_approve();
-    let internet = app.config.network.internet_option && o.get_create_internet() == 1;
     if !internet {
         app.config.network.fixed_room = o.get_create_fixed();
     }
@@ -136,7 +143,7 @@ pub fn quick(app: &mut App) {
         crop: last.crop.filter(|_| matches!(source.id, orbit_capture::SourceId::Monitor(_))),
     };
     let internet = last.internet && app.config.network.internet_option;
-    if let Err(m) = start_room(app, name, stream, adapter, internet) {
+    if let Err(m) = start_room(app, name, Some(stream), adapter, internet) {
         app.open_create_with_notice(&m);
     }
 }
@@ -144,17 +151,24 @@ pub fn quick(app: &mut App) {
 fn start_room(
     app: &mut App,
     name: DisplayName,
-    stream: StreamChoice,
+    stream: Option<StreamChoice>,
     adapter: NetAdapter,
     internet: bool,
 ) -> Result<(), String> {
     app.config.profile.display_name = Some(name.clone());
     app.config.network.bind_address = Some(adapter.ip);
-    share::remember(app, &stream, internet);
+    if let Some(stream) = &stream {
+        share::remember(app, stream, internet);
+    }
     let room = open_room(app, &name, adapter.ip, internet)?;
-    let invite = install_room(app, room, name, adapter, Some(stream));
+    let watch_only = stream.is_none();
+    if watch_only {
+        room.set_presenting_allowed(true);
+        app.persist();
+    }
+    let invite = install_room(app, room, name, adapter, stream);
     app.orbit_set(|o| o.set_create_error("".into()));
-    if app.config.ui.auto_start {
+    if !watch_only && app.config.ui.auto_start {
         share::start(app);
     }
     if internet {
@@ -320,8 +334,8 @@ fn health(s: &ViewerStat) -> i32 {
 
 /// Pushes the whole host view to the UI.
 pub fn refresh(app: &mut App) {
-    let allow = app.config.network.allow_guest_sharing;
     let Some(h) = hosting(app) else { return };
+    let allow = h.room.presenting_allowed();
     let viewers = h.roster.iter().filter(|p| !p.is_host).count();
     let status = if viewers == 0 {
         tr!("Sala aberta em {} · aguardando participantes", h.adapter.name)
@@ -589,9 +603,9 @@ fn internet_changed(app: &mut App, status: InternetStatus) {
         }
         InternetStatus::Unavailable { cgnat } => (
             if cgnat {
-                tr!("Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Use a VPN.").to_owned()
+                tr!("Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Peça para quem vai assistir criar a sala.").to_owned()
             } else {
-                tr!("Não deu para abrir pela internet: o roteador não aceitou (UPnP desligado?). Veja “Se der problema” ou use a VPN.").to_owned()
+                tr!("Não deu para abrir pela internet: o roteador não abriu a porta. Peça para quem vai assistir criar a sala.").to_owned()
             },
             2,
         ),
@@ -619,7 +633,7 @@ fn internet_changed(app: &mut App, status: InternetStatus) {
         let copied = crate::clipboard::set_text(&invite);
         app.toast(match (copied, matches!(status, InternetStatus::Ready { .. })) {
             (true, true) => tr!("Pronto. Convite copiado: cole no chat com seus amigos (Ctrl+V)."),
-            (true, false) => tr!("Convite copiado, mas só funciona pela VPN."),
+            (true, false) => tr!("Convite copiado, mas só funciona na rede privada."),
             (false, _) => tr!("Sala criada. Copie o convite e envie para seus amigos."),
         });
     }

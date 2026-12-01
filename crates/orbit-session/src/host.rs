@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use orbit_core::{CodecSet, Demand, DisplayName, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier};
-use orbit_network::internet::{self, Mapping, Opened};
+use orbit_network::internet::{self, AccessStatus, RouterAccess};
 use orbit_network::{
     ClientMessage, CloseCode, HostMessage, MAX_INVITE_LEN, MAX_STREAMS, MAX_SUBSCRIPTIONS, PROTOCOL_VERSION, PeerInfo,
     RejectReason, Subscription, TransportTuning, ViewerReport, decode_audio_datagram, encode_audio_datagram,
@@ -27,7 +27,7 @@ use orbit_security::{
     verify_auth_tag,
 };
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::timeout;
 
 use crate::link::{LITE_MAX_KBPS, LITE_MIN_KBPS, Link};
@@ -299,7 +299,7 @@ struct HostState {
     /// Addresses in the invite, best first.
     addrs: Vec<SocketAddr>,
     /// Router mapping held while the room lives.
-    mapping: Option<Mapping>,
+    mapping: Option<RouterAccess>,
     public_failures: u32,
     public_locked: bool,
     pending: HashMap<u64, oneshot::Sender<bool>>,
@@ -318,6 +318,7 @@ struct Shared {
     endpoint: quinn::Endpoint,
     /// Internet-facing endpoints (internet rooms only).
     public: Mutex<Vec<quinn::Endpoint>>,
+    stop_router_renewal: Notify,
     public_inflight: AtomicUsize,
     /// Internet join attempts that reached Orbit, and of those, the ones
     /// that answered the address check (diagnostics only).
@@ -735,6 +736,7 @@ impl HostRoom {
             on_event,
             endpoint: endpoint.clone(),
             public: Mutex::new(public.endpoints.clone()),
+            stop_router_renewal: Notify::new(),
             public_inflight: AtomicUsize::new(0),
             public_seen: [AtomicUsize::new(0), AtomicUsize::new(0)],
         });
@@ -784,6 +786,10 @@ impl HostRoom {
     /// The room also accepts joins from the internet.
     pub fn internet(&self) -> bool {
         self.shared.settings.internet
+    }
+
+    pub fn presenting_allowed(&self) -> bool {
+        self.shared.lock().allow_presenting
     }
 
     /// Internet join attempts so far: (reached Orbit, answered the address
@@ -956,6 +962,7 @@ impl HostRoom {
             st.local = None;
             // Unanswered join requests end with the room.
             st.pending.clear();
+            self.shared.stop_router_renewal.notify_one();
             if let Some(m) = st.mapping.take() {
                 m.close();
             }
@@ -1099,76 +1106,99 @@ fn bind_public(identity: &HostIdentity, tuning: TransportTuning) -> PublicBind {
 /// keeps the lease alive while the room lives.
 async fn internet_task(shared: Arc<Shared>, lan: Option<SocketAddrV4>, v6: Option<SocketAddrV6>) {
     (shared.on_event)(HostEvent::Internet(InternetStatus::Preparing));
-    let opened = match lan {
-        Some(lan) => tokio::task::spawn_blocking(move || internet::open(lan, v6)).await.ok(),
-        None => None,
-    };
-    let (mut ipv4, mut ipv6_opened, mut permanent_port, mut cgnat) = (false, false, None, false);
-    let renew = {
-        let mut st = shared.lock();
-        match opened {
-            Some(Opened::Mapped(m)) if st.closed => {
-                m.close();
-                return;
-            }
-            Some(Opened::Mapped(m)) => {
-                if let Some(p) = m.public {
-                    st.addrs.push(SocketAddr::V4(p));
-                    ipv4 = true;
-                }
-                ipv6_opened = m.has_pinhole();
-                permanent_port = m.permanent.then_some(m.external_port);
-                st.mapping = Some((*m).clone());
-                Some(*m)
-            }
-            Some(Opened::NotPublic) => {
-                cgnat = true;
-                None
-            }
-            _ => None,
-        }
-    };
+    let opened = tokio::task::spawn_blocking(move || internet::open(lan, v6)).await.ok();
+    let (access, cgnat) = opened.map_or((None, false), |(access, cgnat)| (Some(access), cgnat));
+    let mut mapped = access.as_ref().and_then(RouterAccess::status);
     let status = {
         let mut st = shared.lock();
         if st.closed {
+            if let Some(access) = access {
+                access.close();
+            }
             return;
         }
-        // The PC's own public IPv4 (no mapping needed) is already listed.
-        ipv4 |= st.addrs.iter().skip(1).any(|a| a.is_ipv4());
-        let ipv6 = st.addrs.iter().any(|a| a.is_ipv6());
+        st.mapping = access.clone();
+        let status = publish_access(&shared, &mut st, None, mapped, cgnat);
         // Sockets nobody outside can reach would only widen what the LAN sees.
         let mut public = shared.public.lock().unwrap_or_else(|p| p.into_inner());
         public.retain(|ep| {
-            let keep = ep.local_addr().is_ok_and(|a| if a.is_ipv4() { ipv4 } else { ipv6 });
+            let keep = ep.local_addr().is_ok_and(
+                |a| matches!(status, InternetStatus::Ready { ipv4, ipv6, .. } if if a.is_ipv4() { ipv4 } else { ipv6 }),
+            );
             if !keep {
                 ep.close(CloseCode::RoomClosed.varint(), b"");
             }
             keep
         });
-        drop(public);
-        if ipv4 || ipv6 {
-            if let Some(secret) = st.secrets.last().cloned() {
-                st.invite = shared.make_invite(&st.addrs, &secret);
-                (shared.on_event)(HostEvent::InviteChanged {
-                    invite: st.invite.clone(),
-                    expires_unix: st.invite_expires_unix,
-                });
-            }
-            InternetStatus::Ready { ipv4, ipv6, ipv6_opened, permanent_port }
-        } else {
-            InternetStatus::Unavailable { cgnat }
-        }
+        status
     };
     tracing::info!(?status, "internet access");
     (shared.on_event)(HostEvent::Internet(status));
-    let Some(mapping) = renew else { return };
-    loop {
-        tokio::time::sleep(internet::RENEW_EVERY).await;
-        if shared.lock().closed {
+    let Some(access) = access else { return };
+    while let Some(delay) = access.renew_after() {
+        tokio::select! {
+            biased;
+            () = shared.stop_router_renewal.notified() => return,
+            () = tokio::time::sleep(delay) => {}
+        }
+        let renewal = access.clone();
+        let Ok(current) = tokio::task::spawn_blocking(move || {
+            renewal.renew();
+            renewal.status()
+        })
+        .await
+        else {
+            return;
+        };
+        let mut st = shared.lock();
+        if st.closed {
             return;
         }
-        let m = mapping.clone();
-        let _ = tokio::task::spawn_blocking(move || m.renew()).await;
+        if current != mapped {
+            let status = publish_access(&shared, &mut st, mapped, current, cgnat);
+            if !st.public_locked {
+                (shared.on_event)(HostEvent::Internet(status));
+            }
+        }
+        mapped = current;
+    }
+}
+
+fn publish_access(
+    shared: &Shared,
+    st: &mut HostState,
+    previous: Option<AccessStatus>,
+    current: Option<AccessStatus>,
+    cgnat: bool,
+) -> InternetStatus {
+    if let Some(old) = previous.and_then(|s| s.ipv4).map(SocketAddr::V4) {
+        st.addrs.retain(|a| *a != old);
+    }
+    if let Some(new) = current.and_then(|s| s.ipv4).map(SocketAddr::V4) {
+        st.addrs.push(new);
+    }
+    // The PC's own public addresses (no IPv4 mapping needed) are already listed.
+    let ipv4 = st.addrs.iter().skip(1).any(|a| a.is_ipv4());
+    let ipv6 = st.addrs.iter().any(|a| a.is_ipv6());
+    if let Some(secret) = st.secrets.last() {
+        let invite = shared.make_invite(&st.addrs, secret);
+        if invite != st.invite {
+            st.invite = invite;
+            (shared.on_event)(HostEvent::InviteChanged {
+                invite: st.invite.clone(),
+                expires_unix: st.invite_expires_unix,
+            });
+        }
+    }
+    if ipv4 || ipv6 {
+        InternetStatus::Ready {
+            ipv4,
+            ipv6,
+            ipv6_opened: current.is_some_and(|s| s.ipv6_opened),
+            permanent_port: current.and_then(|s| s.permanent_port),
+        }
+    } else {
+        InternetStatus::Unavailable { cgnat }
     }
 }
 

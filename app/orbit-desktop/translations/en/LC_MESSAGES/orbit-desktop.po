@@ -1443,8 +1443,14 @@ msgstr "Private network (VPN)"
 msgid "Internet (sem VPN)"
 msgstr "Internet (no VPN)"
 
-msgid "Amigos sem VPN entram pela internet, e quem está na VPN continua entrando por ela. O convite passa a levar o endereço da sua internet e vale no máximo 1 hora; cada pessoa nova precisa da sua aprovação. O Orbit pede ao roteador (UPnP) uma porta aleatória só enquanto a sala estiver aberta. Tudo continua criptografado."
-msgstr "Friends without a VPN join over the internet, and those on the VPN keep joining through it. The invite then carries your internet address and lasts at most 1 hour; each new person needs your approval. Orbit asks the router (UPnP) for a random port only while the room is open. Everything stays encrypted."
+msgid "O Orbit tenta abrir uma porta temporária no roteador para que seus amigos entrem direto pela internet. O convite vale no máximo 1 hora, cada entrada pela internet precisa da sua aprovação e tudo continua criptografado."
+msgstr "Orbit tries to open a temporary port on your router so your friends can join directly over the internet. The invite lasts up to 1 hour, each internet join needs your approval, and everything stays encrypted."
+
+msgid "Criar sala para assistir"
+msgstr "Create a room to watch"
+
+msgid "Se quem vai transmitir não consegue abrir uma sala, crie você e envie o convite. A pessoa entra e clica em Compartilhar."
+msgstr "If the person streaming can't open a room, create one and send them the invite. They can join and click Share."
 
 msgid "Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com acesso \"Internet (sem VPN)\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez."
 msgstr "Everyone needs to be on the same private network (Radmin VPN, Tailscale…), or the room needs to be created with \"Internet (no VPN)\" access. Whoever creates the room clicks \"Allow through Firewall\" once."
@@ -1536,8 +1542,8 @@ msgstr "Open over the internet ({}). Anyone joining that way needs your approval
 msgid "Sem IPv4: só entra quem tiver IPv6 e se o seu roteador deixar."
 msgstr "No IPv4: only people with IPv6 can join, and only if your router lets them."
 
-msgid "Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Use a VPN."
-msgstr "Couldn't open over the internet: your provider shares your IP (CGNAT). Use the VPN."
+msgid "Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Peça para quem vai assistir criar a sala."
+msgstr "Couldn't open over the internet: your provider shares your IP (CGNAT). Ask the person watching to create the room."
 
 
 msgid "Muitas tentativas inválidas pela internet: a sala parou de aceitar entradas por ali. Quem já está continua."
@@ -1546,8 +1552,8 @@ msgstr "Too many invalid attempts over the internet: the room stopped accepting 
 msgid "Pronto. Convite copiado: cole no chat com seus amigos (Ctrl+V)."
 msgstr "Ready. Invite copied: paste it in the chat with your friends (Ctrl+V)."
 
-msgid "Convite copiado, mas só funciona pela VPN."
-msgstr "Invite copied, but it only works over the VPN."
+msgid "Convite copiado, mas só funciona na rede privada."
+msgstr "Invite copied, but it only works on the private network."
 
 msgid "O anfitrião não aceitou sua entrada."
 msgstr "The host didn't let you in."
@@ -1594,17 +1600,17 @@ msgstr "“Couldn't open over the internet: CGNAT”"
 msgid "Sua operadora divide um mesmo IP entre vários clientes, então ninguém de fora chega até o seu roteador."
 msgstr "Your provider shares one IP among many customers, so nobody outside can reach your router."
 
-msgid "Use a VPN (Radmin ou Tailscale, ambos grátis). Outra saída: pedir IP público (ou “IP fixo”) à operadora; algumas liberam sem custo. Se o amigo tiver IPv6, pode funcionar mesmo assim."
-msgstr "Use the VPN (Radmin or Tailscale, both free). Another way: ask your provider for a public IP (or “static IP”); some give one for free. If your friend has IPv6, it may work anyway."
+msgid "Se os dois tiverem IPv6, tente por ele. Se só a rede de quem vai assistir aceita a conexão, essa pessoa pode escolher “Internet (sem VPN)” e ativar “Criar sala para assistir”. Quem vai transmitir entra pelo convite e clica em Compartilhar."
+msgstr "If both of you have IPv6, try that. If only the viewer's network accepts connections, the viewer can choose “Internet (no VPN)” and enable “Create a room to watch”. The person streaming joins with the invite and clicks Share."
 
-msgid "“O roteador não aceitou (UPnP desligado?)”"
-msgstr "“The router said no (UPnP off?)”"
+msgid "“O roteador não abriu a porta”"
+msgstr "“The router didn't open the port”"
 
 msgid "O roteador não deixa programas pedirem portas sozinhos."
 msgstr "The router doesn't let programs ask for ports by themselves."
 
-msgid "Entre nas configurações do roteador (geralmente 192.168.0.1 ou 192.168.1.1), ative “UPnP” (às vezes em Rede, NAT ou Avançado) e crie a sala de novo. Ou use a VPN."
-msgstr "Open your router's settings (usually 192.168.0.1 or 192.168.1.1), turn on “UPnP” (sometimes under Network, NAT or Advanced) and create the room again. Or use the VPN."
+msgid "Nas configurações do roteador, ative UPnP, PCP ou NAT-PMP se houver essa opção, e crie a sala de novo. Outra opção é pedir para quem vai assistir criar a sala."
+msgstr "In the router settings, enable UPnP, PCP, or NAT-PMP if available, then create the room again. You can also ask the person watching to create the room."
 
 msgid "O amigo fica em “Aguardando o anfitrião aceitar”"
 msgstr "Your friend is stuck on “Waiting for the host to let you in”"
@@ -1713,8 +1719,8 @@ msgstr "Fixed room forgotten. The next one will have a new invite."
 msgid "internet · {} ms"
 msgstr "internet · {} ms"
 
-msgid "Não deu para abrir pela internet: o roteador não aceitou (UPnP desligado?). Veja “Se der problema” ou use a VPN."
-msgstr "Couldn't open over the internet: the router said no (UPnP off?). See “Troubleshooting” or use the VPN."
+msgid "Não deu para abrir pela internet: o roteador não abriu a porta. Peça para quem vai assistir criar a sala."
+msgstr "Couldn't open over the internet: the router didn't open the port. Ask the person watching to create the room."
 
 msgid "convite fixo"
 msgstr "fixed invite"

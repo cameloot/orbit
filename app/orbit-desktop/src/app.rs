@@ -492,6 +492,7 @@ impl App {
                 o.set_create_autostart(self.config.ui.auto_start);
                 // Internet access is chosen every time, never carried over.
                 o.set_create_internet(0);
+                o.set_create_watch_only(false);
                 o.set_create_fixed(self.config.network.fixed_room);
                 o.set_create_approve(self.config.network.approve_joins);
                 o.set_internet_option(self.config.network.internet_option);
