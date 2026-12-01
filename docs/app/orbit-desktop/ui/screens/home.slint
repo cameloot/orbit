@@ -1,0 +1,401 @@
+import { Theme } from "../theme.slint";
+import { Orbit, Screen } from "../state.slint";
+import { Icon, Icons, OrbitLogo } from "../widgets/icon.slint";
+import { Button, ButtonKind, IconButton, Notice, NoticeKind } from "../widgets/controls.slint";
+
+// A newer version found when Orbit opened.
+component UpdateBanner inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Orbit.update-state == 4 ? Theme.danger : Theme.accent;
+    height: row.preferred-height;
+
+    row := HorizontalLayout {
+        padding: Theme.space-3;
+        padding-left: Theme.space-4;
+        spacing: Theme.space-3;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                background: Theme.accent;
+                Icon { source: Icons.download; color: Theme.on-accent; size: 17px; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: Orbit.update-state == 2 ? @tr("Baixando a versão {}… {}%", Orbit.update-version, round(Orbit.update-progress * 100))
+                    : Orbit.update-state == 3 ? @tr("Versão {} pronta para instalar", Orbit.update-version)
+                    : Orbit.update-state == 4 ? @tr("Não deu para atualizar agora")
+                    : @tr("Nova versão {} disponível", Orbit.update-version);
+                color: Theme.text;
+                font-size: Theme.text-m;
+                font-weight: 600;
+            }
+            Text {
+                text: Orbit.update-state == 2 ? @tr("O Orbit fecha e abre de novo sozinho quando terminar.")
+                    : Orbit.update-state == 3 ? @tr("Instale quando sair da sala: leva poucos segundos.")
+                    : Orbit.update-state == 4 ? @tr("Verifique a internet e tente de novo. Detalhes em orbit.log.")
+                    : @tr("Leva poucos segundos. O Orbit fecha e abre de novo sozinho.");
+                color: Theme.text-muted;
+                font-size: Theme.text-s;
+                wrap: word-wrap;
+            }
+            if Orbit.update-state == 2: Rectangle {
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.border-strong;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * Orbit.update-progress;
+                    border-radius: 1.5px;
+                    background: Theme.accent;
+                }
+            }
+        }
+        if Orbit.update-state != 2: HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: @tr("Novidades");
+                    kind: ButtonKind.ghost;
+                    clicked => { Orbit.update-notes(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: Orbit.update-state == 4 ? @tr("Tentar de novo") : Orbit.update-state == 3 ? @tr("Instalar") : @tr("Atualizar");
+                    icon: Icons.download;
+                    kind: ButtonKind.primary;
+                    clicked => { Orbit.update-now(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.close;
+                    tooltip: @tr("Agora não");
+                    clicked => { Orbit.update-dismiss(); }
+                }
+            }
+        }
+    }
+}
+
+// Large choice card (create / join).
+component ChoiceCard inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> emphasized;
+    callback clicked;
+
+    height: 148px;
+    border-radius: Theme.radius-l;
+    background: touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : Theme.surface;
+    border-width: 1px;
+    border-color: touch.has-hover ? (root.emphasized ? Theme.accent : Theme.border-strong) : Theme.border;
+    animate background, border-color { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: title;
+
+    VerticalLayout {
+        padding: Theme.space-5;
+        spacing: Theme.space-2;
+        alignment: start;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                background: root.emphasized ? Theme.accent : Theme.surface-raised;
+                border-width: root.emphasized ? 0px : 1px;
+                border-color: Theme.border-strong;
+                Icon {
+                    source: root.icon;
+                    color: root.emphasized ? Theme.on-accent : Theme.text;
+                    size: 19px;
+                }
+            }
+        }
+        Rectangle { height: Theme.space-1; }
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.text-l;
+            font-weight: 600;
+        }
+        Text {
+            text: root.description;
+            color: Theme.text-muted;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ActionRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> description;
+    in property <bool> emphasized;
+    callback clicked;
+
+    height: 76px;
+    border-radius: Theme.radius-m;
+    background: touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : Theme.surface;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-strong : Theme.border;
+    animate background, border-color { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: title;
+
+    HorizontalLayout {
+        padding-left: Theme.space-4;
+        padding-right: Theme.space-4;
+        spacing: Theme.space-4;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                border-radius: Theme.radius-m;
+                background: root.emphasized ? Theme.accent : Theme.surface-raised;
+                border-width: root.emphasized ? 0px : 1px;
+                border-color: Theme.border-strong;
+                Icon {
+                    source: root.icon;
+                    color: root.emphasized ? Theme.on-accent : Theme.text;
+                    size: 18px;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: Theme.text-l;
+                font-weight: 600;
+            }
+            Text {
+                text: root.description;
+                color: Theme.text-muted;
+                font-size: Theme.text-m;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.chevron-right;
+                color: touch.has-hover ? Theme.text-muted : Theme.text-faint;
+                size: 16px;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component HomeScreen inherits Rectangle {
+    Text {
+        x: parent.width - self.width - 14px;
+        y: parent.height - self.height - 10px;
+        text: "v" + Orbit.version;
+        color: Theme.text-faint;
+        font-size: 10px;
+    }
+    VerticalLayout {
+        alignment: center;
+        padding: Theme.space-6;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(560px, root.width - 2 * Theme.space-6);
+                spacing: Theme.space-6;
+
+                VerticalLayout {
+                    spacing: Theme.space-3;
+                    HorizontalLayout {
+                        alignment: center;
+                        OrbitLogo { size: 112px; }
+                    }
+                    Text {
+                        text: "ORBIT";
+                        color: Theme.text;
+                        font-size: Theme.text-xxl;
+                        font-weight: 600;
+                        letter-spacing: 8px;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: Theme.space-1;
+                        Text {
+                            text: @tr("Assistam juntos, em uma conexão privada.");
+                            color: Theme.text-muted;
+                            font-size: Theme.text-l;
+                            vertical-alignment: center;
+                        }
+                        IconButton {
+                            icon: Icons.help;
+                            tooltip: @tr("Dicas (F1)");
+                            size: 28px;
+                            clicked => { Orbit.help-open = true; }
+                        }
+                    }
+                    // Update check on demand (the automatic one runs only
+                    // when Orbit opens).
+                    if Orbit.update-state == 0: HorizontalLayout {
+                        alignment: center;
+                        padding-top: Theme.space-1;
+                        update-check := Rectangle {
+                            property <bool> busy: Orbit.update-check == 1;
+                            height: 28px;
+                            width: uc.preferred-width;
+                            border-radius: 14px;
+                            background: uct.has-hover && Orbit.update-check == 0 ? Theme.surface-hover : transparent;
+                            uct := TouchArea {
+                                mouse-cursor: Orbit.update-check == 0 ? MouseCursor.pointer : MouseCursor.default;
+                                clicked => {
+                                    if (Orbit.update-check == 0) { Orbit.check-updates-now(); }
+                                }
+                            }
+                            uc := HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        source: Orbit.update-check == 2 ? Icons.check : Icons.refresh;
+                                        color: Orbit.update-check == 2 ? Theme.success : Theme.text-faint;
+                                        size: 13px;
+                                    }
+                                }
+                                Text {
+                                    text: Orbit.update-check == 1 ? @tr("Procurando atualizações…")
+                                        : Orbit.update-check == 2 ? @tr("Você já tem a versão mais recente")
+                                        : Orbit.update-check == 3 ? @tr("Não deu para verificar agora")
+                                        : @tr("Procurar atualizações");
+                                    color: Orbit.update-check == 3 ? Theme.warning : Theme.text-faint;
+                                    font-size: Theme.text-s;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if Orbit.update-state != 0: UpdateBanner {}
+
+                if Orbit.banner != "": HorizontalLayout {
+                    spacing: Theme.space-2;
+                    Notice {
+                        horizontal-stretch: 1;
+                        text: Orbit.banner;
+                        kind: Orbit.banner-error ? NoticeKind.error : NoticeKind.info;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.close;
+                            tooltip: @tr("Dispensar");
+                            clicked => { Orbit.dismiss-banner(); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: Theme.space-3;
+                    if Orbit.quick-room-available: ActionRow {
+                        icon: Icons.broadcast;
+                        title: @tr("Transmitir de novo");
+                        description: Orbit.quick-room-summary;
+                        emphasized: true;
+                        clicked => { Orbit.quick-room(); }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-3;
+                        ChoiceCard {
+                            horizontal-stretch: 1;
+                            icon: Icons.plus;
+                            title: @tr("Criar sala");
+                            description: @tr("Escolha o que compartilhar e envie o convite.");
+                            emphasized: true;
+                            clicked => { Orbit.navigate(Screen.create-room); }
+                        }
+                        ChoiceCard {
+                            horizontal-stretch: 1;
+                            icon: Icons.enter;
+                            title: @tr("Entrar em sala");
+                            description: @tr("Cole o convite que você recebeu.");
+                            clicked => { Orbit.navigate(Screen.join-room); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                spacing: Theme.space-2;
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+                    alignment: center;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { source: Icons.user; color: Theme.text-faint; size: 14px; }
+                    }
+                    Text {
+                        text: Orbit.profile-name != "" ? Orbit.profile-name : @tr("Sem nome");
+                        color: Theme.text-muted;
+                        font-size: Theme.text-s;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: @tr("trocar");
+                        color: edit.has-hover ? Theme.text : Theme.accent-text;
+                        font-size: Theme.text-s;
+                        vertical-alignment: center;
+                        edit := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Orbit.edit-name(); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.gear;
+                        size: 44px;
+                        icon-size: 24px;
+                        tooltip: @tr("Configurações");
+                        clicked => { Orbit.navigate(Screen.settings); }
+                    }
+                }
+                }
+            }
+        }
+    }
+}

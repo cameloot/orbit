@@ -1,0 +1,1569 @@
+import { Theme } from "../theme.slint";
+import { JoinRequest, Orbit, ScreenCard, Tile } from "../state.slint";
+import { Icon, Icons } from "../widgets/icon.slint";
+import { Button, ButtonKind, IconButton, Notice, Slider, StatusDot, Toggle } from "../widgets/controls.slint";
+import { InlineField, Section } from "../widgets/layout.slint";
+import { VideoFields } from "../widgets/video-fields.slint";
+import { AudioPicker, SourcePicker } from "../widgets/pickers.slint";
+
+component ParticipantRow inherits Rectangle {
+    in property <string> name;
+    in property <string> initial;
+    in property <int> hue;
+    in property <bool> is-host;
+    in property <bool> is-self;
+    in property <bool> presenting;
+    in property <int> health;
+    in property <string> detail;
+    in property <bool> removable;
+    callback remove;
+    callback stop-sharing;
+    callback clicked;
+
+    // Hovering the row or one of its buttons keeps the buttons shown; they
+    // are always laid out (only faded), so the row never jumps or flickers.
+    property <bool> hot: touch.has-hover || stop-btn.hovered || remove-btn.hovered;
+
+    height: root.detail != "" ? 44px : 38px;
+    border-radius: Theme.radius-m;
+    background: root.hot ? Theme.surface-hover : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: root.presenting && !root.is-self ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-1;
+        spacing: Theme.space-3;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 13px;
+                background: Theme.avatars[root.hue];
+                Text {
+                    text: root.initial;
+                    color: #ffffff;
+                    font-size: Theme.text-s;
+                    font-weight: 600;
+                }
+                if root.health >= 0: Rectangle {
+                    x: parent.width - 8px;
+                    y: parent.height - 8px;
+                    width: 9px;
+                    height: 9px;
+                    border-radius: 4.5px;
+                    border-width: 2px;
+                    border-color: Theme.surface;
+                    background: root.health == 0 ? Theme.success : root.health == 1 ? Theme.warning : Theme.danger;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Text {
+                text: root.name;
+                color: Theme.text;
+                font-size: Theme.text-m;
+                overflow: elide;
+            }
+            if root.detail != "": Text {
+                text: root.detail;
+                color: Theme.text-faint;
+                font-size: Theme.text-xs;
+                overflow: elide;
+            }
+        }
+        if root.presenting: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.share-screen;
+                color: Theme.danger;
+                size: 15px;
+            }
+        }
+        if root.is-host || root.is-self: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                width: tag.preferred-width + 16px;
+                border-radius: Theme.radius-s;
+                background: root.is-host ? Theme.accent-subtle : Theme.surface-raised;
+                tag := Text {
+                    text: root.is-host ? @tr("Anfitrião") : @tr("Você");
+                    color: root.is-host ? Theme.accent-text : Theme.text-muted;
+                    font-size: Theme.text-xs;
+                    font-weight: 500;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            visible: root.removable && root.presenting;
+            width: self.visible ? 26px : 0px;
+            stop-btn := IconButton {
+                icon: Icons.stop;
+                tooltip: @tr("Parar o compartilhamento desta pessoa");
+                icon-color: Theme.danger;
+                size: 26px;
+                opacity: root.hot ? 1 : 0;
+                clicked => { root.stop-sharing(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            visible: root.removable;
+            width: self.visible ? 26px : 0px;
+            remove-btn := IconButton {
+                icon: Icons.close;
+                tooltip: @tr("Remover da sala");
+                size: 26px;
+                opacity: root.hot ? 1 : 0;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+component CaptureIndicator inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <float> level: -1;
+    height: 20px;
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        VerticalLayout {
+            alignment: center;
+            StatusDot { dot-color: root.active ? Theme.danger : Theme.idle; }
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text : Theme.text-muted;
+            font-size: Theme.text-s;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.active && root.level >= 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px;
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.surface-pressed;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * min(1.0, root.level);
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: Theme.success;
+                    animate width { duration: 150ms; }
+                }
+            }
+        }
+        Text {
+            text: root.active ? @tr("Ativa") : @tr("Inativa");
+            color: root.active ? Theme.text : Theme.text-faint;
+            font-size: Theme.text-s;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component PanelLabel inherits Text {
+    color: Theme.text-faint;
+    font-size: Theme.text-xs;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+}
+
+component InviteCard inherits VerticalLayout {
+    property <bool> reveal;
+    spacing: Theme.space-2;
+
+    HorizontalLayout {
+        PanelLabel { text: @tr("CONVITE"); horizontal-stretch: 1; }
+        Text {
+            text: Orbit.invite-expiry;
+            color: Theme.text-faint;
+            font-size: Theme.text-xs;
+        }
+    }
+    Rectangle {
+        height: 32px;
+        border-radius: Theme.radius-m;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        HorizontalLayout {
+            padding-left: Theme.space-3;
+            padding-right: Theme.space-1;
+            Text {
+                text: root.reveal ? Orbit.invite : @tr("orbit://••••••••••••••••••••");
+                color: Theme.text-muted;
+                font-size: Theme.text-s;
+                font-family: "Cascadia Mono";
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.eye;
+                    icon-color: root.reveal ? Theme.text : Theme.text-muted;
+                    tooltip: root.reveal ? @tr("Ocultar convite") : @tr("Mostrar convite");
+                    size: 26px;
+                    clicked => { root.reveal = !root.reveal; }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        Button {
+            horizontal-stretch: 1;
+            text: @tr("Copiar convite");
+            icon: Icons.copy;
+            kind: ButtonKind.primary;
+            clicked => { Orbit.copy-invite(); }
+        }
+        Button {
+            text: @tr("Novo");
+            icon: Icons.refresh;
+            kind: ButtonKind.secondary;
+            clicked => { Orbit.regenerate-invite(); }
+        }
+    }
+    Text {
+        text: @tr("Envie por mensagem privada. Quem tiver o convite pode entrar até ele expirar; “Novo” invalida o anterior.");
+        color: Theme.text-faint;
+        font-size: Theme.text-xs;
+        wrap: word-wrap;
+    }
+    if Orbit.internet-status != "": HorizontalLayout {
+        spacing: Theme.space-2;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 5px;
+            StatusDot {
+                dot-color: Orbit.internet-level == 0 ? Theme.success : Orbit.internet-level == 1 ? Theme.warning : Theme.danger;
+            }
+        }
+        Text {
+            text: Orbit.internet-status;
+            color: Theme.text-muted;
+            font-size: Theme.text-xs;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+    if Orbit.internet-level == 2: HorizontalLayout {
+        alignment: center;
+        Button {
+            text: @tr("O que fazer?");
+            icon: Icons.help;
+            kind: ButtonKind.ghost;
+            clicked => {
+                Orbit.help-tab = 1;
+                Orbit.help-open = true;
+            }
+        }
+    }
+}
+
+// Someone wants in over the internet: the host decides.
+component JoinRequestCard inherits Rectangle {
+    in property <JoinRequest> request;
+    border-radius: Theme.radius-l;
+    background: Theme.surface.with-alpha(0.97);
+    border-width: 1px;
+    border-color: Theme.accent.with-alpha(0.5);
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #00000060;
+    height: row.preferred-height;
+
+    // Clicks stay on the card (never reach the video below).
+    TouchArea { }
+    row := HorizontalLayout {
+        padding: Theme.space-3;
+        padding-left: Theme.space-4;
+        spacing: Theme.space-3;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.user; color: Theme.accent; size: 18px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.request.name;
+                color: Theme.text;
+                font-size: Theme.text-m;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: @tr("quer entrar na sala");
+                color: Theme.text-muted;
+                font-size: Theme.text-s;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Recusar");
+                kind: ButtonKind.ghost;
+                clicked => { Orbit.answer-join(root.request.req, false); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Aceitar");
+                kind: ButtonKind.primary;
+                clicked => { Orbit.answer-join(root.request.req, true); }
+            }
+        }
+    }
+}
+
+component DiagnosticsOverlay inherits Rectangle {
+    border-radius: Theme.radius-m;
+    background: Theme.surface.with-alpha(0.94);
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: Theme.space-3;
+        spacing: 3px;
+        for line in Orbit.diagnostics: HorizontalLayout {
+            spacing: Theme.space-4;
+            Text {
+                width: 132px;
+                text: line.label;
+                color: Theme.text-faint;
+                font-size: Theme.text-xs;
+                font-family: "Cascadia Mono";
+            }
+            Text {
+                min-width: 140px;
+                text: line.value;
+                color: Theme.text;
+                font-size: Theme.text-xs;
+                font-family: "Cascadia Mono";
+            }
+        }
+    }
+}
+
+// Status + playback controls; used below the video and as the fullscreen overlay.
+component ThemeItem inherits Rectangle {
+    in property <string> label;
+    in property <color> tint;
+    in property <bool> active;
+    callback picked;
+
+    height: 30px;
+    border-radius: Theme.radius-s;
+    background: touch.has-hover ? Theme.surface-hover : transparent;
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-2;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: root.tint;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text : Theme.text-muted;
+            font-size: Theme.text-s;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.active: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.check; color: Theme.accent-text; size: 14px; }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component Controls inherits HorizontalLayout {
+    in property <bool> overlay;
+    // Narrow (floating window): only what is needed while watching.
+    in property <bool> slim;
+    padding-left: slim ? Theme.space-2 : Theme.space-4;
+    padding-right: slim ? Theme.space-2 : Theme.space-3;
+    spacing: slim ? Theme.space-1 : Theme.space-2;
+
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        horizontal-stretch: 1;
+        if Orbit.room.live && !root.slim: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                width: live.preferred-width + 16px;
+                border-radius: Theme.radius-s;
+                background: Theme.danger;
+                live := Text {
+                    text: @tr("COMPARTILHANDO");
+                    color: white;
+                    font-size: Theme.text-xs;
+                    font-weight: 700;
+                    letter-spacing: 0.6px;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            StatusDot {
+                dot-color: Orbit.room.status-level == 0 ? Theme.success : Orbit.room.status-level == 1 ? Theme.warning : Theme.danger;
+            }
+        }
+        if !root.slim: Text {
+            text: Orbit.toast != "" ? Orbit.toast : Orbit.room.status-text;
+            color: Orbit.toast != "" ? Theme.text : Theme.text-muted;
+            font-size: Theme.text-s;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // Takes the free width so the buttons sit on the right.
+        if root.slim: Rectangle { horizontal-stretch: 1; }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Orbit.volume > 0.001 ? Icons.volume : Icons.volume-off;
+            tooltip: @tr("Volume do conteúdo ({})", Orbit.keys[4]);
+            property <float> last-volume: 0.8;
+            clicked => {
+                if (Orbit.volume > 0.001) {
+                    self.last-volume = Orbit.volume;
+                    Orbit.volume = 0;
+                } else {
+                    Orbit.volume = max(0.05, self.last-volume);
+                }
+                Orbit.volume-changed(Orbit.volume);
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Slider {
+            width: root.slim ? 72px : 100px;
+            value <=> Orbit.volume;
+            changed(v) => { Orbit.volume-changed(v); }
+        }
+    }
+    if Orbit.tiles.length >= 2: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Orbit.stage-grid ? Icons.focus-layout : Icons.grid;
+            tooltip: Orbit.stage-grid ? @tr("Uma tela em destaque ({})", Orbit.keys[2]) : @tr("Telas lado a lado ({})", Orbit.keys[2]);
+            clicked => { Orbit.stage-grid = !Orbit.stage-grid; Orbit.set-layout(Orbit.stage-grid); }
+        }
+    }
+    if Orbit.room.can-share && !root.slim: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Orbit.room.live ? Icons.stop : Icons.share-screen;
+            alert: Orbit.room.live;
+            tooltip: Orbit.room.live ? @tr("Parar de compartilhar sua tela ({})", Orbit.keys[3]) : @tr("Compartilhar sua tela ({})", Orbit.keys[3]);
+            clicked => { Orbit.toggle-share(); }
+        }
+    }
+    if !root.slim: VerticalLayout {
+        alignment: center;
+        theme-btn := IconButton {
+            icon: Icons.theme;
+            tooltip: @tr("Tema (só para você)");
+            clicked => { theme-menu.show(); }
+        }
+        theme-menu := PopupWindow {
+            x: theme-btn.x + theme-btn.width - 170px;
+            y: -self.height - Theme.space-2;
+            width: 170px;
+            Rectangle {
+                background: Theme.surface-raised;
+                border-radius: Theme.radius-m;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: #00000059;
+                VerticalLayout {
+                    padding: Theme.space-1;
+                    for t[i] in [
+                        { label: @tr("Escuro"), tint: #3b78e0 },
+                        { label: @tr("Rosa e branco"), tint: #e0679a },
+                        { label: @tr("Azul"), tint: #3d8bfd },
+                        { label: @tr("Vermelho"), tint: #e04a4a },
+                        { label: @tr("Personalizado"), tint: Orbit.custom-tint },
+                    ]: ThemeItem {
+                        label: t.label;
+                        tint: t.tint;
+                        active: Orbit.theme-index == i;
+                        picked => { Orbit.set-theme(i); }
+                    }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.pip;
+            tooltip: Orbit.compact ? @tr("Sair da janela flutuante ({})", Orbit.keys[1]) : @tr("Janela flutuante com a tela em destaque ({})", Orbit.keys[1]);
+            icon-color: Orbit.compact ? Theme.text : Theme.text-muted;
+            clicked => { Orbit.toggle-compact(); }
+        }
+    }
+    if !root.slim: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.activity;
+            tooltip: @tr("Diagnóstico ({})", Orbit.keys[5]);
+            icon-color: Orbit.diagnostics-visible ? Theme.text : Theme.text-muted;
+            clicked => {
+                Orbit.diagnostics-visible = !Orbit.diagnostics-visible;
+                Orbit.diagnostics-toggled(Orbit.diagnostics-visible);
+            }
+        }
+    }
+    if !root.overlay: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.sidebar;
+            tooltip: Orbit.panel-visible ? @tr("Ocultar painel ({})", Orbit.keys[6]) : @tr("Mostrar painel ({})", Orbit.keys[6]);
+            icon-color: Orbit.panel-visible ? Theme.text : Theme.text-muted;
+            clicked => {
+                Orbit.panel-visible = !Orbit.panel-visible;
+                Orbit.panel-toggled(Orbit.panel-visible);
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Orbit.fullscreen ? Icons.fullscreen-exit : Icons.fullscreen;
+            tooltip: Orbit.fullscreen ? @tr("Sair da tela cheia (Esc)") : @tr("Tela cheia ({})", Orbit.keys[0]);
+            clicked => { Orbit.toggle-fullscreen(); }
+        }
+    }
+    if !root.overlay: Rectangle { width: 1px; background: Theme.border; }
+    if !root.overlay: VerticalLayout {
+        alignment: center;
+        Button {
+            text: Orbit.room.is-host ? @tr("Encerrar sala") : @tr("Sair da sala");
+            icon: Icons.leave;
+            kind: ButtonKind.ghost;
+            clicked => { Orbit.leave-room(); }
+        }
+    }
+}
+
+component StreamSettingsSheet inherits Rectangle {
+    background: #00000099;
+    TouchArea { } // blocks clicks to the room behind
+
+    Rectangle {
+        width: min(600px, root.width - 2 * Theme.space-6);
+        height: min(root.height - 2 * Theme.space-6, 720px);
+        border-radius: 8px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+
+        VerticalLayout {
+            HorizontalLayout {
+                padding: Theme.space-4;
+                padding-left: Theme.space-5;
+                Text {
+                    text: Orbit.room.live ? @tr("Ajustes da sua tela") : @tr("Compartilhar sua tela");
+                    color: Theme.text;
+                    font-size: Theme.text-l;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: Icons.close;
+                    tooltip: @tr("Fechar");
+                    clicked => { Orbit.stream-settings-open = false; }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    padding: Theme.space-5;
+                    spacing: Theme.space-5;
+                    alignment: start;
+                    Section {
+                        title: @tr("O QUE COMPARTILHAR");
+                        first: true;
+                        SourcePicker { }
+                        InlineField {
+                            label: @tr("Mostrar o cursor do mouse");
+                            Toggle { checked <=> Orbit.create-cursor; }
+                        }
+                    }
+                    Section {
+                        title: @tr("VÍDEO");
+                        VideoFields {
+                            resolution <=> Orbit.create-resolution;
+                            fps <=> Orbit.create-fps;
+                            bitrate <=> Orbit.create-bitrate;
+                            custom-mbps <=> Orbit.create-custom-mbps;
+                            profile <=> Orbit.create-profile;
+                        }
+                    }
+                    Section {
+                        title: @tr("ÁUDIO");
+                        AudioPicker { }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding: Theme.space-4;
+                spacing: Theme.space-3;
+                Text {
+                    text: Orbit.create-error != "" ? Orbit.create-error : Orbit.room.live ? @tr("Aplicar reinicia o compartilhamento por um instante.") : @tr("Só o que você escolher aqui é enviado.");
+                    color: Orbit.create-error != "" ? Theme.danger : Theme.text-faint;
+                    font-size: Theme.text-s;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Button {
+                    text: @tr("Cancelar");
+                    kind: ButtonKind.ghost;
+                    clicked => { Orbit.stream-settings-open = false; }
+                }
+                Button {
+                    text: Orbit.room.live ? @tr("Aplicar") : @tr("Compartilhar");
+                    kind: ButtonKind.primary;
+                    enabled: !Orbit.room.busy;
+                    clicked => { Orbit.apply-stream-settings(); }
+                }
+            }
+        }
+    }
+}
+
+component ScreenWaitCard inherits Rectangle {
+    in property <ScreenCard> card;
+
+    border-radius: 12px;
+    background: touch.has-hover ? #1d2026 : #16181c;
+    border-width: 1px;
+    border-color: touch.has-hover ? #ffffff26 : #ffffff12;
+    animate background, border-color { duration: Theme.quick; }
+    clip: true;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Orbit.toggle-watch(root.card.id); }
+    }
+
+    // Live badge.
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        height: 20px;
+        width: live.preferred-width;
+        border-radius: 10px;
+        background: #ffffff10;
+        live := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 5px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 6px; height: 6px; border-radius: 3px; background: #e5484d; }
+            }
+            Text {
+                text: @tr("AO VIVO");
+                color: #c9ccd1;
+                font-size: 10px;
+                font-weight: 700;
+                letter-spacing: 0.6px;
+                vertical-alignment: center;
+            }
+            if root.card.has-audio: VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.volume; color: #9a9ea6; size: 11px; }
+            }
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: root.height > 200px ? Theme.space-3 : Theme.space-2;
+        padding: Theme.space-4;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.height > 200px ? 56px : 44px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: root.card.is-self ? Theme.accent : Theme.avatars[root.card.hue];
+                if !root.card.is-self: Text {
+                    text: root.card.initial;
+                    color: #ffffff;
+                    font-size: parent.width * 0.42;
+                    font-weight: 700;
+                }
+                if root.card.is-self: Icon {
+                    source: Icons.share-screen;
+                    color: Theme.on-accent;
+                    size: parent.width * 0.42;
+                }
+            }
+        }
+        Text {
+            text: root.card.name;
+            color: #eceef1;
+            font-size: Theme.text-l;
+            font-weight: 600;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: root.card.is-self ? @tr("Ver prévia") : @tr("Assistir");
+                kind: root.card.is-self ? ButtonKind.secondary : ButtonKind.primary;
+                min-width: 120px;
+                clicked => { Orbit.toggle-watch(root.card.id); }
+            }
+        }
+    }
+}
+
+// Empty stage. With shared screens: a mosaic that grows with them
+// (1, then 2 per row, then 3). Without: what to do meanwhile.
+component WaitingStage inherits Rectangle {
+    property <int> count: Orbit.idle-screens.length;
+    property <int> cols: count <= 1 ? 1 : count <= 4 ? 2 : 3;
+    property <int> rows: ceil(count / cols);
+    property <length> gap: 14px;
+    property <length> card-w: min(320px, (root.width - 64px - (cols - 1) * gap) / cols);
+    property <length> card-h: max(150px, min(card-w * 0.66, (root.height - 190px - (rows - 1) * gap) / max(1, rows)));
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-4;
+
+        if root.count == 0: HorizontalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.share-screen;
+                color: #7d828a;
+                size: 28px;
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.space-1;
+            Text {
+                text: Orbit.room.waiting-title;
+                color: #c9ccd1;
+                font-size: Theme.text-l;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: Orbit.room.waiting-detail;
+                color: #7d828a;
+                font-size: Theme.text-m;
+                horizontal-alignment: center;
+            }
+        }
+
+        if root.count > 0: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.cols * root.card-w + (root.cols - 1) * root.gap;
+                height: root.rows * root.card-h + (root.rows - 1) * root.gap;
+                for sc[i] in Orbit.idle-screens: ScreenWaitCard {
+                    card: sc;
+                    width: root.card-w;
+                    height: root.card-h;
+                    // The last row is centered when it is not full.
+                    property <int> line: floor(i / root.cols);
+                    property <int> in-line: line == root.rows - 1 ? root.count - line * root.cols : root.cols;
+                    x: mod(i, root.cols) * (root.card-w + root.gap) + (root.cols - in-line) * (root.card-w + root.gap) / 2;
+                    y: line * (root.card-h + root.gap);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.space-2;
+            if root.count >= 2: Button {
+                text: @tr("Assistir todas");
+                icon: Icons.grid;
+                kind: ButtonKind.secondary;
+                clicked => { Orbit.watch-all(); }
+            }
+            if Orbit.room.can-share && !Orbit.room.live: Button {
+                text: @tr("Compartilhar minha tela");
+                icon: Icons.share-screen;
+                kind: root.count == 0 ? ButtonKind.primary : ButtonKind.secondary;
+                clicked => { Orbit.toggle-share(); }
+            }
+        }
+    }
+}
+
+component TileView inherits Rectangle {
+    in property <Tile> tile;
+    in property <bool> single;
+    // The pointer moved recently (fullscreen hides everything when idle).
+    in property <bool> awake: true;
+    callback poked;
+    callback double-clicked;
+
+    // The picture's own rectangle inside the tile (letterboxed): frame,
+    // selection and controls follow it, not the whole cell.
+    property <float> ratio: root.tile.has-frame && root.tile.frame.height > 0
+        ? root.tile.frame.width / root.tile.frame.height : 16 / 9;
+    property <length> vw: min(root.width, root.height * root.ratio);
+    property <length> vh: root.vw / root.ratio;
+    // Pictures lean toward the stage center so the mosaic stays together
+    // (first row/column to the bottom/right, last to the top/left).
+    property <float> lean-x: root.tile.x < 0.001 && root.tile.w < 0.999 ? 1 : root.tile.x > 0.001 && root.tile.x + root.tile.w > 0.999 ? 0 : 0.5;
+    property <float> lean-y: root.tile.y < 0.001 && root.tile.h < 0.999 ? 1 : root.tile.y > 0.001 && root.tile.y + root.tile.h > 0.999 ? 0 : 0.5;
+    property <length> vx: (root.width - root.vw) * root.lean-x;
+    property <length> vy: (root.height - root.vh) * root.lean-y;
+    property <length> radius: root.single ? 0px : 8px;
+
+    // Zoom (Ctrl + wheel, drag to move): only here, the stream is untouched.
+    // cx/cy: the picture point at the center of the view (0..1).
+    property <float> zoom: 1;
+    property <float> cx: 0.5;
+    property <float> cy: 0.5;
+    property <float> drag-cx;
+    property <float> drag-cy;
+    property <int> zoom-id: -1;
+    property <bool> zoomed: root.zoom > 1.001;
+
+    function bound(c: float) -> float {
+        return max(0.5 / root.zoom, min(1 - 0.5 / root.zoom, c));
+    }
+    // Zooms keeping the picture point under the pointer where it is.
+    function zoom-at(z: float, mx: length, my: length) {
+        let nz = max(1.0, min(4.0, z));
+        let dx = mx - root.vx - root.vw / 2;
+        let dy = my - root.vy - root.vh / 2;
+        let u = root.cx + dx / (root.vw * root.zoom);
+        let v = root.cy + dy / (root.vh * root.zoom);
+        root.zoom = nz;
+        root.cx = root.bound(u - dx / (root.vw * nz));
+        root.cy = root.bound(v - dy / (root.vh * nz));
+    }
+    function reset-zoom() {
+        root.zoom = 1;
+        root.cx = 0.5;
+        root.cy = 0.5;
+    }
+
+    changed width => { Orbit.tile-resized(root.tile.id, self.width, self.height); }
+    changed height => { Orbit.tile-resized(root.tile.id, self.width, self.height); }
+    init => { Orbit.tile-resized(root.tile.id, self.width, self.height); }
+
+    Rectangle {
+        x: root.vx;
+        y: root.vy;
+        width: root.vw;
+        height: root.vh;
+        border-radius: root.radius;
+        background: root.tile.has-frame ? transparent : #111317;
+        clip: true;
+        if root.tile.has-frame: Image {
+            width: parent.width * root.zoom;
+            height: parent.height * root.zoom;
+            x: parent.width / 2 - root.cx * self.width;
+            y: parent.height / 2 - root.cy * self.height;
+            source: root.tile.frame;
+            image-fit: contain;
+            image-rendering: smooth;
+        }
+        if !root.tile.has-frame: Text {
+            width: parent.width - 24px;
+            text: root.tile.is-self ? @tr("Preparando a prévia da sua tela…") : @tr("Carregando a tela de {}…", root.tile.name);
+            color: #8a8f97;
+            font-size: Theme.text-s;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.zoomed ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.pointer;
+        clicked => { Orbit.focus-tile(root.tile.id); }
+        double-clicked => { root.double-clicked(); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.drag-cx = root.cx;
+                root.drag-cy = root.cy;
+            }
+            // Right click: "look here" for everyone watching this screen.
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && root.tile.has-frame
+                && self.mouse-x >= root.vx && self.mouse-x <= root.vx + root.vw
+                && self.mouse-y >= root.vy && self.mouse-y <= root.vy + root.vh) {
+                Orbit.point-tile(root.tile.id,
+                    root.cx + (self.mouse-x - root.vx - root.vw / 2) / (root.vw * root.zoom),
+                    root.cy + (self.mouse-y - root.vy - root.vh / 2) / (root.vh * root.zoom));
+            }
+        }
+        moved => {
+            root.poked();
+            if (self.pressed && root.zoomed) {
+                root.cx = root.bound(root.drag-cx - (self.mouse-x - self.pressed-x) / (root.vw * root.zoom));
+                root.cy = root.bound(root.drag-cy - (self.mouse-y - self.pressed-y) / (root.vh * root.zoom));
+            }
+        }
+        scroll-event(e) => {
+            if (!e.modifiers.control || !root.tile.has-frame) { return reject; }
+            root.zoom-at(e.delta-y > 0 ? root.zoom * 1.25 : root.zoom / 1.25, self.mouse-x, self.mouse-y);
+            root.poked();
+            return accept;
+        }
+    }
+
+    // A mark someone made, placed through the zoom like the picture.
+    if root.tile.ping: Rectangle {
+        property <length> px: root.vx + root.vw / 2 + (root.tile.ping-x - root.cx) * root.vw * root.zoom;
+        property <length> py: root.vy + root.vh / 2 + (root.tile.ping-y - root.cy) * root.vh * root.zoom;
+        property <bool> grown;
+        init => { self.grown = true; }
+        x: self.px - 22px;
+        y: self.py - 22px;
+        width: 44px;
+        height: 44px;
+        ring := Rectangle {
+            width: parent.grown ? 44px : 10px;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 3px;
+            border-color: Theme.accent;
+            background: Theme.accent.with-alpha(0.18);
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000080;
+            animate width { duration: 260ms; easing: ease-out; }
+        }
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.accent;
+        }
+        if root.tile.ping-name != "": Rectangle {
+            x: 50px;
+            y: (parent.height - self.height) / 2;
+            height: 22px;
+            width: pn.preferred-width + 16px;
+            border-radius: 11px;
+            background: #0b0c0ee0;
+            pn := Text {
+                text: root.tile.ping-name;
+                color: white;
+                font-size: Theme.text-xs;
+                font-weight: 600;
+            }
+        }
+    }
+
+    // Zoomed: how much, and a click goes back to the whole picture.
+    if root.zoomed: Rectangle {
+        x: root.vx + 8px;
+        y: root.vy + 8px;
+        height: 26px;
+        width: zl.preferred-width;
+        border-radius: 13px;
+        background: #0b0c0ee0;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.reset-zoom(); }
+        }
+        zl := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 8px;
+            spacing: 6px;
+            Text {
+                text: round(root.zoom * 100) + "%";
+                color: white;
+                font-size: Theme.text-xs;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.close; color: #e8e9eb; size: 12px; }
+            }
+        }
+    }
+
+    // Selection outline, exactly around the picture.
+    if root.tile.focused && !root.single: Rectangle {
+        x: root.vx;
+        y: root.vy;
+        width: root.vw;
+        height: root.vh;
+        border-radius: root.radius;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+
+    // Over the picture (not its black bars) and the pointer is awake.
+    property <bool> inside: touch.mouse-x >= root.vx && touch.mouse-x <= root.vx + root.vw
+        && touch.mouse-y >= root.vy && touch.mouse-y <= root.vy + root.vh;
+    property <bool> hot: root.awake && ((touch.has-hover && root.inside) || bar-touch.has-hover || close-btn.hovered);
+    // Alone on stage, the bar volume is its volume.
+    property <bool> adjustable: !root.single && !root.tile.is-self && root.tile.has-audio;
+
+    // Name label: always, or only on hover when turned off (Aparência).
+    if !root.single && !(root.hot && root.adjustable) && (Orbit.ui-tile-names || root.hot): Rectangle {
+        x: root.vx + 8px;
+        y: root.vy + root.vh - self.height - 8px;
+        height: 22px;
+        width: min(label.preferred-width, root.vw - 16px);
+        border-radius: 11px;
+        background: #0b0c0ecc;
+        clip: true;
+        label := HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 10px;
+            spacing: 6px;
+            if root.tile.has-audio: VerticalLayout {
+                alignment: center;
+                Icon { source: root.tile.audio ? Icons.volume : Icons.volume-off; color: #e8e9eb; size: 12px; }
+            }
+            Text {
+                text: root.tile.name;
+                color: white;
+                font-size: Theme.text-xs;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.tile.light: Text {
+                text: @tr("leve");
+                color: #9a9ea6;
+                font-size: Theme.text-xs;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // This screen's own volume, on hover (the bar volume scales them all).
+    // Always laid out, only faded, so reaching for it never hides it.
+    Rectangle {
+        x: root.vx + 8px;
+        y: root.vy + root.vh - self.height - 8px;
+        height: 30px;
+        width: min(bar.preferred-width, root.vw - 16px);
+        border-radius: 15px;
+        background: #0b0c0ee0;
+        clip: true;
+        visible: root.adjustable && root.vw >= 150px;
+        opacity: root.hot ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+        bar-touch := TouchArea {
+            bar := HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 12px;
+                spacing: 4px;
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: root.tile.audio ? Icons.volume : Icons.volume-off;
+                        icon-color: #e8e9eb;
+                        icon-size: 14px;
+                        size: 24px;
+                        tooltip: root.tile.audio ? @tr("Silenciar esta tela") : @tr("Ativar o som desta tela");
+                        clicked => { Orbit.tile-mute(root.tile.id); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    vol := Slider {
+                        width: 84px;
+                        on-video: true;
+                        value: root.tile.volume;
+                        changed(v) => { Orbit.tile-volume(root.tile.id, v); }
+                    }
+                }
+                Text {
+                    text: root.tile.name;
+                    color: white;
+                    font-size: Theme.text-xs;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+    // The model may change the volume (mute, shortcut): follow it. Another
+    // screen in this slot starts unzoomed.
+    changed tile => {
+        vol.value = root.tile.volume;
+        if (root.tile.id != root.zoom-id) {
+            root.zoom-id = root.tile.id;
+            root.reset-zoom();
+        }
+    }
+
+    Rectangle {
+        x: root.vx + root.vw - self.width - 8px;
+        y: root.vy + 8px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: #0b0c0ecc;
+        visible: !root.single;
+        // Always present (faded) so hovering it never hides it mid-click.
+        opacity: root.hot ? 1 : 0;
+        animate opacity { duration: 120ms; }
+        close-btn := IconButton {
+            icon: Icons.close;
+            icon-color: #e8e9eb;
+            tooltip: root.tile.is-self ? @tr("Ocultar a prévia da sua tela") : @tr("Parar de assistir esta tela");
+            size: 26px;
+            clicked => { Orbit.toggle-watch(root.tile.id); }
+        }
+    }
+}
+
+component ScreenRow inherits Rectangle {
+    in property <string> name;
+    in property <bool> watching;
+    in property <bool> is-self;
+    in property <bool> focused;
+    callback toggled;
+
+    height: 34px;
+    border-radius: Theme.radius-m;
+    background: touch.has-hover ? Theme.surface-hover : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-3;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.share-screen;
+                color: root.watching ? Theme.text : Theme.text-faint;
+                size: 16px;
+            }
+        }
+        Text {
+            text: root.name;
+            color: root.watching ? Theme.text : Theme.text-muted;
+            font-size: Theme.text-m;
+            font-weight: root.focused ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 20px;
+                width: tag.preferred-width + 18px;
+                border-radius: 10px;
+                background: root.watching ? Theme.accent-subtle : Theme.surface-raised;
+                tag := Text {
+                    text: root.watching ? (root.is-self ? @tr("Prévia") : @tr("Assistindo")) : (root.is-self ? @tr("Ver prévia") : @tr("Assistir"));
+                    color: root.watching ? Theme.accent-text : Theme.text-muted;
+                    font-size: Theme.text-xs;
+                    font-weight: 500;
+                }
+            }
+        }
+    }
+}
+
+export component RoomScreen inherits Rectangle {
+    public function grab-focus() { keys.focus(); }
+
+    property <bool> controls-shown: true;
+    // Pointer over the floating controls: they stay up.
+    property <bool> controls-hovered;
+
+    function poke() {
+        root.controls-shown = true;
+        hide-timer.running = false;
+        hide-timer.running = true;
+    }
+
+    hide-timer := Timer {
+        interval: 2500ms;
+        running: Orbit.immersive;
+        triggered => {
+            if (Orbit.immersive && !root.controls-hovered) { root.controls-shown = false; }
+            self.running = root.controls-hovered;
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (Orbit.stream-settings-open) { Orbit.stream-settings-open = false; return accept; }
+                if (Orbit.fullscreen) { Orbit.toggle-fullscreen(); return accept; }
+                if (Orbit.compact) { Orbit.toggle-compact(); return accept; }
+                return reject;
+            }
+            if (event.text == Key.UpArrow) {
+                Orbit.volume = min(1.0, Orbit.volume + 0.05);
+                Orbit.volume-changed(Orbit.volume);
+                root.poke();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                Orbit.volume = max(0.0, Orbit.volume - 0.05);
+                Orbit.volume-changed(Orbit.volume);
+                root.poke();
+                return accept;
+            }
+            // Everything else is configurable (Configurações › Atalhos).
+            if (!event.modifiers.control && !event.modifiers.alt && Orbit.room-key(event.text)) {
+                root.poke();
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            VerticalLayout {
+                horizontal-stretch: 1;
+
+                stage := Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.video-bg;
+                    clip: true;
+
+                    property <bool> single: Orbit.tiles.length == 1;
+                    property <length> gap: self.single ? 0px : 6px;
+
+                    // The floating window has no title bar: dragging the
+                    // video moves it (clicks still reach the tiles).
+                    WindowMoveArea {
+                    enabled: Orbit.compact && !Orbit.compact-locked;
+                    width: 100%;
+                    height: 100%;
+                    // Background input layer: movement reveals controls,
+                    // double-click toggles fullscreen, wheel sets volume.
+                    TouchArea {
+                        mouse-cursor: Orbit.immersive && !root.controls-shown ? MouseCursor.none : MouseCursor.default;
+                        moved => { root.poke(); }
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.move) { root.poke(); }
+                            if (e.kind == PointerEventKind.down) { keys.focus(); }
+                        }
+                        double-clicked => { Orbit.toggle-fullscreen(); }
+                        scroll-event(e) => {
+                            if (e.delta-y > 0) {
+                                Orbit.volume = min(1.0, Orbit.volume + 0.05);
+                            } else if (e.delta-y < 0) {
+                                Orbit.volume = max(0.0, Orbit.volume - 0.05);
+                            }
+                            Orbit.volume-changed(Orbit.volume);
+                            root.poke();
+                            return accept;
+                        }
+                    }
+
+                    for t in Orbit.tiles: TileView {
+                        tile: t;
+                        single: stage.single;
+                        x: t.x * (stage.width - stage.gap) + stage.gap;
+                        y: t.y * (stage.height - stage.gap) + stage.gap;
+                        width: t.w * (stage.width - stage.gap) - stage.gap;
+                        height: t.h * (stage.height - stage.gap) - stage.gap;
+                        awake: (!Orbit.immersive || root.controls-shown) && !Orbit.compact-locked;
+                        poked => { root.poke(); }
+                        // Alone: fullscreen. Several: this one large, and
+                        // again back to the mosaic.
+                        double-clicked => {
+                            if (stage.single) { Orbit.toggle-fullscreen(); } else { Orbit.zoom-tile(t.id); }
+                        }
+                    }
+
+                    // Nothing on stage: the shared screens as a mosaic of
+                    // cards (or what to do while nobody shares).
+                    if Orbit.tiles.length == 0: WaitingStage {
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                    }
+
+                    if Orbit.room.reconnecting: Rectangle {
+                        y: Theme.space-4;
+                        width: rc.preferred-width + 24px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: Theme.surface.with-alpha(0.94);
+                        border-width: 1px;
+                        border-color: #c99a2e66;
+                        rc := Text {
+                            text: @tr("Reconectando…");
+                            color: Theme.warning;
+                            font-size: Theme.text-s;
+                        }
+                    }
+
+                    if Orbit.room.capture-warning != "": Rectangle {
+                        y: Theme.space-4;
+                        width: min(parent.width - 2 * Theme.space-5, 520px);
+                        height: pw.preferred-height;
+                        pw := Notice {
+                            width: parent.width;
+                            text: Orbit.room.capture-warning;
+                        }
+                    }
+
+                    // Join requests sit on top of everything, fullscreen included.
+                    for r[i] in Orbit.join-requests: JoinRequestCard {
+                        request: r;
+                        width: min(parent.width - 2 * Theme.space-4, 420px);
+                        y: Theme.space-4 + i * (self.height + Theme.space-2);
+                    }
+
+                    if Orbit.diagnostics-visible && Orbit.diagnostics.length > 0: DiagnosticsOverlay {
+                        x: Theme.space-3;
+                        y: Theme.space-3;
+                    }
+
+                    if Orbit.immersive && !Orbit.compact-locked: Rectangle {
+                        y: parent.height - self.height;
+                        height: Orbit.compact ? 48px : 60px;
+                        opacity: root.controls-shown ? 1 : 0;
+                        animate opacity { duration: Theme.quick * 1.5; }
+                        background: Theme.surface.with-alpha(0.92);
+                        // The controls live inside this area: it stays
+                        // hovered over them, so they never hide mid-use, and
+                        // every click reaches them.
+                        hold := TouchArea {
+                            changed has-hover => {
+                                root.controls-hovered = self.has-hover;
+                                if (self.has-hover) { root.poke(); }
+                            }
+                            Controls {
+                                width: parent.width;
+                                height: parent.height;
+                                overlay: true;
+                                slim: Orbit.compact || stage.width < 720px;
+                            }
+                        }
+                    }
+                }
+
+                if !Orbit.immersive: Rectangle {
+                    height: 52px;
+                    background: Theme.surface;
+                    Rectangle {
+                        y: 0;
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    Controls { }
+                }
+            }
+
+            if !Orbit.immersive && Orbit.panel-visible: Rectangle {
+                width: 300px;
+                background: Theme.surface;
+                Rectangle {
+                    x: 0;
+                    width: 1px;
+                    background: Theme.border;
+                }
+
+                // Top part scrolls; "SUA TELA" stays pinned at the bottom.
+                VerticalLayout {
+                x: 1px;
+                width: parent.width - 1px;
+                Flickable {
+                content-height: panel.preferred-height;
+                panel := VerticalLayout {
+                    padding: Theme.space-4;
+                    spacing: Theme.space-3;
+                    alignment: start;
+                    
+
+                    if Orbit.room.is-host: InviteCard { }
+                    if Orbit.room.is-host: Rectangle { height: 1px; background: Theme.border; }
+
+                    HorizontalLayout {
+                        PanelLabel { text: @tr("TELAS"); horizontal-stretch: 1; }
+                        Text {
+                            text: Orbit.screens.length;
+                            color: Theme.text-faint;
+                            font-size: Theme.text-xs;
+                        }
+                    }
+                    if Orbit.screens.length == 0: Text {
+                        text: @tr("Ninguém está compartilhando agora.");
+                        color: Theme.text-faint;
+                        font-size: Theme.text-s;
+                    }
+                    VerticalLayout {
+                        spacing: 2px;
+                        for sc in Orbit.screens: ScreenRow {
+                            name: sc.name;
+                            watching: sc.watching;
+                            is-self: sc.is-self;
+                            focused: sc.focused;
+                            toggled => { Orbit.toggle-watch(sc.id); }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.border; }
+
+                    HorizontalLayout {
+                        PanelLabel { text: @tr("PARTICIPANTES"); horizontal-stretch: 1; }
+                        Text {
+                            text: Orbit.participants.length;
+                            color: Theme.text-faint;
+                            font-size: Theme.text-xs;
+                        }
+                    }
+
+                    VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: start;
+                        spacing: 2px;
+                            for p in Orbit.participants: ParticipantRow {
+                                name: p.name;
+                                initial: p.initial;
+                                hue: p.hue;
+                                is-host: p.is-host;
+                                is-self: p.is-self;
+                                presenting: p.presenting;
+                                health: p.health;
+                                detail: p.detail;
+                                removable: Orbit.room.is-host && !p.is-self;
+                                remove => { Orbit.remove-participant(p.id); }
+                                stop-sharing => { Orbit.stop-presenter(p.id); }
+                                clicked => {
+                                    if (p.presenting && !p.is-self) {
+                                        Orbit.toggle-watch(p.id);
+                                    }
+                                }
+                            }
+                    }
+
+                }
+                }
+                    VerticalLayout {
+                        padding: Theme.space-4;
+                        padding-top: 0px;
+                        vertical-stretch: 0;
+                        spacing: Theme.space-3;
+                        Rectangle { height: 1px; background: Theme.border; }
+                        HorizontalLayout {
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                PanelLabel { text: @tr("SUA TELA"); }
+                            }
+                            if Orbit.room.can-share: IconButton {
+                                icon: Icons.tune;
+                                tooltip: @tr("O que compartilhar e qualidade");
+                                size: 24px;
+                                clicked => { Orbit.open-stream-settings(); }
+                            }
+                        }
+                        if Orbit.room.stream-summary != "": Text {
+                            text: Orbit.room.stream-summary;
+                            color: Theme.text-muted;
+                            font-size: Theme.text-s;
+                            wrap: word-wrap;
+                        }
+                        if Orbit.room.live: CaptureIndicator { label: @tr("Tela"); active: Orbit.room.capture-active; }
+                        if Orbit.room.live: CaptureIndicator {
+                            label: @tr("Áudio do conteúdo");
+                            active: Orbit.room.audio-active;
+                            level: Orbit.room.audio-level;
+                        }
+                        if Orbit.room.live: HorizontalLayout {
+                            spacing: Theme.space-2;
+                            Text {
+                                text: @tr("Deixar apontarem");
+                                color: Theme.text-muted;
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Toggle {
+                                checked <=> Orbit.set-allow-pointing;
+                                toggled(b) => { Orbit.allow-pointing-changed(b); }
+                            }
+                        }
+                        if Orbit.room.can-share: Button {
+                            text: Orbit.room.busy ? @tr("Aguarde…") : Orbit.room.live ? @tr("Parar de compartilhar") : @tr("Compartilhar minha tela");
+                            icon: Orbit.room.live ? Icons.stop : Icons.share-screen;
+                            kind: Orbit.room.live ? ButtonKind.stop : ButtonKind.primary;
+                            enabled: !Orbit.room.busy;
+                            clicked => { Orbit.toggle-share(); }
+                        }
+                        if !Orbit.room.can-share: Text {
+                            text: @tr("O anfitrião desativou o compartilhamento de tela para participantes.");
+                            color: Theme.text-faint;
+                            font-size: Theme.text-s;
+                            wrap: word-wrap;
+                        }
+                        if Orbit.room.is-host: HorizontalLayout {
+                            spacing: Theme.space-3;
+                            Text {
+                                text: @tr("Participantes podem compartilhar");
+                                color: Theme.text-muted;
+                                font-size: Theme.text-s;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Toggle {
+                                checked: Orbit.room.guests-can-share;
+                                toggled(on) => { Orbit.set-guest-sharing(on); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if Orbit.stream-settings-open: StreamSettingsSheet {
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}

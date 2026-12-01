@@ -1,0 +1,1927 @@
+# English translation of Orbit. The Portuguese text in the source code is the original.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "transmitindo"
+msgstr "streaming"
+
+msgid "assistindo"
+msgstr "watching"
+
+msgid "Configurações"
+msgstr "Settings"
+
+msgid "Minimizar"
+msgstr "Minimize"
+
+msgid "Restaurar"
+msgstr "Restore"
+
+msgid "Maximizar"
+msgstr "Maximize"
+
+msgid "Fechar"
+msgstr "Close"
+
+msgid "Cancelar"
+msgstr "Cancel"
+
+msgid "Orbit · transmitindo"
+msgstr "Orbit · streaming"
+
+msgid "Orbit · assistindo"
+msgstr "Orbit · watching"
+
+msgid "Liberar o Orbit no Firewall?"
+msgstr "Allow Orbit through the Firewall?"
+
+msgid "Para seus amigos conseguirem entrar nas salas que você criar, o Firewall do Windows precisa permitir o Orbit. O Windows vai pedir uma confirmação de administrador, só desta vez. A regra vale só para o Orbit; dá para fazer depois em Configurações › Rede."
+msgstr "For your friends to join the rooms you create, Windows Firewall needs to allow Orbit. Windows will ask for administrator confirmation, just this once. The rule only covers Orbit; you can also do it later in Settings › Network."
+
+msgid "Liberar agora"
+msgstr "Allow now"
+
+msgid "Agora não"
+msgstr "Not now"
+
+msgid "Abrir o {} junto com o Orbit?"
+msgstr "Open {} together with Orbit?"
+
+msgid "Usa um programa de rede privada?"
+msgstr "Do you use a private network app?"
+
+msgid "Assim a rede já fica pronta quando você abre o Orbit. Se ele já estiver aberto, nada acontece. Dá para mudar em Configurações › Aplicativo."
+msgstr "That way the network is ready when you open Orbit. If it is already running, nothing happens. You can change this in Settings › App."
+
+msgid "O Orbit pode abri-lo junto (Radmin VPN, Tailscale…), para a rede já estar pronta. Dá para mudar em Configurações › Aplicativo."
+msgstr "Orbit can open it for you (Radmin VPN, Tailscale…), so the network is ready. You can change this in Settings › App."
+
+msgid "Sim, abrir junto"
+msgstr "Yes, open it too"
+
+msgid "Outro programa…"
+msgstr "Another program…"
+
+msgid "Escolher programa…"
+msgstr "Choose program…"
+
+msgid "Não, obrigado"
+msgstr "No, thanks"
+
+msgid "Criar sala"
+msgstr "Create room"
+
+msgid "VOCÊ"
+msgstr "YOU"
+
+msgid "Seu nome"
+msgstr "Your name"
+
+msgid "Exibido para os participantes. Não é usado como identificação."
+msgstr "Shown to the other people in the room. Not used to identify you."
+
+msgid "Como os outros vão ver você"
+msgstr "How others will see you"
+
+msgid "O QUE COMPARTILHAR"
+msgstr "WHAT TO SHARE"
+
+msgid "Mostrar o cursor do mouse"
+msgstr "Show the mouse cursor"
+
+msgid "REDE"
+msgstr "NETWORK"
+
+msgid "Escolha a rede pela qual seus amigos vão se conectar. A sala só aceita conexões neste endereço e apenas enquanto estiver aberta."
+msgstr "Pick the network your friends will connect through. The room only accepts connections on this address, and only while it is open."
+
+msgid "O Firewall do Windows já permite que seus amigos entrem."
+msgstr "Windows Firewall already lets your friends in."
+
+msgid "Liberar no Firewall"
+msgstr "Allow through Firewall"
+
+msgid "✓ Liberado no Firewall"
+msgstr "✓ Allowed through Firewall"
+
+msgid "VÍDEO"
+msgstr "VIDEO"
+
+msgid "ÁUDIO"
+msgstr "AUDIO"
+
+msgid "AO CRIAR"
+msgstr "WHEN CREATING"
+
+msgid "Começar a transmitir imediatamente"
+msgstr "Start streaming right away"
+
+msgid "O convite é copiado automaticamente para você colar no chat."
+msgstr "The invite is copied for you to paste in your chat."
+
+msgid "Criando…"
+msgstr "Creating…"
+
+
+msgid "Fechar (Esc)"
+msgstr "Close (Esc)"
+
+msgid "Ninguém consegue entrar?"
+msgstr "Nobody can get in?"
+
+msgid "Jogos em tela cheia"
+msgstr "Fullscreen games"
+
+msgid "Funcionam: o Orbit captura o monitor do jogo. Se ficar preto, use o modo \"janela sem bordas\" do jogo."
+msgstr "They work: Orbit captures the game's monitor. If it turns black, switch the game to \"borderless window\" mode."
+
+msgid "Imagem mais nítida"
+msgstr "Sharper picture"
+
+msgid "Em \"Prioridade\", escolha \"Qualidade máxima\" para texto, pixel art e jogos com muitos detalhes. \"Fluidez\" deixa o atraso mínimo."
+msgstr "Under \"Priority\", pick \"Best quality\" for text, pixel art and very detailed games. \"Smooth\" keeps the delay as low as possible."
+
+msgid "Só o som que você escolher"
+msgstr "Only the sound you pick"
+
+msgid "Selecione os aplicativos cujo áudio vai junto. Apps de chamada (Discord, WhatsApp…) nunca são capturados."
+msgstr "Tick the apps whose sound goes along. Call apps (Discord, WhatsApp…) are never captured."
+
+msgid "Várias telas ao mesmo tempo"
+msgstr "Several screens at once"
+
+msgid "Todos podem compartilhar. Escolha o que assistir no painel; telas pequenas usam menos internet. 1 a 9 destacam uma tela."
+msgstr "Everyone can share. Pick what to watch in the panel; small tiles use less bandwidth. Keys 1 to 9 highlight a screen."
+
+msgid "Atalhos na sala"
+msgstr "Room shortcuts"
+
+msgid "{0} tela cheia · {1} janela flutuante · {2} compartilhar · {3} silenciar · ↑/↓ volume. Mude em Configurações › Atalhos."
+msgstr "{0} fullscreen · {1} floating window · {2} share · {3} mute · ↑/↓ volume. Change them in Settings › Shortcuts."
+
+msgid "Tela preta em Netflix, Disney+…"
+msgstr "Black screen on Netflix, Disney+…"
+
+msgid "Conteúdo protegido (DRM) é bloqueado pelo Windows em qualquer captura; o Orbit avisa quando isso acontece."
+msgstr "Protected content (DRM) is blocked by Windows in any capture; Orbit tells you when it happens."
+
+msgid "Algo estranho?"
+msgstr "Something odd?"
+
+msgid "Baixando a versão {}… {}%"
+msgstr "Downloading version {}… {}%"
+
+msgid "Versão {} pronta para instalar"
+msgstr "Version {} ready to install"
+
+msgid "Não deu para atualizar agora"
+msgstr "Could not update right now"
+
+msgid "Nova versão {} disponível"
+msgstr "New version {} available"
+
+msgid "O Orbit fecha e abre de novo sozinho quando terminar."
+msgstr "Orbit closes and opens again by itself when it is done."
+
+msgid "Instale quando sair da sala: leva poucos segundos."
+msgstr "Install it after you leave the room: it takes a few seconds."
+
+msgid "Verifique a internet e tente de novo. Detalhes em orbit.log."
+msgstr "Check your internet connection and try again. Details in orbit.log."
+
+msgid "Leva poucos segundos. O Orbit fecha e abre de novo sozinho."
+msgstr "It takes a few seconds. Orbit closes and opens again by itself."
+
+msgid "Novidades"
+msgstr "What's new"
+
+msgid "Tentar de novo"
+msgstr "Try again"
+
+msgid "Instalar"
+msgstr "Install"
+
+msgid "Atualizar"
+msgstr "Update"
+
+msgid "Assistam juntos, em uma conexão privada."
+msgstr "Watch together, over a private connection."
+
+msgid "Dicas (F1)"
+msgstr "Tips (F1)"
+
+msgid "Dispensar"
+msgstr "Dismiss"
+
+msgid "Transmitir de novo"
+msgstr "Stream again"
+
+msgid "Escolha o que compartilhar e envie o convite."
+msgstr "Pick what to share and send the invite."
+
+msgid "Entrar em sala"
+msgstr "Join room"
+
+msgid "Cole o convite que você recebeu."
+msgstr "Paste the invite you got."
+
+msgid "Sem nome"
+msgstr "No name"
+
+msgid "trocar"
+msgstr "change"
+
+msgid "Voltar (Esc)"
+msgstr "Back (Esc)"
+
+msgid "Use o convite que o anfitrião enviou."
+msgstr "Use the invite the host sent you."
+
+msgid "Convite"
+msgstr "Invite"
+
+msgid "Colar"
+msgstr "Paste"
+
+msgid "Entrando…"
+msgstr "Joining…"
+
+msgid "Entrar"
+msgstr "Join"
+
+msgid "Conecte-se à mesma rede privada do anfitrião (Radmin VPN, Tailscale…)."
+msgstr "Connect to the same private network as the host (Radmin VPN, Tailscale…)."
+
+msgid "Copie o convite: ele é colado aqui sozinho ao abrir esta tela."
+msgstr "Copy the invite: it is pasted here by itself when this screen opens."
+
+msgid "Na sala, escolha quais telas assistir no painel à direita."
+msgstr "In the room, pick which screens to watch in the panel on the right."
+
+msgid "Anfitrião"
+msgstr "Host"
+
+msgid "Você"
+msgstr "You"
+
+msgid "Parar o compartilhamento desta pessoa"
+msgstr "Stop this person's sharing"
+
+msgid "Remover da sala"
+msgstr "Remove from room"
+
+msgid "Ativa"
+msgstr "On"
+
+msgid "Inativa"
+msgstr "Off"
+
+msgid "CONVITE"
+msgstr "INVITE"
+
+msgid "Ocultar convite"
+msgstr "Hide invite"
+
+msgid "Mostrar convite"
+msgstr "Show invite"
+
+msgid "Copiar convite"
+msgstr "Copy invite"
+
+msgid "Novo"
+msgstr "New"
+
+msgid "Envie por mensagem privada. Quem tiver o convite pode entrar até ele expirar; “Novo” invalida o anterior."
+msgstr "Send it in a private message. Anyone with the invite can join until it expires; “New” cancels the old one."
+
+msgid "COMPARTILHANDO"
+msgstr "SHARING"
+
+msgid "Volume do conteúdo ({})"
+msgstr "Content volume ({})"
+
+msgid "Uma tela em destaque ({})"
+msgstr "One screen highlighted ({})"
+
+msgid "Telas lado a lado ({})"
+msgstr "Screens side by side ({})"
+
+msgid "Parar de compartilhar sua tela ({})"
+msgstr "Stop sharing your screen ({})"
+
+msgid "Compartilhar sua tela ({})"
+msgstr "Share your screen ({})"
+
+msgid "Tema (só para você)"
+msgstr "Theme (just for you)"
+
+msgid "Escuro"
+msgstr "Dark"
+
+msgid "Rosa e branco"
+msgstr "Pink and white"
+
+msgid "Azul"
+msgstr "Blue"
+
+msgid "Vermelho"
+msgstr "Red"
+
+msgid "Personalizado"
+msgstr "Custom"
+
+msgid "Sair da janela flutuante ({})"
+msgstr "Leave the floating window ({})"
+
+msgid "Janela flutuante com a tela em destaque ({})"
+msgstr "Floating window with the highlighted screen ({})"
+
+msgid "Diagnóstico ({})"
+msgstr "Diagnostics ({})"
+
+msgid "Ocultar painel ({})"
+msgstr "Hide panel ({})"
+
+msgid "Mostrar painel ({})"
+msgstr "Show panel ({})"
+
+msgid "Sair da tela cheia (Esc)"
+msgstr "Exit fullscreen (Esc)"
+
+msgid "Tela cheia ({})"
+msgstr "Fullscreen ({})"
+
+msgid "Encerrar sala"
+msgstr "End room"
+
+msgid "Sair da sala"
+msgstr "Leave room"
+
+msgid "Ajustes da sua tela"
+msgstr "Your screen settings"
+
+msgid "Compartilhar sua tela"
+msgstr "Share your screen"
+
+msgid "Aplicar reinicia o compartilhamento por um instante."
+msgstr "Applying restarts the sharing for a moment."
+
+msgid "Só o que você escolher aqui é enviado."
+msgstr "Only what you pick here is sent."
+
+msgid "Aplicar"
+msgstr "Apply"
+
+msgid "Compartilhar"
+msgstr "Share"
+
+msgid "AO VIVO"
+msgstr "LIVE"
+
+msgid "Ver prévia"
+msgstr "Preview"
+
+msgid "Assistir"
+msgstr "Watch"
+
+msgid "Assistir todas"
+msgstr "Watch all"
+
+msgid "Compartilhar minha tela"
+msgstr "Share my screen"
+
+msgid "Preparando a prévia da sua tela…"
+msgstr "Preparing your screen preview…"
+
+msgid "Carregando a tela de {}…"
+msgstr "Loading {}'s screen…"
+
+msgid "leve"
+msgstr "light"
+
+msgid "Silenciar esta tela"
+msgstr "Mute this screen"
+
+msgid "Ativar o som desta tela"
+msgstr "Unmute this screen"
+
+msgid "Ocultar a prévia da sua tela"
+msgstr "Hide your screen preview"
+
+msgid "Parar de assistir esta tela"
+msgstr "Stop watching this screen"
+
+msgid "Prévia"
+msgstr "Preview"
+
+msgid "Assistindo"
+msgstr "Watching"
+
+msgid "Reconectando…"
+msgstr "Reconnecting…"
+
+msgid "TELAS"
+msgstr "SCREENS"
+
+msgid "Ninguém está compartilhando agora."
+msgstr "Nobody is sharing right now."
+
+msgid "PARTICIPANTES"
+msgstr "PEOPLE"
+
+msgid "SUA TELA"
+msgstr "YOUR SCREEN"
+
+msgid "O que compartilhar e qualidade"
+msgstr "What to share and quality"
+
+msgid "Tela"
+msgstr "Screen"
+
+msgid "Áudio do conteúdo"
+msgstr "Content audio"
+
+msgid "Aguarde…"
+msgstr "Please wait…"
+
+msgid "Parar de compartilhar"
+msgstr "Stop sharing"
+
+msgid "O anfitrião desativou o compartilhamento de tela para participantes."
+msgstr "The host turned off screen sharing for participants."
+
+msgid "Participantes podem compartilhar"
+msgstr "Participants can share"
+
+msgid "Vídeo"
+msgstr "Video"
+
+msgid "Codificador"
+msgstr "Encoder"
+
+msgid "Áudio"
+msgstr "Audio"
+
+msgid "Rede"
+msgstr "Network"
+
+msgid "Diagnóstico"
+msgstr "Diagnostics"
+
+msgid "Aparência"
+msgstr "Appearance"
+
+msgid "Atalhos"
+msgstr "Shortcuts"
+
+msgid "Aplicativo"
+msgstr "App"
+
+msgid "Sobre"
+msgstr "About"
+
+msgid "PADRÕES DE VÍDEO"
+msgstr "VIDEO DEFAULTS"
+
+msgid "Valores iniciais ao criar uma sala. Podem ser alterados em cada sala."
+msgstr "Starting values when you create a room. They can be changed in each room."
+
+msgid "CODIFICADOR DE VÍDEO"
+msgstr "VIDEO ENCODER"
+
+msgid "Preferência de hardware"
+msgstr "Hardware preference"
+
+msgid "Se o codificador escolhido não estiver disponível, o Orbit usa outro compatível e informa qual está ativo."
+msgstr "If the chosen encoder is not available, Orbit uses another compatible one and shows which one is active."
+
+msgid "Automático"
+msgstr "Automatic"
+
+
+
+msgid "Sempre H.264"
+msgstr "Always H.264"
+
+msgid "Este PC não decodifica HEVC"
+msgstr "This PC does not decode HEVC"
+
+msgid "Por isso as salas com você usam H.264. Se sua placa suporta HEVC, instale as extensões gratuitas da Microsoft Store e reinicie o Orbit."
+msgstr "That is why rooms with you use H.264. If your GPU supports HEVC, install the free extensions from the Microsoft Store and restart Orbit."
+
+msgid "Abrir na Store"
+msgstr "Open in the Store"
+
+msgid "Não detectada"
+msgstr "Not detected"
+
+msgid "Codificadores de hardware detectados"
+msgstr "Hardware encoders found"
+
+msgid "Nenhum codificador H.264 de hardware encontrado. A transmissão requer NVENC, AMF ou Quick Sync."
+msgstr "No H.264 hardware encoder found. Streaming needs NVENC, AMF or Quick Sync."
+
+msgid "ÁUDIO DO CONTEÚDO"
+msgstr "CONTENT AUDIO"
+
+msgid "Transmitir áudio por padrão"
+msgstr "Send audio by default"
+
+msgid "Somente aplicativos selecionados explicitamente em cada sala."
+msgstr "Only apps picked explicitly in each room."
+
+msgid "Qualidade"
+msgstr "Quality"
+
+msgid "Formato"
+msgstr "Format"
+
+msgid "Opus · 48 kHz · estéreo"
+msgstr "Opus · 48 kHz · stereo"
+
+msgid "Porta UDP"
+msgstr "UDP port"
+
+msgid "Máximo de espectadores"
+msgstr "Maximum viewers"
+
+msgid "Tempo limite (s)"
+msgstr "Timeout (s)"
+
+msgid "Validade do convite"
+msgstr "Invite lifetime"
+
+msgid "Após esse prazo o convite deixa de funcionar. Encerrar a sala também o invalida."
+msgstr "After this the invite stops working. Ending the room cancels it too."
+
+msgid "1 hora"
+msgstr "1 hour"
+
+msgid "4 horas"
+msgstr "4 hours"
+
+msgid "24 horas"
+msgstr "24 hours"
+
+msgid "Atraso ao assistir"
+msgstr "Watching delay"
+
+msgid "Menor atraso. Use em redes estáveis."
+msgstr "Lowest delay. Use on stable networks."
+
+msgid "Equilíbrio entre atraso e estabilidade. Recomendado."
+msgstr "A balance between delay and stability. Recommended."
+
+msgid "Mais tolerante a oscilações (Radmin com perda, Wi-Fi). Um pouco mais de atraso."
+msgstr "More tolerant of hiccups (lossy Radmin, Wi-Fi). A little more delay."
+
+msgid "Baixo"
+msgstr "Low"
+
+msgid "Equilibrado"
+msgstr "Balanced"
+
+msgid "Estável"
+msgstr "Stable"
+
+msgid "Firewall do Windows"
+msgstr "Windows Firewall"
+
+msgid "Liberado: seus amigos conseguem entrar nas suas salas."
+msgstr "Allowed: your friends can join your rooms."
+
+msgid "Permite que amigos entrem nas suas salas. Pede confirmação de administrador uma vez."
+msgstr "Lets friends join your rooms. Asks for administrator confirmation once."
+
+msgid "Liberar de novo"
+msgstr "Allow again"
+
+msgid "A rede (Radmin VPN, Tailscale…) é escolhida ao criar a sala. O Orbit só aceita conexões enquanto uma sala estiver aberta."
+msgstr "The network (Radmin VPN, Tailscale…) is picked when you create a room. Orbit only accepts connections while a room is open."
+
+msgid "DIAGNÓSTICO"
+msgstr "DIAGNOSTICS"
+
+msgid "Mostrar painel de diagnóstico na sala"
+msgstr "Show the diagnostics panel in the room"
+
+msgid "FPS real, taxa de bits, latência, perda de pacotes e quadros descartados."
+msgstr "Real FPS, bitrate, latency, packet loss and dropped frames."
+
+msgid "Registros (orbit.log)"
+msgstr "Logs (orbit.log)"
+
+msgid "Ficam em %APPDATA%\\Orbit, junto com as configurações. Envie-os ao relatar um problema."
+msgstr "Kept in %APPDATA%\\Orbit, next to the settings. Send them when you report a problem."
+
+msgid "Abrir pasta"
+msgstr "Open folder"
+
+msgid "As métricas exibidas são sempre medições reais da sessão. Atalho na sala: {}."
+msgstr "The numbers shown are always real measurements of the session. Shortcut in the room: {}."
+
+msgid "TEMA"
+msgstr "THEME"
+
+msgid "Cor de destaque"
+msgstr "Accent color"
+
+msgid "Escolha uma cor ou digite um código #rrggbb e pressione Enter."
+msgstr "Pick a color or type a #rrggbb code and press Enter."
+
+msgid "Base clara"
+msgstr "Light base"
+
+msgid "Fundo claro com a sua cor de destaque."
+msgstr "Light background with your accent color."
+
+msgid "O tema é aplicado e salvo na hora. O vídeo sempre fica sobre fundo escuro."
+msgstr "The theme is applied and saved right away. Video always sits on a dark background."
+
+msgid "INTERFACE"
+msgstr "INTERFACE"
+
+msgid "Idioma"
+msgstr "Language"
+
+msgid "Automático segue o idioma do Windows."
+msgstr "Automatic follows the Windows language."
+
+msgid "Tamanho"
+msgstr "Size"
+
+msgid "Escala de textos e controles, além da escala do Windows."
+msgstr "Scale of text and controls, on top of the Windows scale."
+
+msgid "Cantos"
+msgstr "Corners"
+
+msgid "Retos"
+msgstr "Square"
+
+msgid "Suaves"
+msgstr "Soft"
+
+msgid "Arredondados"
+msgstr "Round"
+
+msgid "Fonte"
+msgstr "Font"
+
+msgid "Animações"
+msgstr "Animations"
+
+msgid "Logo girando e transições suaves. Desligue para uma interface mais quieta."
+msgstr "Spinning logo and smooth transitions. Turn off for a calmer interface."
+
+msgid "Sons da sala"
+msgstr "Room sounds"
+
+msgid "Quando alguém entra, sai ou começa a compartilhar. Só você ouve."
+msgstr "When someone joins, leaves or starts sharing. Only you hear them."
+
+msgid "Volume dos sons"
+msgstr "Sound volume"
+
+msgid "Médio"
+msgstr "Medium"
+
+msgid "Alto"
+msgstr "High"
+
+msgid "Nomes sobre as telas"
+msgstr "Names on the screens"
+
+msgid "Desligado, o nome aparece só ao passar o mouse."
+msgstr "When off, the name only shows when you hover."
+
+msgid "ATALHOS NA SALA"
+msgstr "ROOM SHORTCUTS"
+
+msgid "Funciona com o Orbit minimizado ou na bandeja. Use Ctrl e/ou Alt + tecla."
+msgstr "Works with Orbit minimized or in the tray. Use Ctrl and/or Alt + key."
+
+msgid "Pressione…"
+msgstr "Press a key…"
+
+msgid "Restaurar padrões"
+msgstr "Restore defaults"
+
+msgid "Clique numa tecla e pressione a nova. Esc cancela. Os atalhos são salvos na hora. Na sala, as setas ajustam o volume e 1 a 9 destacam a tela correspondente."
+msgstr "Click a key and press the new one. Esc cancels. Shortcuts are saved right away. In the room, the arrow keys change the volume and 1 to 9 highlight the matching screen."
+
+msgid "APLICATIVO"
+msgstr "APP"
+
+msgid "Fechar minimiza para a bandeja"
+msgstr "Closing minimizes to the tray"
+
+msgid "Durante uma sala, fechar a janela mantém o Orbit rodando no ícone perto do relógio."
+msgstr "During a room, closing the window keeps Orbit running in the icon next to the clock."
+
+msgid "Abrir junto com o Orbit"
+msgstr "Open together with Orbit"
+
+msgid "{} abre com o Orbit (se ainda não estiver aberto)."
+msgstr "{} opens with Orbit (if it is not running yet)."
+
+msgid "Ex.: o Radmin VPN ou outro programa de rede privada."
+msgstr "For example Radmin VPN or another private network app."
+
+msgid "Trocar…"
+msgstr "Change…"
+
+msgid "Escolher…"
+msgstr "Choose…"
+
+msgid "Remover"
+msgstr "Remove"
+
+msgid "Iniciar com o Windows"
+msgstr "Start with Windows"
+
+msgid "Abre na bandeja ao ligar o PC, pronto para entrar ou criar uma sala."
+msgstr "Opens in the tray when the PC starts, ready to join or create a room."
+
+msgid "Procurar atualizações ao abrir"
+msgstr "Check for updates when opening"
+
+msgid "Só ao abrir o Orbit, ele pergunta ao GitHub se há versão nova. É a única conexão fora das salas, e cada atualização é verificada pela assinatura antes de instalar."
+msgstr "Only when Orbit opens, it asks GitHub whether there is a new version. It is the only connection outside rooms, and every update is checked against its signature before it installs."
+
+msgid "Pré-visualização para o anfitrião"
+msgstr "Preview for the host"
+
+msgid "Mostra o que está sendo transmitido, no tamanho da área de vídeo. Desative para economizar recursos."
+msgstr "Shows what is being streamed, at the size of the video area. Turn off to save resources."
+
+msgid "Versão"
+msgstr "Version"
+
+msgid "Arquivo de configuração"
+msgstr "Settings file"
+
+msgid "SOBRE O ORBIT"
+msgstr "ABOUT ORBIT"
+
+msgid "O Orbit serve para uma coisa só: assistir à tela de um amigo, com o som dela, como se estivessem lado a lado. A conexão é direta entre os computadores da sala (P2P), sem conta, sem servidor e sem intermediários."
+msgstr "Orbit does one thing: lets you watch a friend's screen, with its sound, as if you were sitting side by side. The connection goes directly between the computers in the room (P2P), with no account, no server and nobody in between."
+
+msgid "O que ele faz"
+msgstr "What it does"
+
+msgid "• Compartilha uma tela, janela ou jogo, com o som de um aplicativo escolhido ou do sistema.\n• Deixa assistir várias telas ao mesmo tempo, cada uma com seu volume.\n• Ajusta a qualidade sozinho conforme a rede de cada pessoa."
+msgstr "• Shares a screen, window or game, with the sound of a chosen app or of the system.\n• Lets you watch several screens at once, each with its own volume.\n• Adjusts the quality by itself to each person's network."
+
+msgid "O que ele nunca faz"
+msgstr "What it never does"
+
+msgid "• Não tem chat de voz: nunca usa nem pede acesso ao microfone.\n• Só transmite o som da fonte que você escolheu. Se não der para isolá-la, ele avisa em vez de capturar mais.\n• Não envia dados de uso (telemetria) e não guarda nada fora do seu PC. A única conexão fora das salas é, ao abrir, perguntar ao GitHub se há versão nova (dá para desligar em Configurações › Aplicativo).\n• Não permite controle remoto: quem assiste só vê e ouve."
+msgstr "• No voice chat: it never uses or asks for the microphone.\n• It only sends the sound of the source you picked. If it cannot isolate it, it tells you instead of capturing more.\n• It sends no usage data (telemetry) and keeps nothing outside your PC. The only connection outside rooms is, when opening, asking GitHub whether there is a new version (you can turn that off in Settings › App).\n• No remote control: people watching can only see and hear."
+
+msgid "Segurança"
+msgstr "Security"
+
+msgid "Tudo é criptografado de ponta a ponta com TLS 1.3 (QUIC). O convite carrega a identidade do anfitrião, então ninguém consegue se passar pela sala. Só entra quem tem o convite, e o anfitrião pode remover qualquer pessoa. Compartilhe convites apenas com quem você conhece."
+msgstr "Everything is encrypted end to end with TLS 1.3 (QUIC). The invite carries the host's identity, so nobody can pretend to be the room. Only people with the invite get in, and the host can remove anyone. Only share invites with people you know."
+
+msgid "Uso responsável"
+msgstr "Responsible use"
+
+msgid "Compartilhe só o que você tem direito de mostrar. Conteúdo protegido (DRM) não é burlado: o Orbit apenas avisa quando um app bloqueia a captura."
+msgstr "Only share what you have the right to show. Protected content (DRM) is not bypassed: Orbit just tells you when an app blocks the capture."
+
+msgid "Feito com"
+msgstr "Made with"
+
+msgid "Rust • interface com Slint (slint.dev) • rede QUIC (quinn) e TLS (rustls) • áudio Opus."
+msgstr "Rust • interface with Slint (slint.dev) • QUIC networking (quinn) and TLS (rustls) • Opus audio."
+
+msgid "Salvar"
+msgstr "Save"
+
+msgid "Bem-vindo ao Orbit"
+msgstr "Welcome to Orbit"
+
+msgid "Assista junto com seus amigos, direto de um computador para o outro."
+msgstr "Watch together with your friends, straight from one computer to another."
+
+msgid "Compartilhe uma tela, janela ou jogo, com o som só do aplicativo que você escolher."
+msgstr "Share a screen, window or game, with the sound of only the app you choose."
+
+msgid "Conexão direta e criptografada pela sua rede privada (Radmin VPN, Tailscale…). Sem contas e sem servidores."
+msgstr "A direct, encrypted connection over your private network (Radmin VPN, Tailscale…). No accounts and no servers."
+
+msgid "Todos na sala podem compartilhar ao mesmo tempo, e cada um escolhe o que assistir."
+msgstr "Everyone in the room can share at the same time, and each person picks what to watch."
+
+msgid "Como quer ser chamado?"
+msgstr "What should we call you?"
+
+msgid "Aparece só para quem está na sala com você. Dá para trocar depois."
+msgstr "Only shown to the people in the room with you. You can change it later."
+
+msgid "Começar"
+msgstr "Get started"
+
+msgid "Voltar"
+msgstr "Back"
+
+msgid "Atualizar lista"
+msgstr "Refresh list"
+
+msgid "Telas ({})"
+msgstr "Screens ({})"
+
+msgid "Janelas ({})"
+msgstr "Windows ({})"
+
+msgid "Atualizar telas, janelas e miniaturas"
+msgstr "Refresh screens, windows and thumbnails"
+
+msgid "Nenhuma janela disponível. Janelas minimizadas não podem ser capturadas."
+msgstr "No window available. Minimized windows cannot be captured."
+
+msgid "Rede privada"
+msgstr "Private network"
+
+msgid "Transmitir áudio do conteúdo"
+msgstr "Send content audio"
+
+msgid "Somente os aplicativos marcados são capturados. Aplicativos de comunicação nunca são incluídos."
+msgstr "Only the ticked apps are captured. Communication apps are never included."
+
+msgid "Aplicativos com áudio agora"
+msgstr "Apps playing sound now"
+
+msgid "Resolução"
+msgstr "Resolution"
+
+msgid "Nativa"
+msgstr "Native"
+
+msgid "Taxa de quadros"
+msgstr "Frame rate"
+
+msgid "Acompanha a taxa da fonte quando a captura permitir."
+msgstr "Follows the source's rate when the capture allows it."
+
+msgid "Origem"
+msgstr "Source"
+
+msgid "Taxa de bits"
+msgstr "Bitrate"
+
+msgid "Entre 2 e 100 Mbps. Taxa máxima, ajustada sozinha se a conexão apertar."
+msgstr "Between 2 and 100 Mbps. Maximum rate, lowered by itself if a connection gets tight."
+
+msgid "Taxa máxima. Se a conexão de alguém apertar, ela é ajustada sozinha."
+msgstr "Maximum rate. If someone's connection gets tight, it is lowered by itself."
+
+msgid "Personalizada"
+msgstr "Custom"
+
+msgid "Ex.: 25"
+msgstr "E.g. 25"
+
+msgid "Prioridade"
+msgstr "Priority"
+
+msgid "Mantém a resolução e a nitidez (ótimo para texto e pixel art). Com internet fraca, reduz a taxa antes de reduzir a imagem e aceita um pouco mais de atraso."
+msgstr "Keeps resolution and sharpness (great for text and pixel art). On a weak connection it lowers the bitrate before shrinking the picture, and accepts a little more delay."
+
+msgid "Menor atraso possível: reage na hora quando a conexão de alguém aperta."
+msgstr "Lowest possible delay: reacts at once when someone's connection gets tight."
+
+msgid "Reduz um pouco a taxa quando a conexão aperta e só então passa para a versão leve."
+msgstr "Lowers the bitrate a little when a connection gets tight, and only then moves to the light version."
+
+msgid "Qualidade máxima"
+msgstr "Best quality"
+
+msgid "Fluidez"
+msgstr "Smooth"
+
+msgid "Nenhuma GPU compatível com Direct3D 11 e vídeo por hardware foi encontrada."
+msgstr "No GPU with Direct3D 11 and hardware video was found."
+
+msgid "nativa"
+msgstr "native"
+
+msgid "FPS da origem"
+msgstr "source FPS"
+
+msgid "1 participante está na sala"
+msgstr "1 person is in the room"
+
+msgid "{} participantes estão na sala"
+msgstr "{} people are in the room"
+
+msgid "Sair da sala?"
+msgstr "Leave the room?"
+
+msgid "Encerrar para todos"
+msgstr "End for everyone"
+
+msgid "Passar a sala"
+msgstr "Hand the room over"
+
+msgid "Fechar o Orbit?"
+msgstr "Close Orbit?"
+
+msgid "Encerrar e fechar"
+msgstr "End and close"
+
+msgid "Passar a sala e fechar"
+msgstr "Hand over and close"
+
+msgid "Sala encerrada."
+msgstr "Room ended."
+
+msgid "Você saiu da sala."
+msgstr "You left the room."
+
+msgid "Convite colado da área de transferência."
+msgstr "Invite pasted from the clipboard."
+
+msgid "Diretório de configuração indisponível."
+msgstr "Settings folder unavailable."
+
+msgid "Configurações salvas."
+msgstr "Settings saved."
+
+msgid "O Orbit transmite e reproduz somente no Windows."
+msgstr "Orbit only streams and plays on Windows."
+
+msgid "O Orbit continua aberto"
+msgstr "Orbit is still open"
+
+msgid "A sala segue rodando. Clique no ícone perto do relógio para voltar."
+msgstr "The room keeps running. Click the icon next to the clock to come back."
+
+msgid "Orbit · na sala"
+msgstr "Orbit · in a room"
+
+msgid "Orbit · compartilhando sua tela"
+msgstr "Orbit · sharing your screen"
+
+msgid "Cor inválida: use o formato #rrggbb (ex.: #e0679a)."
+msgstr "Invalid color: use the #rrggbb format (e.g. #e0679a)."
+
+msgid "Confirme a janela do Windows para liberar o Orbit no Firewall."
+msgstr "Confirm the Windows prompt to allow Orbit through the Firewall."
+
+msgid "Não foi possível abrir o pedido de permissão do Firewall."
+msgstr "Could not open the Firewall permission prompt."
+
+msgid "Essa tecla não pode ser usada. Use letras, números, F1 a F12 ou Espaço."
+msgstr "That key cannot be used. Use letters, numbers, F1 to F12 or Space."
+
+msgid "Na sala, use uma tecla sem Ctrl ou Alt."
+msgstr "In the room, use a key without Ctrl or Alt."
+
+msgid "O atalho global precisa de Ctrl e/ou Alt (ex.: Ctrl+Alt+O)."
+msgstr "The global shortcut needs Ctrl and/or Alt (e.g. Ctrl+Alt+O)."
+
+msgid "{} já é usado por outro aplicativo. Escolha outra combinação."
+msgstr "{} is already used by another app. Pick another combination."
+
+msgid "Não foi possível abrir a Microsoft Store."
+msgstr "Could not open the Microsoft Store."
+
+msgid "Não foi possível abrir a pasta do aplicativo."
+msgstr "Could not open the app folder."
+
+msgid "Não foi possível alterar a inicialização com o Windows."
+msgstr "Could not change starting with Windows."
+
+msgid "Convite colado."
+msgstr "Invite pasted."
+
+msgid "A área de transferência não tem um convite do Orbit (orbit://…)."
+msgstr "The clipboard has no Orbit invite (orbit://…)."
+
+msgid "Selecione uma resolução."
+msgstr "Pick a resolution."
+
+msgid "Selecione uma taxa de quadros."
+msgstr "Pick a frame rate."
+
+msgid "Informe a taxa de bits personalizada em Mbps."
+msgstr "Enter the custom bitrate in Mbps."
+
+msgid "A taxa de bits deve ficar entre {} e {} Mbps."
+msgstr "The bitrate must be between {} and {} Mbps."
+
+msgid "Selecione uma taxa de bits."
+msgstr "Pick a bitrate."
+
+msgid "Informe seu nome."
+msgstr "Enter your name."
+
+msgid "O nome pode ter no máximo {} caracteres."
+msgstr "The name can have at most {} characters."
+
+msgid "O nome contém caracteres não permitidos."
+msgstr "The name has characters that are not allowed."
+
+msgid "Versão do arquivo de configuração não suportada."
+msgstr "Unsupported settings file version."
+
+msgid "A porta deve ficar entre {} e 65535."
+msgstr "The port must be between {} and 65535."
+
+msgid "O tempo limite deve ficar entre {} e {} segundos."
+msgstr "The timeout must be between {} and {} seconds."
+
+msgid "O máximo de espectadores deve ficar entre {} e {}."
+msgstr "Maximum viewers must be between {} and {}."
+
+msgid "O endereço de rede deve ser o de um adaptador específico."
+msgstr "The network address must belong to a specific adapter."
+
+msgid "Volume inválido."
+msgstr "Invalid volume."
+
+msgid "Lista de aplicativos de áudio inválida."
+msgstr "Invalid audio app list."
+
+msgid "Não foi possível gravar o arquivo de configuração."
+msgstr "Could not write the settings file."
+
+msgid "O arquivo de configuração é inválido."
+msgstr "The settings file is invalid."
+
+msgid "Escolha a rede pela qual seus amigos vão se conectar."
+msgstr "Pick the network your friends will connect through."
+
+msgid "Escolha novamente o que compartilhar."
+msgstr "Pick again what to share."
+
+msgid "A tela ou janela da última vez não está disponível. Escolha outra."
+msgstr "Last time's screen or window is not available. Pick another one."
+
+msgid "A rede da última vez não está conectada. Verifique a VPN e escolha a rede."
+msgstr "Last time's network is not connected. Check the VPN and pick the network."
+
+msgid "Sala criada. Convite copiado: cole no chat com seus amigos (Ctrl+V)."
+msgstr "Room created. Invite copied: paste it in your chat with friends (Ctrl+V)."
+
+msgid "Sala criada. Copie o convite e envie para seus amigos."
+msgstr "Room created. Copy the invite and send it to your friends."
+
+msgid "A porta {} já está em uso. Altere-a em Configurações › Rede."
+msgstr "Port {} is already in use. Change it in Settings › Network."
+
+msgid "Não foi possível abrir a sala nesta rede. Verifique se o adaptador ainda está conectado."
+msgstr "Could not open the room on this network. Check that the adapter is still connected."
+
+msgid "Não foi possível criar a sala."
+msgstr "Could not create the room."
+
+msgid "Convite copiado. Envie por mensagem privada."
+msgstr "Invite copied. Send it in a private message."
+
+msgid "Não foi possível acessar a área de transferência."
+msgstr "Could not access the clipboard."
+
+msgid "Sala aberta em {} · aguardando participantes"
+msgstr "Room open on {} · waiting for people"
+
+msgid "1 participante na sala"
+msgstr "1 person in the room"
+
+msgid "{} participantes na sala"
+msgstr "{} people in the room"
+
+msgid " · {}% perda"
+msgstr " · {}% loss"
+
+msgid " · leve {}"
+msgstr " · light {}"
+
+msgid " · ajustado {}"
+msgstr " · adjusted {}"
+
+msgid "A rede dos participantes não está aguentando {}. Considere reduzir em Ajustes da sua tela."
+msgstr "The others' networks cannot keep up with {}. Consider lowering it in Your screen settings."
+
+msgid "{} ms · {}% · {} Mbps · {} desc. · {} tela(s){}"
+msgstr "{} ms · {}% · {} Mbps · {} dropped · {} screen(s){}"
+
+msgid "{} entrou na sala"
+msgstr "{} joined the room"
+
+msgid "{} saiu da sala"
+msgstr "{} left the room"
+
+msgid "{} foi removido"
+msgstr "{} was removed"
+
+msgid "{} perdeu a conexão"
+msgstr "{} lost the connection"
+
+msgid "{} começou a compartilhar a tela · veja em Telas"
+msgstr "{} started sharing their screen · see Screens"
+
+msgid "Passando a sala para {}…"
+msgstr "Handing the room over to {}…"
+
+msgid "Não deu para passar a sala (rede ou firewall dos outros). Ela foi encerrada."
+msgstr "Could not hand the room over (the others' network or firewall). It was ended."
+
+msgid "Você saiu. A sala continua com {} como anfitrião."
+msgstr "You left. The room goes on with {} as host."
+
+msgid "Novo convite gerado. O anterior não serve mais para novas entradas."
+msgstr "New invite created. The old one no longer lets anyone in."
+
+msgid "Compartilhamento de {} encerrado."
+msgstr "{}'s sharing stopped."
+
+msgid "Participantes podem compartilhar a tela."
+msgstr "Participants can share their screen."
+
+msgid "Só você pode compartilhar a tela."
+msgstr "Only you can share your screen."
+
+msgid "Comunicação · bloqueado"
+msgstr "Communication · blocked"
+
+msgid "não está aberto"
+msgstr "not open"
+
+msgid "Sua tela"
+msgstr "Your screen"
+
+msgid "Conectando…"
+msgstr "Connecting…"
+
+msgid "Escolha uma tela para assistir"
+msgstr "Pick a screen to watch"
+
+msgid "1 tela sendo compartilhada"
+msgstr "1 screen being shared"
+
+msgid "{} telas sendo compartilhadas"
+msgstr "{} screens being shared"
+
+msgid "Ninguém está compartilhando"
+msgstr "Nobody is sharing"
+
+msgid "Compartilhe sua tela ou aguarde alguém começar."
+msgstr "Share your screen or wait for someone to start."
+
+msgid "Aguardando"
+msgstr "Waiting"
+
+msgid "O vídeo aparece aqui quando alguém compartilhar a tela."
+msgstr "Video shows up here when someone shares their screen."
+
+msgid "A sua tela está totalmente preta. Conteúdo protegido (DRM), como Netflix ou Disney+, é bloqueado pelo próprio Windows na captura: os outros verão preto. O Orbit não contorna essa proteção."
+msgstr "Your screen is completely black. Protected content (DRM), like Netflix or Disney+, is blocked by Windows itself in captures: the others will see black. Orbit does not get around this protection."
+
+msgid "Um jogo está em tela cheia exclusiva: o Windows não deixa nenhum programa capturar a imagem dele (os outros podem ver a área de trabalho ou uma tela preta). Nas opções de vídeo do jogo, escolha \"Janela sem bordas\" ou \"Tela cheia (janela)\"."
+msgstr "A game is in exclusive fullscreen: Windows does not let any program capture its picture (the others may see the desktop or a black screen). In the game's video options, choose \"Borderless window\" or \"Fullscreen (windowed)\"."
+
+msgid "resolução nativa"
+msgstr "native resolution"
+
+msgid "Captura"
+msgstr "Capture"
+
+msgid "Codificação"
+msgstr "Encoding"
+
+msgid "Taxa adaptada"
+msgstr "Adapted rate"
+
+msgid "{} de {} (conexão)"
+msgstr "{} of {} (connection)"
+
+msgid "Áudio enviado"
+msgstr "Audio sent"
+
+msgid "{} fonte(s) · {} kbps"
+msgstr "{} source(s) · {} kbps"
+
+msgid "Escolha o que compartilhar."
+msgstr "Pick what to share."
+
+msgid "Marque ao menos um aplicativo de áudio ou desative o áudio do conteúdo."
+msgstr "Tick at least one audio app or turn content audio off."
+
+msgid "Nenhum codificador de vídeo por hardware disponível (NVENC, AMF ou Quick Sync)."
+msgstr "No hardware video encoder available (NVENC, AMF or Quick Sync)."
+
+msgid "A captura de tela não é suportada nesta versão do Windows."
+msgstr "Screen capture is not supported on this version of Windows."
+
+msgid "A tela ou janela escolhida não está mais disponível. Escolha outra."
+msgstr "The chosen screen or window is no longer available. Pick another one."
+
+msgid "Não foi possível iniciar a captura e codificação de vídeo. Detalhes em orbit.log."
+msgstr "Could not start video capture and encoding. Details in orbit.log."
+
+msgid "Nenhum aplicativo de áudio selecionado está aberto; o som entra assim que ele começar a tocar."
+msgstr "None of the selected audio apps is open; the sound comes in as soon as one starts playing."
+
+msgid "O áudio não pôde ser capturado; compartilhando somente vídeo."
+msgstr "The audio could not be captured; sharing video only."
+
+msgid "Jogo em tela cheia: compartilhando o monitor onde ele está."
+msgstr "Fullscreen game: sharing the monitor it is on."
+
+msgid "Compartilhando sua tela."
+msgstr "Sharing your screen."
+
+msgid "Compartilhamento parado."
+msgstr "Sharing stopped."
+
+msgid "A janela compartilhada foi fechada. Compartilhamento parado."
+msgstr "The shared window was closed. Sharing stopped."
+
+msgid "O compartilhamento parou por um erro de captura ou codificação. Detalhes em orbit.log."
+msgstr "Sharing stopped because of a capture or encoding error. Details in orbit.log."
+
+msgid "Abrir o Orbit"
+msgstr "Open Orbit"
+
+msgid "Fechar o Orbit"
+msgstr "Quit Orbit"
+
+msgid "“{}” já é usado por “{}”."
+msgstr "“{}” is already used by “{}”."
+
+msgid "Espaço"
+msgstr "Space"
+
+msgid "{} × {} · {} fps · decod. {} ms · {} atras."
+msgstr "{} × {} · {} fps · decode {} ms · {} late"
+
+msgid " · leve"
+msgstr " · light"
+
+msgid " · áudio {} ms"
+msgstr " · audio {} ms"
+
+msgid "Tela de {}"
+msgstr "{}'s screen"
+
+msgid "Decodificador"
+msgstr "Decoder"
+
+msgid "Falha no decodificador de vídeo. Detalhes em orbit.log."
+msgstr "The video decoder failed. Details in orbit.log."
+
+msgid "Programas (*.exe)"
+msgstr "Programs (*.exe)"
+
+msgid "Programa para abrir junto com o Orbit"
+msgstr "Program to open together with Orbit"
+
+msgid "expirado"
+msgstr "expired"
+
+msgid "expira em {} min"
+msgstr "expires in {} min"
+
+msgid "expira em {} h"
+msgstr "expires in {} h"
+
+msgid "expira em {} h {} min"
+msgstr "expires in {} h {} min"
+
+msgid "Convite inválido. Ele deve começar com orbit://"
+msgstr "Invalid invite. It must start with orbit://"
+
+msgid "O convite está incompleto ou foi copiado errado. Copie-o novamente."
+msgstr "The invite is incomplete or was copied wrong. Copy it again."
+
+msgid "Este convite foi criado por uma versão diferente do Orbit."
+msgstr "This invite was created by a different version of Orbit."
+
+msgid "O convite contém um endereço inválido."
+msgstr "The invite has an invalid address."
+
+msgid "O anfitrião encerrou a sala."
+msgstr "The host ended the room."
+
+msgid "Você foi removido da sala pelo anfitrião."
+msgstr "The host removed you from the room."
+
+msgid "O convite expirou. Peça um novo ao anfitrião."
+msgstr "The invite expired. Ask the host for a new one."
+
+msgid "A sala está cheia."
+msgstr "The room is full."
+
+msgid "Você foi removido desta sala."
+msgstr "You were removed from this room."
+
+msgid "O nome escolhido não é válido."
+msgstr "The chosen name is not valid."
+
+msgid "O anfitrião usa uma versão incompatível do Orbit."
+msgstr "The host uses an incompatible version of Orbit."
+
+msgid "Convite inválido ou substituído. Peça o convite atual ao anfitrião."
+msgstr "Invalid or replaced invite. Ask the host for the current one."
+
+msgid "O anfitrião não respondeu. Peça para ele clicar em “Liberar no Firewall”, confira se vocês estão na mesma rede (Radmin VPN, Tailscale…) e se a sala ainda está aberta."
+msgstr "The host did not answer. Ask them to click “Allow through Firewall”, and check that you are on the same network (Radmin VPN, Tailscale…) and that the room is still open."
+
+msgid "Este convite é de outra sala (talvez uma antiga). Peça o convite atual ao anfitrião."
+msgstr "This invite is for another room (maybe an old one). Ask the host for the current invite."
+
+msgid "Não foi possível conectar ao anfitrião. Verifique se vocês estão na mesma rede privada (Radmin VPN, Tailscale…) e se a sala está aberta."
+msgstr "Could not connect to the host. Check that you are on the same private network (Radmin VPN, Tailscale…) and that the room is open."
+
+msgid "A conexão com o anfitrião foi perdida."
+msgstr "The connection to the host was lost."
+
+msgid "A sala mudou de anfitrião."
+msgstr "The room has a new host."
+
+msgid "Orbit atualizado para a versão {}."
+msgstr "Orbit was updated to version {}."
+
+msgid "Conexão instável · {} ms · {}% perda"
+msgstr "Unstable connection · {} ms · {}% loss"
+
+msgid "Conectado · {} ms · seu envio está limitado ({})"
+msgstr "Connected · {} ms · your upload is limited ({})"
+
+msgid "Conectado · {} ms · envio ajustado a {}"
+msgstr "Connected · {} ms · upload adjusted to {}"
+
+msgid "Conectado · {} ms"
+msgstr "Connected · {} ms"
+
+msgid "O anfitrião não permitiu o compartilhamento agora (desativado ou telas demais)."
+msgstr "The host did not allow sharing right now (turned off or too many screens)."
+
+msgid "O anfitrião encerrou o seu compartilhamento."
+msgstr "The host stopped your sharing."
+
+msgid "O anfitrião liberou o compartilhamento de tela."
+msgstr "The host turned screen sharing on."
+
+msgid "O anfitrião desativou o compartilhamento de tela."
+msgstr "The host turned screen sharing off."
+
+msgid "O anfitrião saiu: agora você é o anfitrião da sala."
+msgstr "The host left: you are now the room's host."
+
+msgid "O anfitrião saiu: reconectando à sala com o novo anfitrião…"
+msgstr "The host left: reconnecting to the room with the new host…"
+
+msgid "O anfitrião saiu e não foi possível continuar na sala."
+msgstr "The host left and the room could not go on."
+
+msgid "Recebido"
+msgstr "Received"
+
+msgid "Latência (RTT)"
+msgstr "Latency (RTT)"
+
+msgid "Perda de pacotes"
+msgstr "Packet loss"
+
+msgid "Enviado"
+msgstr "Sent"
+
+msgid " · limitado a {}"
+msgstr " · limited to {}"
+
+msgid " · ajustado a {}"
+msgstr " · adjusted to {}"
+
+msgid "Nenhuma tela ou janela disponível. A captura requer Windows 10 (1903 ou superior) ou Windows 11."
+msgstr "No screen or window available. Capture needs Windows 10 (1903 or newer) or Windows 11."
+
+msgid "Nenhuma rede ativa encontrada. Conecte-se à Radmin VPN, ao Tailscale ou a outra rede privada e atualize."
+msgstr "No active network found. Connect to Radmin VPN, Tailscale or another private network and refresh."
+
+
+msgid "Nenhum aplicativo está reproduzindo áudio. Abra o vídeo e toque em atualizar."
+msgstr "No app is playing sound. Start the video and click refresh."
+
+msgid "Compartilhar ou parar (em qualquer lugar do Windows)"
+msgstr "Share or stop (anywhere in Windows)"
+
+msgid "Tela cheia"
+msgstr "Fullscreen"
+
+msgid "Janela flutuante"
+msgstr "Floating window"
+
+msgid "Foco / grade"
+msgstr "Focus / grid"
+
+msgid "Compartilhar ou parar"
+msgstr "Share or stop"
+
+msgid "Silenciar"
+msgstr "Mute"
+
+msgid "Painel lateral"
+msgstr "Side panel"
+
+msgid "Copiar convite (anfitrião)"
+msgstr "Copy invite (host)"
+
+msgid "Acesso à sala"
+msgstr "Room access"
+
+msgid "Rede privada (VPN)"
+msgstr "Private network (VPN)"
+
+msgid "Internet (sem VPN)"
+msgstr "Internet (no VPN)"
+
+msgid "O Orbit pede ao roteador uma porta temporária para seus amigos entrarem direto pela internet, e quem está na VPN continua entrando por ela. O convite vale no máximo 1 hora, cada entrada pela internet precisa da sua aprovação e tudo continua criptografado."
+msgstr "Orbit asks the router for a temporary port so your friends can join straight over the internet, and those on the VPN keep joining through it. The invite lasts at most 1 hour, each internet join needs your approval, and everything stays encrypted."
+
+msgid "Criar sala para assistir"
+msgstr "Create a room to watch"
+
+msgid "Se quem vai transmitir não consegue abrir uma sala, crie você e envie o convite. A pessoa entra e clica em Compartilhar."
+msgstr "If the person streaming can't open a room, create one and send them the invite. They can join and click Share."
+
+msgid "Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com acesso \"Internet (sem VPN)\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez."
+msgstr "Everyone needs to be on the same private network (Radmin VPN, Tailscale…), or the room needs to be created with \"Internet (no VPN)\" access. Whoever creates the room clicks \"Allow through Firewall\" once."
+
+msgid "Ver de perto"
+msgstr "Take a closer look"
+
+msgid "Ctrl + roda do mouse sobre uma tela aproxima a imagem; arraste para mover. Clique na porcentagem para voltar. Só muda para você."
+msgstr "Ctrl + mouse wheel over a screen zooms in; drag to move around. Click the percentage to go back. Only you see the change."
+
+msgid "Configurações › Diagnóstico › Copiar relatório: cole na conversa com quem for ajudar."
+msgstr "Settings › Diagnostics › Copy report: paste it in the chat with whoever is helping."
+
+msgid "Oferecer acesso pela internet"
+msgstr "Offer internet access"
+
+msgid "Mostra ao criar a sala a opção de deixar amigos entrarem sem VPN. Desligado, o Orbit só usa a rede privada."
+msgstr "Shows the option to let friends join without a VPN when creating a room. Off, Orbit only uses the private network."
+
+msgid "Relatório para quem for ajudar"
+msgstr "Report for whoever is helping"
+
+msgid "Copia versões, placa de vídeo, redes (sem endereços) e o fim do orbit.log. Nada é enviado: você decide onde colar."
+msgstr "Copies versions, graphics card, networks (no addresses) and the end of orbit.log. Nothing is sent: you decide where to paste it."
+
+msgid "Copiar relatório"
+msgstr "Copy report"
+
+msgid "orbit://••••••••••••••••••••"
+msgstr "orbit://••••••••••••••••••••"
+
+msgid "Recusar"
+msgstr "Decline"
+
+msgid "Aceitar"
+msgstr "Accept"
+
+msgid "Tela inteira"
+msgstr "Whole screen"
+
+msgid "Só uma área: {}"
+msgstr "Just an area: {}"
+
+msgid "Escolher uma área"
+msgstr "Choose an area"
+
+msgid "Alterar área"
+msgstr "Change area"
+
+msgid "Arraste sobre a imagem para marcar o que seus amigos vão ver. A transmissão fica com o tamanho da área, sem tarjas."
+msgstr "Drag over the picture to mark what your friends will see. The stream takes the size of the area, with no black bars."
+
+msgid "Capturando a tela…"
+msgstr "Capturing the screen…"
+
+msgid "Área pequena demais: marque pelo menos 160 × 160."
+msgstr "Area too small: mark at least 160 × 160."
+
+msgid "Usar esta área"
+msgstr "Use this area"
+
+msgid "{}. Esta sala está aberta pela internet e não pode ser passada para outra pessoa: encerrá-la desconecta todos."
+msgstr "{}. This room is open over the internet and can't be handed over to someone else: ending it disconnects everyone."
+
+msgid "{}. Você pode passar a sala para quem tem a melhor conexão (ela continua sem você, todos são levados sozinhos) ou encerrá-la para todos."
+msgstr "{}. You can hand the room over to whoever has the best connection (it goes on without you, everyone is moved automatically) or end it for everyone."
+
+msgid "Sala criada. Preparando a entrada pela internet…"
+msgstr "Room created. Getting the internet way in ready…"
+
+msgid "Abra o Orbit para aceitar ou recusar."
+msgstr "Open Orbit to accept or decline."
+
+msgid "Internet: pedindo uma porta ao roteador…"
+msgstr "Internet: asking the router for a port…"
+
+msgid "IPv4 e IPv6"
+msgstr "IPv4 and IPv6"
+
+msgid "IPv4"
+msgstr "IPv4"
+
+msgid "Aberta pela internet ({}). Quem entrar por ali precisa da sua aprovação."
+msgstr "Open over the internet ({}). Anyone joining that way needs your approval."
+
+
+msgid "Muitas tentativas inválidas pela internet: a sala parou de aceitar entradas por ali. Quem já está continua."
+msgstr "Too many invalid attempts over the internet: the room stopped accepting joins that way. Everyone already in stays."
+
+msgid "Pronto. Convite copiado: cole no chat com seus amigos (Ctrl+V)."
+msgstr "Ready. Invite copied: paste it in the chat with your friends (Ctrl+V)."
+
+msgid "O anfitrião não aceitou sua entrada."
+msgstr "The host didn't let you in."
+
+msgid "Relatório copiado. Cole na conversa com quem for ajudar."
+msgstr "Report copied. Paste it in the chat with whoever is helping."
+
+msgid "Aguardando o anfitrião aceitar sua entrada…"
+msgstr "Waiting for the host to let you in…"
+
+msgid "O que fazer?"
+msgstr "What to do?"
+
+msgid "Rede privada, para quem estiver nela: entra direto, sem precisar de aprovação. Sem VPN, deixe a sua rede de casa (Ethernet ou Wi-Fi)."
+msgstr "Private network, for whoever is on it: they join directly, no approval needed. Without a VPN, leave your home network (Ethernet or Wi-Fi)."
+
+msgid "Convite fixo"
+msgstr "Fixed invite"
+
+msgid "O convite não expira e continua o mesmo nas próximas salas, então dá para deixá-lo salvo no grupo. Só funciona pela rede privada; “Novo” troca o convite quando quiser."
+msgstr "The invite never expires and stays the same in your next rooms, so you can keep it pinned in your group chat. Private network only; “New” replaces it whenever you want."
+
+msgid "Problemas para entrar? Veja o que fazer"
+msgstr "Trouble joining? See what to do"
+
+msgid "Dicas"
+msgstr "Tips"
+
+msgid "Se der problema"
+msgstr "Troubleshooting"
+
+msgid "“Não foi possível conectar” ou “tempo esgotado”"
+msgstr "“Could not connect” or “timed out”"
+
+msgid "O amigo não alcança o seu PC: rede privada diferente ou desligada, Firewall bloqueando, ou a sala já fechou."
+msgstr "Your friend can't reach your PC: a different or disconnected private network, the Firewall blocking, or the room already closed."
+
+msgid "Confiram se os dois estão na mesma rede no Radmin/Tailscale e conectados. Quem cria a sala clica em “Liberar no Firewall”. Sem VPN, crie a sala com acesso “Internet (sem VPN)”."
+msgstr "Check that both are on the same Radmin/Tailscale network and connected. Whoever creates the room clicks “Allow through Firewall”. Without a VPN, create the room with “Internet (no VPN)” access."
+
+msgid "“Não deu para abrir pela internet: CGNAT”"
+msgstr "“Couldn't open over the internet: CGNAT”"
+
+msgid "Sua operadora divide um mesmo IP entre vários clientes, então ninguém de fora chega até o seu roteador."
+msgstr "Your provider shares one IP among many customers, so nobody outside can reach your router."
+
+msgid "Use a VPN (Radmin ou Tailscale, ambos grátis), que funciona sempre. Outras saídas: pedir IP público (ou “IP fixo”) à operadora, que algumas liberam sem custo; ou, se a rede de quem vai assistir aceita conexões, essa pessoa cria a sala com “Internet (sem VPN)” e “Criar sala para assistir”, e quem vai transmitir entra pelo convite e clica em Compartilhar."
+msgstr "Use a VPN (Radmin or Tailscale, both free), which always works. Other ways out: ask your ISP for a public IP (or “static IP”), which some give for free; or, if the viewer's network accepts connections, that person creates the room with “Internet (no VPN)” and “Create a room to watch”, and the streamer joins with the invite and clicks Share."
+
+msgid "“O roteador não abriu a porta”"
+msgstr "“The router didn't open the port”"
+
+msgid "O roteador não deixa programas pedirem portas sozinhos."
+msgstr "The router doesn't let programs ask for ports by themselves."
+
+msgid "Entre nas configurações do roteador (geralmente 192.168.0.1, 192.168.1.1 ou 192.168.15.1), ative UPnP (às vezes em Rede, NAT ou Avançado; PCP ou NAT-PMP também servem) e crie a sala de novo. Se não der: use a VPN, ou peça para quem vai assistir criar a sala."
+msgstr "Open the router's settings (usually 192.168.0.1, 192.168.1.1 or 192.168.15.1), turn on UPnP (sometimes under Network, NAT or Advanced; PCP or NAT-PMP work too) and create the room again. If that's not possible: use the VPN, or ask the viewer to create the room."
+
+msgid "O amigo fica em “Aguardando o anfitrião aceitar”"
+msgstr "Your friend is stuck on “Waiting for the host to let you in”"
+
+msgid "Quem entra pela internet precisa da sua aprovação, e o pedido some depois de 90 segundos."
+msgstr "People joining over the internet need your approval, and the request goes away after 90 seconds."
+
+msgid "Deixe o Orbit aberto (ou na bandeja: chega uma notificação) e clique em Aceitar no cartão que aparece sobre a tela."
+msgstr "Keep Orbit open (or in the tray: a notification shows up) and click Accept on the card over the screen."
+
+msgid "“Convite expirado” ou “convite inválido”"
+msgstr "“Invite expired” or “invalid invite”"
+
+msgid "O convite venceu, foi trocado com “Novo”, ou foi copiado pela metade."
+msgstr "The invite ran out, was replaced with “New”, or was only partly copied."
+
+msgid "Peça um convite novo e cole inteiro, do orbit:// até o fim. Salas pela internet têm convite de no máximo 1 hora."
+msgstr "Ask for a new invite and paste all of it, from orbit:// to the end. Internet rooms have invites of 1 hour at most."
+
+msgid "“Versão diferente”"
+msgstr "“Different version”"
+
+msgid "Todos na sala precisam da mesma versão do Orbit."
+msgstr "Everyone in the room needs the same Orbit version."
+
+msgid "Fechem e abram o Orbit: ele procura a versão nova ao abrir e instala sozinho."
+msgstr "Close and reopen Orbit: it looks for the new version when it opens and installs it by itself."
+
+msgid "Imagem travando ou embaçada"
+msgstr "Picture stuttering or blurry"
+
+msgid "A internet de alguém (geralmente o upload de quem compartilha) não aguenta a qualidade escolhida, ou o Wi-Fi está oscilando."
+msgstr "Someone's connection (usually the sharer's upload) can't carry the chosen quality, or the Wi-Fi is unstable."
+
+msgid "Em Ajustes da sua tela, baixe a resolução ou escolha Fluidez. Prefira cabo. Quem assiste pode usar o atraso “Estável” em Configurações › Rede."
+msgstr "In your screen settings, lower the resolution or pick Smooth. Prefer a cable. Viewers can use the “Stable” delay in Settings › Network."
+
+msgid "Sem som da tela"
+msgstr "No sound from a screen"
+
+
+
+msgid "Tela preta"
+msgstr "Black screen"
+
+msgid "Conteúdo protegido (Netflix, Disney+…) é bloqueado pelo Windows em qualquer captura."
+msgstr "Protected content (Netflix, Disney+…) is blocked by Windows in any capture."
+
+msgid "Não há como contornar. Para outros apps, tente compartilhar a tela inteira em vez da janela."
+msgstr "There's no way around it. For other apps, try sharing the whole screen instead of the window."
+
+msgid "Ainda não resolveu?"
+msgstr "Still not fixed?"
+
+msgid "Configurações › Diagnóstico › Copiar relatório junta o que é preciso para entender o problema, sem senhas nem endereços."
+msgstr "Settings › Diagnostics › Copy report gathers what's needed to understand the problem, with no passwords or addresses."
+
+msgid "Cole o relatório na conversa com quem for ajudar."
+msgstr "Paste the report in the chat with whoever is helping."
+
+msgid "Automático usa o melhor que sua placa codifica e todos na sala decodificam: AV1, depois HEVC, depois H.264. Com a mesma internet, AV1 e HEVC deixam a imagem bem mais nítida."
+msgstr "Automatic uses the best your graphics card encodes and everyone in the room decodes: AV1, then HEVC, then H.264. On the same connection, AV1 and HEVC look much sharper."
+
+msgid "Até HEVC"
+msgstr "Up to HEVC"
+
+msgid "Falta o decodificador AV1 do Windows"
+msgstr "The Windows AV1 decoder is missing"
+
+msgid "Sua placa decodifica AV1, mas a extensão gratuita da Microsoft não está instalada. Instale e reinicie o Orbit."
+msgstr "Your graphics card decodes AV1, but Microsoft's free extension isn't installed. Install it and restart Orbit."
+
+msgid "AO ASSISTIR"
+msgstr "WHILE WATCHING"
+
+msgid "Equilibrar volume entre telas"
+msgstr "Balance volume between screens"
+
+msgid "Deixa um jogo alto e um vídeo baixo no mesmo nível, aos poucos e sem cortar o som. Seus volumes continuam valendo por cima."
+msgstr "Brings a loud game and a quiet video to the same level, gradually and without cutting the sound. Your own volumes still apply on top."
+
+msgid "Volume de cada amigo"
+msgstr "Each friend's volume"
+
+msgid "Quando você muda o volume da tela de alguém, o Orbit lembra na próxima sala."
+msgstr "When you change the volume of someone's screen, Orbit remembers it in the next room."
+
+msgid "O Orbit lembra o volume de {} pessoa(s) para as próximas salas."
+msgstr "Orbit remembers the volume of {} person(s) for your next rooms."
+
+msgid "Esquecer"
+msgstr "Forget"
+
+msgid "Mostrar marcações na minha tela"
+msgstr "Show marks on my screen"
+
+msgid "Sala fixa salva"
+msgstr "Saved fixed room"
+
+msgid "O certificado e o segredo do seu convite fixo ficam neste PC, criptografados para o seu usuário do Windows. Esquecer faz o convite antigo parar de funcionar."
+msgstr "Your fixed invite's certificate and secret are kept on this PC, encrypted for your Windows user. Forgetting them makes the old invite stop working."
+
+msgid "Sala fixa esquecida. A próxima terá um convite novo."
+msgstr "Fixed room forgotten. The next one will have a new invite."
+
+msgid "internet · {} ms"
+msgstr "internet · {} ms"
+
+msgid "convite fixo"
+msgstr "fixed invite"
+
+msgid "Apontar"
+msgstr "Point"
+
+msgid "Clique com o botão direito numa tela para marcar um ponto: todos que estão vendo aquela tela, e quem compartilha, veem um círculo com o seu nome."
+msgstr "Right-click a screen to mark a spot: everyone watching that screen, and whoever shares it, sees a circle with your name."
+
+msgid "Procurando atualizações…"
+msgstr "Checking for updates…"
+
+msgid "Você já tem a versão mais recente"
+msgstr "You have the latest version"
+
+msgid "Não deu para verificar agora"
+msgstr "Couldn't check right now"
+
+msgid "Procurar atualizações"
+msgstr "Check for updates"
+
+msgid "Transmitir o som do PC"
+msgstr "Share the PC's sound"
+
+msgid "Alguém apontou para algo na sua tela."
+msgstr "Someone pointed at something on your screen."
+
+msgid "{} apontou para algo na sua tela."
+msgstr "{} pointed at something on your screen."
+
+msgid "No Windows 11 e no Windows 10 atualizado (versão 2004 ou mais nova) o Orbit só envia o som dos aplicativos marcados. Em versões mais antigas vai o som do PC, que fica de fora enquanto um app de conversa toca no mesmo dispositivo."
+msgstr "On Windows 11 and updated Windows 10 (version 2004 or newer) Orbit only sends the sound of the checked apps. On older versions the PC's sound goes, and it's left out while a chat app plays on the same device."
+
+msgid "Marque o aplicativo em Áudio. Em Windows 10 antigo: coloque o Discord (ou outro app de conversa) em outro dispositivo de saída, como o fone, ou atualize o Windows."
+msgstr "Check the app under Audio. On older Windows 10: put Discord (or another chat app) on another output device, like the headset, or update Windows."
+
+msgid "Neste Windows não dá para separar o som de cada aplicativo (isso pede o Windows 10 versão 2004 ou mais nova, atualizado): vai tudo o que toca no dispositivo escolhido acima. Se o Discord ou outro app de conversa tocar nele, o som fica de fora para ninguém ouvir a conversa. Para ter som, deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (ex.: caixas de som e fone). Enquanto você transmite, o som das telas dos outros fica mudo para você."
+msgstr "This Windows can't separate the sound of each app (that needs Windows 10 version 2004 or newer, updated): everything playing on the device chosen above goes. If Discord or another chat app plays on it, the sound is left out so nobody hears the conversation. To have sound, keep the game or video on one device and the chat app on another (e.g. speakers and headset). While you share, the other screens' sound is muted for you."
+
+msgid "Seu som está fora da transmissão: o Discord (ou outro app de conversa) toca no mesmo dispositivo de saída, e neste Windows não dá para separar. Mande o app de conversa para outro dispositivo (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo), escolha outro dispositivo ao criar a sala ou atualize o Windows."
+msgstr "Your sound is left out of the stream: Discord (or another chat app) plays on the same output device, and this Windows can't separate them. Send the chat app to another device (Windows Settings > Sound > App volume and device preferences), pick another device when creating the room, or update Windows."
+
+msgid "Windows 10 antigo: os amigos não ouvem o som da sua tela"
+msgstr "Older Windows 10: friends can't hear your screen's sound"
+
+msgid "Antes da versão 2004 do Windows 10 (ou sem atualizações), o Orbit só consegue enviar tudo o que toca num dispositivo de saída. Se o Discord (ou outro app de conversa) toca nele, o som fica de fora para a conversa não vazar."
+msgstr "Before Windows 10 version 2004 (or without updates), Orbit can only send everything playing on one output device. If Discord (or another chat app) plays there, the sound is left out so the conversation doesn't leak."
+
+msgid "O melhor é atualizar o Windows (Windows Update): aí dá para escolher cada aplicativo. Enquanto isso, deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo) e escolha o do jogo em “Dispositivo de saída” ao criar a sala."
+msgstr "Best is to update Windows (Windows Update): then you can pick each app. Meanwhile, keep the game or video on one device and the chat app on another (Windows Settings > Sound > App volume and device preferences), then pick the game's one under “Output device” when creating the room."
+
+msgid "Tudo o que toca no dispositivo escolhido. Apps de conversa nunca vão junto."
+msgstr "Everything playing on the chosen device. Chat apps never go along."
+
+msgid "Dispositivo de saída"
+msgstr "Output device"
+
+msgid "{} toca aqui: som fica de fora"
+msgstr "{} plays here: sound left out"
+
+msgid "não deu para verificar: som fica de fora"
+msgstr "couldn't check: sound left out"
+
+msgid "padrão do Windows"
+msgstr "Windows default"
+
+msgid "fora: app de conversa no mesmo dispositivo"
+msgstr "left out: chat app on the same device"
+
+msgid "O som do PC voltou para a transmissão."
+msgstr "The PC's sound is back in the stream."
+
+msgid "Aprovar quem entrar"
+msgstr "Approve who joins"
+
+msgid "Cada pessoa nova só entra depois que você aceitar, mesmo com o convite. Bom para convite fixo ou se o convite vazar. Pela internet isso já é sempre assim."
+msgstr "Each new person only gets in after you accept, even with the invite. Good for a fixed invite or if the invite leaks. Over the internet it's always like this."
+
+msgid "Se seus amigos não conseguirem entrar, libere o Orbit no Firewall do Windows (Radmin VPN e Wi-Fi costumam ser tratados como rede pública)."
+msgstr "If your friends can't get in, allow Orbit through Windows Firewall (Radmin VPN and Wi-Fi are often treated as public networks)."
+
+msgid "Pela internet: o roteador aceitou, mas ninguém entra"
+msgstr "Over the internet: the router accepted, but nobody gets in"
+
+msgid "Quase sempre é um firewall no seu PC: o do Windows (Wi-Fi e Radmin costumam ser “rede pública”, e um “Cancelar” no aviso do Windows deixa uma regra de bloqueio) ou o do antivírus. Às vezes há um segundo roteador ou repetidor no caminho."
+msgstr "It's almost always a firewall on your PC: Windows' own (Wi-Fi and Radmin are often “public networks”, and a “Cancel” on Windows' prompt leaves a block rule) or your antivirus'. Sometimes there's a second router or a repeater in the way."
+
+msgid "Em Configurações > Rede, clique em “Liberar no Firewall” (isso também apaga bloqueios antigos). Se tiver antivírus com firewall, libere o Orbit nele. Com dois roteadores, ligue o UPnP no principal ou use VPN."
+msgstr "In Settings > Network, click “Allow through Firewall” (it also removes old blocks). If your antivirus has a firewall, allow Orbit there too. With two routers, turn on UPnP on the main one or use a VPN."
+
+msgid "Deixar apontarem na minha tela"
+msgstr "Let others point at my screen"
+
+msgid "Desligado, ninguém consegue marcar pontos na tela que você compartilha. Dá para mudar na sala enquanto compartilha."
+msgstr "When off, nobody can mark spots on the screen you share. You can change it in the room while sharing."
+
+msgid "Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. No Windows 11 ele não entra na transmissão; no Windows 10 vai junto, no mesmo lugar que todos já veem."
+msgstr "When someone right-clicks your shared screen, a circle with their name shows on your monitor for 2 seconds. On Windows 11 it stays out of the stream; on Windows 10 it goes along, in the same spot everyone already sees."
+
+msgid "quer entrar na sala"
+msgstr "wants to join the room"
+
+msgid "Deixar apontarem"
+msgstr "Allow pointing"
+
+msgid "{} não deixa apontar na tela dele."
+msgstr "{} doesn't allow pointing at their screen."
+
+msgid "Seu antivírus ({}) também tem firewall. Se seus amigos não conseguirem entrar, libere o Orbit nele também."
+msgstr "Your antivirus ({}) has a firewall too. If your friends can't get in, allow Orbit there as well."
+
+msgid "O Windows está bloqueando todas as conexões de entrada nesta rede, até as de apps liberados. Em Segurança do Windows > Firewall, desmarque “Bloquear todas as conexões de entrada” ou marque esta rede como privada."
+msgstr "Windows is blocking every incoming connection on this network, even for allowed apps. In Windows Security > Firewall, uncheck “Block all incoming connections” or mark this network as private."
+
+msgid "Na sala"
+msgstr "In the room"
+
+msgid "Manter a tela ligada ao assistir"
+msgstr "Keep the screen on while watching"
+
+msgid "O monitor não apaga nem o PC dorme enquanto você assiste com o Orbit aberto. Ao compartilhar, a tela fica sempre ligada (senão a captura para)."
+msgstr "The monitor doesn't turn off and the PC doesn't sleep while you watch with Orbit open. While sharing, the screen always stays on (otherwise the capture stops)."
+
+msgid "AO COMPARTILHAR"
+msgstr "WHEN SHARING"
+
+msgid "Avisos do Windows"
+msgstr "Windows notifications"
+
+msgid "Com o Orbit atrás de outra janela ou na bandeja, avisa quando alguém pede para entrar. O botão na barra de tarefas pisca de qualquer jeito."
+msgstr "With Orbit behind another window or in the tray, tells you when someone asks to join. The taskbar button flashes either way."
+
+msgid "{} quer entrar na sala"
+msgstr "{} wants to join the room"
+
+msgid "MODO DESENVOLVEDOR"
+msgstr "DEVELOPER MODE"
+
+msgid "Registrar a saúde do Orbit"
+msgstr "Record Orbit's health"
+
+msgid "A cada 5 segundos grava memória, memória de vídeo, handles, CPU, travadas da interface e métricas da sala, procura vazamentos e deixa o relatório completo (firewall, antivírus, drivers, portas reservadas). Fica só neste PC, sem endereços nem nomes."
+msgstr "Every 5 seconds it records memory, video memory, handles, CPU, interface stalls and room metrics, looks for leaks and makes the report complete (firewall, antivirus, drivers, reserved ports). It stays on this PC, with no addresses or names."
+
+msgid "Registros do modo desenvolvedor"
+msgstr "Developer mode records"
+
+msgid "samples.csv (abre no Excel) e environment.txt, na pasta diagnostics."
+msgstr "samples.csv (opens in Excel) and environment.txt, in the diagnostics folder."
+
+msgid "Memória"
+msgstr "Memory"
+
+msgid "{} MB (pico {} MB)"
+msgstr "{} MB (peak {} MB)"
+
+msgid "Memória de vídeo"
+msgstr "Video memory"
+
+msgid "{} MB de {} MB disponíveis"
+msgstr "{} MB of {} MB available"
+
+msgid "GPU ainda não usada"
+msgstr "GPU not used yet"
+
+msgid "Recursos do Windows"
+msgstr "Windows resources"
+
+msgid "{} handles · {} GDI · {} USER · {} threads"
+msgstr "{} handles · {} GDI · {} USER · {} threads"
+
+msgid "Processador"
+msgstr "Processor"
+
+msgid "{}% · interface travou até {} ms"
+msgstr "{}% · interface stalled up to {} ms"
+
+msgid "Tendência"
+msgstr "Trend"
+
+msgid "crescendo sem parar (veja o relatório)"
+msgstr "growing nonstop (see the report)"
+
+msgid "medindo ({} de 10 min)"
+msgstr "measuring ({} of 10 min)"
+
+msgid "estável"
+msgstr "stable"
+
+msgid "O uso de memória ou de recursos está crescendo de forma contínua. Copie o relatório e envie para quem desenvolve o Orbit."
+msgstr "Memory or resource use keeps growing. Copy the report and send it to Orbit's developers."
+
+msgid "O roteador mudou a porta da sala. Envie o convite novo para quem ainda vai entrar."
+msgstr "The router changed the room's port. Send the new invite to anyone who hasn't joined yet."
+
+msgid "Aberta só por IPv6: entra quem também tiver IPv6 na internet, com a sua aprovação."
+msgstr "Open over IPv6 only: people who also have IPv6 internet can join, with your approval."
+
+msgid "O roteador não abriu nenhuma porta. O convite leva só o seu IPv6, e a maioria dos roteadores bloqueia entradas por ele: é provável que ninguém consiga entrar. Ative o UPnP no roteador, use a VPN ou peça para quem vai assistir criar a sala."
+msgstr "The router opened no port. The invite carries only your IPv6, and most routers block incoming connections on it: most likely nobody will get in. Turn on UPnP on the router, use the VPN, or ask the viewer to create the room."
+
+msgid "Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Use a VPN, ou peça para quem vai assistir criar a sala."
+msgstr "Couldn't open over the internet: your ISP shares your IP (CGNAT). Use the VPN, or ask the viewer to create the room."
+
+msgid "Não deu para abrir pela internet: o roteador não abriu a porta (UPnP desligado?). Ative o UPnP no roteador, use a VPN ou peça para quem vai assistir criar a sala."
+msgstr "Couldn't open over the internet: the router didn't open the port (UPnP off?). Turn on UPnP on the router, use the VPN, or ask the viewer to create the room."
+
+msgid "Convite copiado, mas pela internet provavelmente não vai funcionar: veja o aviso na sala."
+msgstr "Invite copied, but over the internet it most likely won't work: see the notice in the room."
+
+msgid "Convite copiado, mas só funciona pela VPN ou rede privada."
+msgstr "Invite copied, but it only works over the VPN or private network."
+
+msgid "Este convite só chega ao anfitrião por IPv6, e a sua internet não tem IPv6. Peça para ele ativar o UPnP no roteador ou usar a VPN, ou crie você a sala com “Criar sala para assistir”."
+msgstr "This invite reaches the host only over IPv6, and your internet has no IPv6. Ask them to turn on UPnP on the router or use the VPN, or create the room yourself with “Create a room to watch”."
+
+msgid "O anfitrião não respondeu pela internet: o roteador ou um firewall (do Windows ou do antivírus) do lado dele está barrando a conexão. Peça para ele ver o aviso na sala dele. Pela VPN funciona sempre."
+msgstr "The host didn't answer over the internet: the router or a firewall (Windows' or the antivirus') on their side is blocking the connection. Ask them to check the notice in their room. Over the VPN it always works."

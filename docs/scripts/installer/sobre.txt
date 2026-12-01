@@ -1,0 +1,18 @@
+﻿O que é o Orbit
+
+O Orbit compartilha a sua tela, uma janela ou um jogo, junto com o som só do aplicativo que você escolher, com seus amigos. A transmissão vai direto de um computador para o outro, criptografada, pela rede privada de vocês (Radmin VPN, Tailscale, ZeroTier...).
+
+• Sem contas, sem servidores, sem anúncios e sem coleta de dados.
+• Várias pessoas podem compartilhar ao mesmo tempo, e cada uma escolhe o que assistir.
+• A qualidade se ajusta sozinha à internet de cada um.
+• Não é um app de chamada: não usa microfone. Aplicativos de conversa (Discord, WhatsApp...) nunca são capturados.
+
+Requisitos
+• Windows 10 ou 11 (64 bits).
+• Todos na mesma rede privada.
+• Som por aplicativo: Windows 11 (ou Windows 10 build 20348 ou mais novo).
+
+Instalação
+• Só para o seu usuário: não pede permissão de administrador.
+• As configurações ficam em %APPDATA%\Orbit.
+• Quem for criar salas: o Orbit pergunta uma vez se pode ser liberado no Firewall do Windows.

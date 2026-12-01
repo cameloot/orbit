@@ -1,0 +1,33 @@
+name: Idea or feature request
+description: Suggest something new or a change in how Orbit works.
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Orbit only shares screens and the sound people pick. Voice chat, remote control, telemetry and DRM workarounds are out of scope (see CONTRIBUTING.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve
+      description: Describe the situation where you missed this.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you have in mind
+    validations:
+      required: true
+  - type: textarea
+    id: mockup
+    attributes:
+      label: Mockup or example
+      description: A sketch, a screenshot from another app, anything that shows the idea.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you like to work on it?
+      options:
+        - "No, just suggesting"
+        - "Yes, I can send a pull request"

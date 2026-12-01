@@ -1,0 +1,21 @@
+[package]
+name = "orbit-session"
+description = "Room lifecycle: host admission, fan-out, viewer client and reconnection"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+orbit-core.workspace = true
+orbit-security.workspace = true
+orbit-network.workspace = true
+quinn.workspace = true
+tokio.workspace = true
+bytes.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,349 @@
+import { Theme } from "../theme.slint";
+import { Icon, Icons } from "icon.slint";
+
+// `stop`: solid red, always (ending your own share must be unmistakable).
+export enum ButtonKind { primary, secondary, ghost, danger, stop }
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <ButtonKind> kind: ButtonKind.secondary;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    min-width: content.preferred-width + 2 * Theme.space-4;
+    height: Theme.control-height;
+    border-radius: Theme.radius-m;
+    border-width: kind == ButtonKind.secondary ? 1px : 0px;
+    border-color: touch.has-hover && enabled ? Theme.border-strong : Theme.border;
+    opacity: enabled ? 1.0 : 0.45;
+    background: {
+        if (kind == ButtonKind.primary) {
+            return !enabled ? Theme.accent : touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hover : Theme.accent;
+        }
+        if (kind == ButtonKind.danger) {
+            return !enabled ? Theme.danger-subtle : touch.pressed ? #e0574f33 : touch.has-hover ? #e0574f26 : Theme.danger-subtle;
+        }
+        if (kind == ButtonKind.stop) {
+            return touch.pressed ? #ad2b25 : touch.has-hover ? #c5322b : #d93a32;
+        }
+        if (kind == ButtonKind.ghost) {
+            return !enabled ? transparent : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : transparent;
+        }
+        return !enabled ? Theme.surface-raised : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : Theme.surface-raised;
+    }
+    animate background { duration: Theme.quick; }
+
+    property <color> fg: kind == ButtonKind.primary ? Theme.on-accent : kind == ButtonKind.stop ? #ffffff : kind == ButtonKind.danger ? Theme.danger : Theme.text;
+
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-2;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                color: root.fg;
+                size: 16px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: Theme.text-m;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tooltip;
+    in property <bool> enabled: true;
+    in property <color> icon-color: Theme.text-muted;
+    // Solid red with a white icon (stop sharing).
+    in property <bool> alert;
+    in property <length> size: 32px;
+    in property <length> icon-size: 18px;
+    // Lets a parent keep hover-revealed controls visible while the pointer
+    // is over the button itself (a parent TouchArea loses hover there).
+    out property <bool> hovered: touch.has-hover;
+    callback clicked;
+
+    width: size;
+    height: size;
+    border-radius: Theme.radius-m;
+    opacity: enabled ? 1.0 : 0.4;
+    background: root.alert ? (touch.pressed ? #ad2b25 : touch.has-hover ? #c5322b : #d93a32)
+        : !enabled ? transparent : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : transparent;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: tooltip;
+
+    Icon {
+        source: root.icon;
+        color: root.alert ? #ffffff : touch.has-hover && root.enabled ? Theme.text : root.icon-color;
+        size: root.icon-size;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> invalid;
+    in property <bool> enabled: true;
+    in property <bool> monospace;
+    in property <int> max-length: 0;
+    in property <InputType> input-type: InputType.text;
+    callback edited(string);
+    callback accepted();
+
+    forward-focus: input;
+    height: Theme.control-height;
+    border-radius: Theme.radius-m;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: invalid ? Theme.danger : input.has-focus ? Theme.focus : touch.has-hover ? Theme.border-strong : Theme.border;
+    animate border-color { duration: Theme.quick; }
+    opacity: enabled ? 1.0 : 0.5;
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.space-3;
+        padding-right: Theme.space-3;
+
+        Rectangle {
+            clip: true;
+            if root.text == "": Text {
+                x: 0;
+                width: parent.width;
+                text: root.placeholder;
+                color: Theme.text-faint;
+                font-size: Theme.text-m;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                text <=> root.text;
+                enabled: root.enabled;
+                single-line: true;
+                input-type: root.input-type;
+                color: Theme.text;
+                selection-background-color: Theme.selection;
+                selection-foreground-color: Theme.text;
+                font-size: Theme.text-m;
+                font-family: root.monospace ? "Cascadia Mono" : "";
+                vertical-alignment: center;
+                edited => {
+                    if (root.max-length > 0 && self.text.character-count > root.max-length) {
+                        // Hard cap; validation also happens in Rust.
+                        self.text = root.text;
+                    }
+                    root.edited(self.text);
+                }
+                accepted => { root.accepted(); }
+            }
+        }
+    }
+}
+
+// Exclusive choice among a few short options.
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> selected;
+    in property <bool> enabled: true;
+    callback changed(int);
+
+    height: Theme.control-height;
+    border-radius: Theme.radius-m;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    opacity: enabled ? 1.0 : 0.5;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for option[index] in root.options: Rectangle {
+            property <bool> active: index == root.selected;
+            horizontal-stretch: 1;
+            min-width: label.preferred-width + 2 * Theme.space-3;
+            border-radius: Theme.radius-s;
+            background: active ? Theme.surface-pressed : seg-touch.has-hover && root.enabled ? Theme.surface-hover : transparent;
+            border-width: active ? 1px : 0px;
+            border-color: Theme.border-strong;
+            animate background { duration: Theme.quick; }
+
+            label := Text {
+                text: option;
+                color: active ? Theme.text : Theme.text-muted;
+                font-size: Theme.text-m;
+                font-weight: active ? 500 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            seg-touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: root.enabled ? pointer : default;
+                clicked => {
+                    if (root.selected != index) {
+                        root.selected = index;
+                        root.changed(index);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    width: 34px;
+    height: 20px;
+    border-radius: self.height / 2;
+    background: checked ? Theme.accent : Theme.surface-pressed;
+    border-width: checked ? 0px : 1px;
+    border-color: Theme.border-strong;
+    opacity: enabled ? 1.0 : 0.45;
+    animate background { duration: Theme.quick; }
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: checked;
+
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        y: 3px;
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        border-radius: 7px;
+        background: root.checked ? Theme.on-accent : Theme.text-muted;
+        animate x { duration: Theme.quick; easing: ease-out; }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// Horizontal 0..1 slider.
+export component Slider inherits Rectangle {
+    in-out property <float> value;
+    // Drawn over video (fixed light colors, any theme).
+    in property <bool> on-video;
+    callback changed(float);
+
+    height: 20px;
+    min-width: 80px;
+    accessible-role: slider;
+    accessible-value: round(value * 100) + "%";
+
+    property <length> track-x: 6px;
+    property <length> track-w: self.width - 12px;
+
+    Rectangle {
+        x: root.track-x;
+        width: root.track-w;
+        height: 3px;
+        border-radius: 1.5px;
+        background: root.on-video ? #ffffff40 : Theme.border-strong;
+    }
+    Rectangle {
+        x: root.track-x;
+        width: root.track-w * root.value;
+        height: 3px;
+        border-radius: 1.5px;
+        background: root.on-video ? #e8e9eb : Theme.text-muted;
+    }
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        x: root.track-x + root.track-w * root.value - 6px;
+        border-radius: 6px;
+        background: root.on-video ? #ffffff : touch.has-hover || touch.pressed ? Theme.text : Theme.knob;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        function set-from(px: length) {
+            root.value = max(0.0, min(1.0, (px - root.track-x) / root.track-w));
+            root.changed(root.value);
+        }
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                self.set-from(self.mouse-x);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                self.set-from(self.mouse-x);
+            }
+        }
+    }
+}
+
+export component StatusDot inherits Rectangle {
+    in property <color> dot-color: Theme.idle;
+    width: 7px;
+    height: 7px;
+    border-radius: 3.5px;
+    background: dot-color;
+}
+
+// Small inline message for honest "not available yet" or error states.
+export enum NoticeKind { info, error }
+
+export component Notice inherits Rectangle {
+    in property <string> text;
+    in property <NoticeKind> kind: NoticeKind.info;
+
+    border-radius: Theme.radius-m;
+    background: kind == NoticeKind.error ? Theme.danger-subtle : Theme.surface;
+    border-width: 1px;
+    border-color: kind == NoticeKind.error ? #e0574f40 : Theme.border;
+
+    HorizontalLayout {
+        padding: Theme.space-3;
+        spacing: Theme.space-2;
+        VerticalLayout {
+            alignment: start;
+            Icon {
+            source: Icons.info;
+            color: root.kind == NoticeKind.error ? Theme.danger : Theme.text-faint;
+            size: 16px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.kind == NoticeKind.error ? #f0a19b : Theme.text-muted;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}

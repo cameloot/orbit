@@ -1,0 +1,110 @@
+import { Theme } from "../theme.slint";
+import { Orbit } from "../state.slint";
+import { Icon, Icons, OrbitLogo } from "../widgets/icon.slint";
+import { Button, ButtonKind, Notice, NoticeKind, TextField } from "../widgets/controls.slint";
+import { Field } from "../widgets/layout.slint";
+
+component Point inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+
+    spacing: Theme.space-3;
+    VerticalLayout {
+        alignment: start;
+        padding-top: 1px;
+        Rectangle {
+            width: 30px;
+            height: 30px;
+            border-radius: Theme.radius-m;
+            background: Theme.accent-subtle;
+            Icon { source: root.icon; color: Theme.accent-text; size: 16px; }
+        }
+    }
+    Text {
+        text: root.text;
+        color: Theme.text-muted;
+        font-size: Theme.text-m;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+}
+
+// First launch: what Orbit is, and the name others will see.
+export component WelcomeScreen inherits Rectangle {
+    VerticalLayout {
+        alignment: center;
+        padding: Theme.space-6;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(460px, root.width - 2 * Theme.space-6);
+                spacing: Theme.space-5;
+
+                HorizontalLayout {
+                    alignment: center;
+                    OrbitLogo { size: 104px; }
+                }
+
+                VerticalLayout {
+                    spacing: Theme.space-2;
+                    Text {
+                        text: @tr("Bem-vindo ao Orbit");
+                        color: Theme.text;
+                        font-size: Theme.text-xxl;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: @tr("Assista junto com seus amigos, direto de um computador para o outro.");
+                        color: Theme.text-muted;
+                        font-size: Theme.text-l;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: Theme.space-3;
+                    Point {
+                        icon: Icons.share-screen;
+                        text: @tr("Compartilhe uma tela, janela ou jogo, com o som só do aplicativo que você escolher.");
+                    }
+                    Point {
+                        icon: Icons.network;
+                        text: @tr("Conexão direta e criptografada pela sua rede privada (Radmin VPN, Tailscale…). Sem contas e sem servidores.");
+                    }
+                    Point {
+                        icon: Icons.grid;
+                        text: @tr("Todos na sala podem compartilhar ao mesmo tempo, e cada um escolhe o que assistir.");
+                    }
+                }
+
+                Field {
+                    label: @tr("Como quer ser chamado?");
+                    helper: @tr("Aparece só para quem está na sala com você. Dá para trocar depois.");
+                    name := TextField {
+                        text <=> Orbit.welcome-name;
+                        placeholder: @tr("Seu nome");
+                        max-length: 32;
+                        accepted => { Orbit.welcome-done(); }
+                    }
+                }
+
+                if Orbit.welcome-error != "": Notice {
+                    text: Orbit.welcome-error;
+                    kind: NoticeKind.error;
+                }
+
+                Button {
+                    text: @tr("Começar");
+                    kind: ButtonKind.primary;
+                    enabled: Orbit.welcome-name != "";
+                    clicked => { Orbit.welcome-done(); }
+                }
+            }
+        }
+    }
+    init => { name.focus(); }
+}

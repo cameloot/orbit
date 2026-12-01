@@ -1,0 +1,250 @@
+import { Theme } from "../theme.slint";
+import { Orbit } from "../state.slint";
+import { Icon, Icons } from "../widgets/icon.slint";
+import { IconButton, Segmented } from "../widgets/controls.slint";
+
+component Tip inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+
+    spacing: Theme.space-3;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 30px;
+            height: 30px;
+            border-radius: Theme.radius-m;
+            background: Theme.accent-subtle;
+            Icon { source: root.icon; color: Theme.accent-text; size: 15px; }
+        }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        horizontal-stretch: 1;
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.text-m;
+            font-weight: 600;
+        }
+        Text {
+            text: root.text;
+            color: Theme.text-muted;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// One common problem: what you see, why, and what to do.
+component Problem inherits VerticalLayout {
+    in property <string> title;
+    in property <string> cause;
+    in property <string> fix;
+
+    spacing: 4px;
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: Theme.text-m;
+        font-weight: 600;
+        wrap: word-wrap;
+    }
+    Text {
+        text: root.cause;
+        color: Theme.text-muted;
+        font-size: Theme.text-s;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        Text {
+            text: "→";
+            color: Theme.accent-text;
+            font-size: Theme.text-s;
+            font-weight: 600;
+        }
+        Text {
+            text: root.fix;
+            color: Theme.text;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// Quick tips (the "?" on the home screen, or F1 anywhere), and what to do
+// when something goes wrong.
+export component HelpDialog inherits Rectangle {
+    background: #000000a6;
+    forward-focus: keys;
+    TouchArea {
+        clicked => { Orbit.help-open = false; }
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.F1) { Orbit.help-open = false; return accept; }
+            return reject;
+        }
+    }
+
+    Rectangle {
+        width: min(560px, root.width - 2 * Theme.space-6);
+        height: min(root.height - 2 * Theme.space-6, 680px);
+        border-radius: Theme.radius-l;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000080;
+        TouchArea { } // clicks inside do not close
+
+        VerticalLayout {
+            head := HorizontalLayout {
+                padding: Theme.space-4;
+                padding-left: Theme.space-5;
+                Segmented {
+                    horizontal-stretch: 1;
+                    options: [@tr("Dicas"), @tr("Se der problema")];
+                    selected <=> Orbit.help-tab;
+                }
+                Rectangle { width: Theme.space-3; }
+                IconButton {
+                    icon: Icons.close;
+                    tooltip: @tr("Fechar (Esc)");
+                    clicked => { Orbit.help-open = false; }
+                }
+            }
+            if Orbit.help-tab == 1: Flickable {
+                vertical-stretch: 1;
+                content-height: problems.preferred-height;
+                problems := VerticalLayout {
+                    padding: Theme.space-5;
+                    padding-top: 0px;
+                    spacing: Theme.space-5;
+                    Problem {
+                        title: @tr("“Não foi possível conectar” ou “tempo esgotado”");
+                        cause: @tr("O amigo não alcança o seu PC: rede privada diferente ou desligada, Firewall bloqueando, ou a sala já fechou.");
+                        fix: @tr("Confiram se os dois estão na mesma rede no Radmin/Tailscale e conectados. Quem cria a sala clica em “Liberar no Firewall”. Sem VPN, crie a sala com acesso “Internet (sem VPN)”.");
+                    }
+                    Problem {
+                        title: @tr("“Não deu para abrir pela internet: CGNAT”");
+                        cause: @tr("Sua operadora divide um mesmo IP entre vários clientes, então ninguém de fora chega até o seu roteador.");
+                        fix: @tr("Use a VPN (Radmin ou Tailscale, ambos grátis), que funciona sempre. Outras saídas: pedir IP público (ou “IP fixo”) à operadora, que algumas liberam sem custo; ou, se a rede de quem vai assistir aceita conexões, essa pessoa cria a sala com “Internet (sem VPN)” e “Criar sala para assistir”, e quem vai transmitir entra pelo convite e clica em Compartilhar.");
+                    }
+                    Problem {
+                        title: @tr("“O roteador não abriu a porta”");
+                        cause: @tr("O roteador não deixa programas pedirem portas sozinhos.");
+                        fix: @tr("Entre nas configurações do roteador (geralmente 192.168.0.1, 192.168.1.1 ou 192.168.15.1), ative UPnP (às vezes em Rede, NAT ou Avançado; PCP ou NAT-PMP também servem) e crie a sala de novo. Se não der: use a VPN, ou peça para quem vai assistir criar a sala.");
+                    }
+                    Problem {
+                        title: @tr("Pela internet: o roteador aceitou, mas ninguém entra");
+                        cause: @tr("Quase sempre é um firewall no seu PC: o do Windows (Wi-Fi e Radmin costumam ser “rede pública”, e um “Cancelar” no aviso do Windows deixa uma regra de bloqueio) ou o do antivírus. Às vezes há um segundo roteador ou repetidor no caminho.");
+                        fix: @tr("Em Configurações > Rede, clique em “Liberar no Firewall” (isso também apaga bloqueios antigos). Se tiver antivírus com firewall, libere o Orbit nele. Com dois roteadores, ligue o UPnP no principal ou use VPN.");
+                    }
+                    Problem {
+                        title: @tr("O amigo fica em “Aguardando o anfitrião aceitar”");
+                        cause: @tr("Quem entra pela internet precisa da sua aprovação, e o pedido some depois de 90 segundos.");
+                        fix: @tr("Deixe o Orbit aberto (ou na bandeja: chega uma notificação) e clique em Aceitar no cartão que aparece sobre a tela.");
+                    }
+                    Problem {
+                        title: @tr("“Convite expirado” ou “convite inválido”");
+                        cause: @tr("O convite venceu, foi trocado com “Novo”, ou foi copiado pela metade.");
+                        fix: @tr("Peça um convite novo e cole inteiro, do orbit:// até o fim. Salas pela internet têm convite de no máximo 1 hora.");
+                    }
+                    Problem {
+                        title: @tr("Windows 10 antigo: os amigos não ouvem o som da sua tela");
+                        cause: @tr("Antes da versão 2004 do Windows 10 (ou sem atualizações), o Orbit só consegue enviar tudo o que toca num dispositivo de saída. Se o Discord (ou outro app de conversa) toca nele, o som fica de fora para a conversa não vazar.");
+                        fix: @tr("O melhor é atualizar o Windows (Windows Update): aí dá para escolher cada aplicativo. Enquanto isso, deixe o jogo ou vídeo num dispositivo e o app de conversa em outro (Configurações do Windows > Som > Volume do aplicativo e preferências de dispositivo) e escolha o do jogo em “Dispositivo de saída” ao criar a sala.");
+                    }
+                    Problem {
+                        title: @tr("“Versão diferente”");
+                        cause: @tr("Todos na sala precisam da mesma versão do Orbit.");
+                        fix: @tr("Fechem e abram o Orbit: ele procura a versão nova ao abrir e instala sozinho.");
+                    }
+                    Problem {
+                        title: @tr("Imagem travando ou embaçada");
+                        cause: @tr("A internet de alguém (geralmente o upload de quem compartilha) não aguenta a qualidade escolhida, ou o Wi-Fi está oscilando.");
+                        fix: @tr("Em Ajustes da sua tela, baixe a resolução ou escolha Fluidez. Prefira cabo. Quem assiste pode usar o atraso “Estável” em Configurações › Rede.");
+                    }
+                    Problem {
+                        title: @tr("Sem som da tela");
+                        cause: @tr("No Windows 11 e no Windows 10 atualizado (versão 2004 ou mais nova) o Orbit só envia o som dos aplicativos marcados. Em versões mais antigas vai o som do PC, que fica de fora enquanto um app de conversa toca no mesmo dispositivo.");
+                        fix: @tr("Marque o aplicativo em Áudio. Em Windows 10 antigo: coloque o Discord (ou outro app de conversa) em outro dispositivo de saída, como o fone, ou atualize o Windows.");
+                    }
+                    Problem {
+                        title: @tr("Tela preta");
+                        cause: @tr("Conteúdo protegido (Netflix, Disney+…) é bloqueado pelo Windows em qualquer captura.");
+                        fix: @tr("Não há como contornar. Para outros apps, tente compartilhar a tela inteira em vez da janela.");
+                    }
+                    Problem {
+                        title: @tr("Ainda não resolveu?");
+                        cause: @tr("Configurações › Diagnóstico › Copiar relatório junta o que é preciso para entender o problema, sem senhas nem endereços.");
+                        fix: @tr("Cole o relatório na conversa com quem for ajudar.");
+                    }
+                }
+            }
+            if Orbit.help-tab == 0: Flickable {
+                vertical-stretch: 1;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    padding: Theme.space-5;
+                    padding-top: 0px;
+                    spacing: Theme.space-4;
+                    Tip {
+                        icon: Icons.network;
+                        title: @tr("Ninguém consegue entrar?");
+                        text: @tr("Todos precisam estar na mesma rede privada (Radmin VPN, Tailscale…), ou a sala precisa ter sido criada com acesso \"Internet (sem VPN)\". Quem cria a sala clica em \"Liberar no Firewall\" uma vez.");
+                    }
+                    Tip {
+                        icon: Icons.share-screen;
+                        title: @tr("Jogos em tela cheia");
+                        text: @tr("Funcionam: o Orbit captura o monitor do jogo. Se ficar preto, use o modo \"janela sem bordas\" do jogo.");
+                    }
+                    Tip {
+                        icon: Icons.sliders;
+                        title: @tr("Imagem mais nítida");
+                        text: @tr("Em \"Prioridade\", escolha \"Qualidade máxima\" para texto, pixel art e jogos com muitos detalhes. \"Fluidez\" deixa o atraso mínimo.");
+                    }
+                    Tip {
+                        icon: Icons.volume;
+                        title: @tr("Só o som que você escolher");
+                        text: @tr("Selecione os aplicativos cujo áudio vai junto. Apps de chamada (Discord, WhatsApp…) nunca são capturados.");
+                    }
+                    Tip {
+                        icon: Icons.grid;
+                        title: @tr("Várias telas ao mesmo tempo");
+                        text: @tr("Todos podem compartilhar. Escolha o que assistir no painel; telas pequenas usam menos internet. 1 a 9 destacam uma tela.");
+                    }
+                    Tip {
+                        icon: Icons.search;
+                        title: @tr("Ver de perto");
+                        text: @tr("Ctrl + roda do mouse sobre uma tela aproxima a imagem; arraste para mover. Clique na porcentagem para voltar. Só muda para você.");
+                    }
+                    Tip {
+                        icon: Icons.target;
+                        title: @tr("Apontar");
+                        text: @tr("Clique com o botão direito numa tela para marcar um ponto: todos que estão vendo aquela tela, e quem compartilha, veem um círculo com o seu nome.");
+                    }
+                    Tip {
+                        icon: Icons.fullscreen;
+                        title: @tr("Atalhos na sala");
+                        text: @tr("{0} tela cheia · {1} janela flutuante · {2} compartilhar · {3} silenciar · ↑/↓ volume. Mude em Configurações › Atalhos.", Orbit.keys[0], Orbit.keys[1], Orbit.keys[3], Orbit.keys[4]);
+                    }
+                    Tip {
+                        icon: Icons.lock;
+                        title: @tr("Tela preta em Netflix, Disney+…");
+                        text: @tr("Conteúdo protegido (DRM) é bloqueado pelo Windows em qualquer captura; o Orbit avisa quando isso acontece.");
+                    }
+                    Tip {
+                        icon: Icons.activity;
+                        title: @tr("Algo estranho?");
+                        text: @tr("Configurações › Diagnóstico › Copiar relatório: cole na conversa com quem for ajudar.");
+                    }
+                }
+            }
+        }
+    }
+}

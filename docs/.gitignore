@@ -1,0 +1,10 @@
+/target
+/tools/ui-preview/target
+/preview
+/dist
+*.toml.invalid
+*.log
+
+# Maintainer's private notes (never committed)
+HANDBOOK.md
+docs/HANDBOOK.md

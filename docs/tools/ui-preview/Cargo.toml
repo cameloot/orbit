@@ -1,0 +1,20 @@
+[package]
+name = "orbit-ui-preview"
+description = "Developer tool: renders Orbit screens to PNG headlessly for design review"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "software-renderer-path",
+] }
+png = "0.17"
+orbit-config = { path = "../../crates/orbit-config" }
+
+[build-dependencies]
+slint-build = "1.19"

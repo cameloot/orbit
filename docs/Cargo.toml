@@ -1,0 +1,75 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/orbit-core",
+    "crates/orbit-config",
+    "crates/orbit-security",
+    "crates/orbit-network",
+    "crates/orbit-session",
+    "crates/orbit-gpu",
+    "crates/orbit-capture",
+    "crates/orbit-video",
+    "crates/orbit-decoder",
+    "crates/orbit-audio",
+    "app/orbit-desktop",
+    "tools/orbit-sign",
+]
+# Developer tool (headless UI renderer). Not part of the shipped application.
+exclude = ["tools/ui-preview"]
+
+[workspace.package]
+version = "0.22.1"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-only"
+repository = "https://github.com/Cameloot/orbit"
+publish = false
+
+[workspace.dependencies]
+orbit-core = { path = "crates/orbit-core" }
+orbit-config = { path = "crates/orbit-config" }
+orbit-security = { path = "crates/orbit-security" }
+orbit-network = { path = "crates/orbit-network" }
+orbit-session = { path = "crates/orbit-session" }
+orbit-gpu = { path = "crates/orbit-gpu" }
+orbit-capture = { path = "crates/orbit-capture" }
+orbit-video = { path = "crates/orbit-video" }
+orbit-decoder = { path = "crates/orbit-decoder" }
+orbit-audio = { path = "crates/orbit-audio" }
+
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+slint = "1.19"
+slint-build = "1.19"
+
+# Networking / crypto (ring backend everywhere; no aws-lc build requirements)
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+igd-next = { version = "0.18", default-features = false, features = ["io_sync", "ipv6"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto"] }
+ring = "0.17"
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+bytes = "1"
+base64 = "0.22"
+
+# Media
+opus = "0.4"
+windows = "0.62"
+windows-core = "0.62"
+
+[workspace.lints.rust]
+# "deny" (not "forbid"): Slint-generated code locally allows unsafe in its vtables.
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

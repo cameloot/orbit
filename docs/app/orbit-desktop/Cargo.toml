@@ -1,0 +1,75 @@
+[package]
+name = "orbit-desktop"
+description = "Orbit desktop application"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "orbit"
+path = "src/main.rs"
+
+[dependencies]
+orbit-core.workspace = true
+orbit-config.workspace = true
+orbit-security.workspace = true
+orbit-network.workspace = true
+orbit-session.workspace = true
+orbit-capture.workspace = true
+orbit-audio.workspace = true
+slint.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[features]
+# Skia renders the UI through Direct3D on Windows. Without it Slint falls back
+# to FemtoVG (OpenGL), which performs poorly on AMD's Windows OpenGL driver.
+# Build without it only if the Skia download fails: --no-default-features
+default = ["skia"]
+skia = ["slint/renderer-skia"]
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Networking_WinHttp",
+    "Win32_Media_Audio",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_System_Wmi",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+orbit-gpu.workspace = true
+orbit-video.workspace = true
+orbit-decoder.workspace = true
+slint = { workspace = true, features = ["raw-window-handle-06"] }
+raw-window-handle = "0.6"
+
+[build-dependencies]
+slint-build.workspace = true
+winresource = "0.1"
+
+[lints]
+workspace = true
