@@ -2,7 +2,10 @@ use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+    IDXGIAdapter3, IDXGIDevice, IDXGIFactory1,
+};
 use windows::core::Interface;
 
 use crate::GpuError;
@@ -104,6 +107,61 @@ impl GpuDevice {
         // SAFETY: plain COM call.
         unsafe { self.context.Flush() };
     }
+
+    /// Video memory this process uses on the device's GPU, and the budget
+    /// Windows gives it right now, in bytes.
+    pub fn memory_use(&self) -> Option<(u64, u64)> {
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        // SAFETY: COM calls on interfaces owned here; `info` outlives the call.
+        unsafe {
+            let dxgi: IDXGIDevice = self.device.cast().ok()?;
+            let adapter: IDXGIAdapter3 = dxgi.GetAdapter().ok()?.cast().ok()?;
+            adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info).ok()?;
+        }
+        Some((info.CurrentUsage, info.Budget))
+    }
+}
+
+/// A GPU as DXGI lists it.
+#[derive(Debug, Clone)]
+pub struct AdapterInfo {
+    pub name: String,
+    /// User-mode driver version, as Device Manager shows it.
+    pub driver: String,
+    pub dedicated_mb: u64,
+    pub shared_mb: u64,
+}
+
+/// Hardware GPUs in the system (Microsoft's software renderer left out).
+pub fn adapters() -> Vec<AdapterInfo> {
+    let mut out = Vec::new();
+    // SAFETY: COM calls on interfaces owned here; the GUID outlives the call.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return out };
+        let mut i = 0;
+        while let Ok(adapter) = factory.EnumAdapters1(i) {
+            i += 1;
+            let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+            let driver = adapter.CheckInterfaceSupport(&IDXGIDevice::IID).map_or_else(
+                |_| "?".to_owned(),
+                |v| {
+                    let v = v as u64;
+                    format!("{}.{}.{}.{}", v >> 48, (v >> 32) & 0xFFFF, (v >> 16) & 0xFFFF, v & 0xFFFF)
+                },
+            );
+            out.push(AdapterInfo {
+                name: String::from_utf16_lossy(&desc.Description[..end]),
+                driver,
+                dedicated_mb: desc.DedicatedVideoMemory as u64 >> 20,
+                shared_mb: desc.SharedSystemMemory as u64 >> 20,
+            });
+        }
+    }
+    out
 }
 
 pub fn texture_size(tex: &ID3D11Texture2D) -> (u32, u32, DXGI_FORMAT) {

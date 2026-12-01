@@ -164,6 +164,8 @@ fn start_room(
     let watch_only = stream.is_none();
     if watch_only {
         room.set_presenting_allowed(true);
+        // Name, network and approval choice were set above; a sharing room
+        // saves them through share::remember, a watch-only room here.
         app.persist();
     }
     let invite = install_room(app, room, name, adapter, stream);
@@ -409,6 +411,18 @@ fn link_note(s: &ViewerStat) -> String {
     }
 }
 
+/// Room numbers for developer mode: the worst link and the total upload.
+pub fn dev_link(app: &mut App) -> Option<crate::devmode::Link> {
+    let h = hosting(app)?;
+    Some(crate::devmode::Link {
+        people: h.room.viewer_count() as u32,
+        rtt_ms: h.viewer_stats.iter().map(|s| s.rtt_ms).max().unwrap_or(0),
+        loss_pct: h.viewer_stats.iter().map(|s| s.loss_pct).fold(0.0, f32::max),
+        down_mbps: 0.0,
+        up_mbps: h.viewer_stats.iter().map(|s| s.send_mbps).sum(),
+    })
+}
+
 pub fn tick(app: &mut App) {
     share::tick(app);
     handover_tick(app);
@@ -499,6 +513,9 @@ fn on_host_event(app: &mut App, e: HostEvent) {
             });
         }
         HostEvent::Stats(s) => h.viewer_stats = s,
+        HostEvent::InternetAddressMoved => {
+            app.toast(tr!("O roteador mudou a porta da sala. Envie o convite novo para quem ainda vai entrar."));
+        }
         HostEvent::InviteChanged { invite, expires_unix } => {
             h.invite_expires = expires_unix;
             app.orbit_set(|o| {
@@ -588,24 +605,31 @@ pub fn answer_join(app: &mut App, req: i32, accept: bool) {
 fn internet_changed(app: &mut App, status: InternetStatus) {
     let (text, level) = match status {
         InternetStatus::Preparing => (tr!("Internet: pedindo uma porta ao roteador…").to_owned(), 1),
-        InternetStatus::Ready { ipv4, ipv6, ipv6_opened, .. } => {
-            let how = match (ipv4, ipv6) {
-                (true, true) => tr!("IPv4 e IPv6"),
-                (true, false) => tr!("IPv4"),
-                _ => tr!("só IPv6"),
-            };
-            let mut t = tr!("Aberta pela internet ({}). Quem entrar por ali precisa da sua aprovação.", how);
-            if !ipv4 && !ipv6_opened {
-                t.push(' ');
-                t.push_str(tr!("Sem IPv4: só entra quem tiver IPv6 e se o seu roteador deixar."));
-            }
-            (t, if ipv4 { 0 } else { 1 })
-        }
+        InternetStatus::Ready { ipv4: true, ipv6, .. } => (
+            tr!(
+                "Aberta pela internet ({}). Quem entrar por ali precisa da sua aprovação.",
+                if ipv6 { tr!("IPv4 e IPv6") } else { tr!("IPv4") }
+            ),
+            0,
+        ),
+        InternetStatus::Ready { ipv6_opened: true, .. } => (
+            tr!("Aberta só por IPv6: entra quem também tiver IPv6 na internet, com a sua aprovação.").to_owned(),
+            1,
+        ),
+        // Only this PC's IPv6, with nothing opened on the router: most
+        // routers drop such connections, so don't call the room open.
+        InternetStatus::Ready { .. } => (
+            tr!(
+                "O roteador não abriu nenhuma porta. O convite leva só o seu IPv6, e a maioria dos roteadores bloqueia entradas por ele: é provável que ninguém consiga entrar. Ative o UPnP no roteador, use a VPN ou peça para quem vai assistir criar a sala."
+            )
+            .to_owned(),
+            2,
+        ),
         InternetStatus::Unavailable { cgnat } => (
             if cgnat {
-                tr!("Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Peça para quem vai assistir criar a sala.").to_owned()
+                tr!("Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Use a VPN, ou peça para quem vai assistir criar a sala.").to_owned()
             } else {
-                tr!("Não deu para abrir pela internet: o roteador não abriu a porta. Peça para quem vai assistir criar a sala.").to_owned()
+                tr!("Não deu para abrir pela internet: o roteador não abriu a porta (UPnP desligado?). Ative o UPnP no roteador, use a VPN ou peça para quem vai assistir criar a sala.").to_owned()
             },
             2,
         ),
@@ -631,10 +655,20 @@ fn internet_changed(app: &mut App, status: InternetStatus) {
     if ready && std::mem::take(&mut h.copy_when_ready) {
         let invite = app.ui().global::<Orbit>().get_invite();
         let copied = crate::clipboard::set_text(&invite);
-        app.toast(match (copied, matches!(status, InternetStatus::Ready { .. })) {
-            (true, true) => tr!("Pronto. Convite copiado: cole no chat com seus amigos (Ctrl+V)."),
-            (true, false) => tr!("Convite copiado, mas só funciona na rede privada."),
-            (false, _) => tr!("Sala criada. Copie o convite e envie para seus amigos."),
+        // "Open" only when a way in exists for sure; IPv6 alone without
+        // the router's say-so is the doubtful case.
+        let open = matches!(
+            status,
+            InternetStatus::Ready { ipv4: true, .. } | InternetStatus::Ready { ipv6_opened: true, .. }
+        );
+        let doubtful = matches!(status, InternetStatus::Ready { .. }) && !open;
+        app.toast(match (copied, open, doubtful) {
+            (true, true, _) => tr!("Pronto. Convite copiado: cole no chat com seus amigos (Ctrl+V)."),
+            (true, false, true) => {
+                tr!("Convite copiado, mas pela internet provavelmente não vai funcionar: veja o aviso na sala.")
+            }
+            (true, false, false) => tr!("Convite copiado, mas só funciona pela VPN ou rede privada."),
+            (false, ..) => tr!("Sala criada. Copie o convite e envie para seus amigos."),
         });
     }
 }

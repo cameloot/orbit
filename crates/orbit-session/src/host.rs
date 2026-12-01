@@ -163,6 +163,9 @@ pub enum HostEvent {
         reason: LeaveReason,
     },
     Stats(Vec<ViewerStat>),
+    /// The router gave the room a new internet address or port on renewal:
+    /// the invite changed, and the old one no longer works for new joiners.
+    InternetAddressMoved,
     InviteChanged {
         invite: String,
         expires_unix: u64,
@@ -1069,7 +1072,11 @@ struct PublicBind {
 fn bind_public(identity: &HostIdentity, tuning: TransportTuning) -> PublicBind {
     let v4 = internet::route_source_v4();
     let v6 = internet::route_source_v6();
-    for _ in 0..6 {
+    // A port in use, or inside a range Windows reserves (Hyper-V and WinNAT
+    // do: "access denied", os error 10013), just means trying another one.
+    let unusable =
+        |e: &std::io::Error| matches!(e.kind(), std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied);
+    for _ in 0..12 {
         let port = internet::random_port();
         let mut out = PublicBind::default();
         let mut taken = false;
@@ -1079,7 +1086,7 @@ fn bind_public(identity: &HostIdentity, tuning: TransportTuning) -> PublicBind {
                     out.endpoints.push(ep);
                     out.v4 = Some(SocketAddrV4::new(ip, port));
                 }
-                Err(orbit_network::EndpointError::Bind(e)) if e.kind() == std::io::ErrorKind::AddrInUse => taken = true,
+                Err(orbit_network::EndpointError::Bind(e)) if unusable(&e) => taken = true,
                 Err(e) => tracing::info!(error = %e, "no internet endpoint on IPv4"),
             }
         }
@@ -1091,7 +1098,7 @@ fn bind_public(identity: &HostIdentity, tuning: TransportTuning) -> PublicBind {
                     out.endpoints.push(ep);
                     out.v6 = Some(SocketAddrV6::new(ip, port, 0, 0));
                 }
-                Err(orbit_network::EndpointError::Bind(e)) if e.kind() == std::io::ErrorKind::AddrInUse => taken = true,
+                Err(orbit_network::EndpointError::Bind(e)) if unusable(&e) => taken = true,
                 Err(e) => tracing::info!(error = %e, "no internet endpoint on IPv6"),
             }
         }
@@ -1099,6 +1106,7 @@ fn bind_public(identity: &HostIdentity, tuning: TransportTuning) -> PublicBind {
             return out;
         }
     }
+    tracing::info!("no usable port for internet access");
     PublicBind::default()
 }
 
@@ -1158,6 +1166,10 @@ async fn internet_task(shared: Arc<Shared>, lan: Option<SocketAddrV4>, v6: Optio
             let status = publish_access(&shared, &mut st, mapped, current, cgnat);
             if !st.public_locked {
                 (shared.on_event)(HostEvent::Internet(status));
+            }
+            let (before, after) = (mapped.and_then(|s| s.ipv4), current.and_then(|s| s.ipv4));
+            if before.is_some() && after.is_some() && before != after {
+                (shared.on_event)(HostEvent::InternetAddressMoved);
             }
         }
         mapped = current;

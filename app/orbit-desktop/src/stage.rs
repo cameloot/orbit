@@ -335,6 +335,11 @@ impl Stage {
         }
     }
 
+    /// Screens being decoded right now.
+    pub fn watched_count(&self) -> usize {
+        self.watched.len()
+    }
+
     /// Someone else's screen is on the stage.
     pub fn watching_any(&self) -> bool {
         self.order.iter().any(|&id| id >= 0)

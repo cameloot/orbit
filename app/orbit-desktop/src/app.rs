@@ -120,6 +120,9 @@ pub struct App {
     /// A newer version found when Orbit opened.
     #[cfg(windows)]
     pub update: Option<crate::update::Pending>,
+    /// Developer mode recorder, while turned on.
+    #[cfg(windows)]
+    pub dev: Option<crate::devmode::DevMode>,
 }
 
 impl App {
@@ -177,6 +180,12 @@ impl App {
         tracing::info!(decode = ?caps.decode, encode = ?caps.encode, "hardware codecs");
         self.codecs = Some(caps);
         caps
+    }
+
+    /// The shared GPU device, if something already created it.
+    #[cfg(windows)]
+    pub fn gpu_if_ready(&self) -> Option<&orbit_gpu::GpuDevice> {
+        self.gpu.as_ref()
     }
 
     #[cfg(windows)]
@@ -600,6 +609,7 @@ impl App {
         o.set_set_invite_lifetime(f.invite_lifetime);
         o.set_set_timeout(f.timeout.into());
         o.set_set_overlay(f.overlay);
+        o.set_set_developer(f.developer);
         o.set_set_preview(f.preview);
         o.set_set_latency(f.latency);
         o.set_set_codec(f.codec);
@@ -656,6 +666,7 @@ impl App {
             invite_lifetime: o.get_set_invite_lifetime(),
             timeout: o.get_set_timeout().to_string(),
             overlay: o.get_set_overlay(),
+            developer: o.get_set_developer(),
             preview: o.get_set_preview(),
             latency: o.get_set_latency(),
             codec: o.get_set_codec(),
@@ -683,6 +694,7 @@ impl App {
                                 stage.set_balance(balance);
                             }
                             crate::share::apply_pointing(self);
+                            crate::devmode::apply(self);
                         }
                         o.set_settings_error(SharedString::new());
                         o.set_settings_status(tr!("Configurações salvas.").into());
@@ -785,6 +797,8 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
             floating_timer: slint::Timer::default(),
             #[cfg(windows)]
             update: None,
+            #[cfg(windows)]
+            dev: None,
             was_maximized: false,
             styled: false,
             system_scale: 0.0,
@@ -793,6 +807,8 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
     });
     wire(&o);
     with_app(|app| {
+        #[cfg(windows)]
+        crate::devmode::apply(app);
         app.refresh_home();
         app.publish_profile();
         let onboarded = app.config.ui.onboarded || app.config.profile.display_name.is_some();
@@ -1386,9 +1402,10 @@ impl App {
         }
     }
 
-    /// Opens the folder that holds the config and logs.
-    fn open_app_folder(&mut self) {
+    /// Opens the folder that holds the config and logs (or a folder in it).
+    fn open_app_folder(&mut self, sub: Option<&str>) {
         let dir = self.store.as_ref().and_then(|s| s.path().parent().map(std::path::Path::to_path_buf));
+        let dir = dir.map(|d| sub.map_or_else(|| d.clone(), |s| d.join(s)));
         let opened = dir.is_some_and(|d| std::process::Command::new("explorer").arg(d).spawn().is_ok());
         if !opened {
             self.toast(tr!("Não foi possível abrir a pasta do aplicativo."));
@@ -1534,7 +1551,8 @@ fn wire(o: &Orbit<'_>) {
     on!(o, on_set_custom_light, |app, on| app.set_custom_light(on));
     on!(o, on_shortcut_captured, |app, i, text, ctrl, alt, shift| app.shortcut_captured(i, &text, ctrl, alt, shift));
     on!(o, on_reset_shortcuts, |app| app.reset_shortcuts());
-    on!(o, on_open_app_folder, |app| app.open_app_folder());
+    on!(o, on_open_app_folder, |app| app.open_app_folder(None));
+    on!(o, on_open_dev_folder, |app| app.open_app_folder(Some("diagnostics")));
     on!(o, on_open_hevc_store, |app| app.open_store(false));
     on!(o, on_open_av1_store, |app| app.open_store(true));
     on!(o, on_window_minimize, |app| app.ui().window().set_minimized(true));

@@ -12,9 +12,14 @@ use windows::core::{HSTRING, PCWSTR};
 
 use crate::app::{App, Mode};
 
-/// End of the log that goes in (the latest session is what matters).
+/// End of the log that goes in (the latest session is what matters), and
+/// how much more developer mode takes.
 const LOG_TAIL_BYTES: u64 = 48 * 1024;
 const LOG_TAIL_LINES: usize = 250;
+const DEV_LOG_TAIL_BYTES: u64 = 256 * 1024;
+const DEV_LOG_TAIL_LINES: usize = 1500;
+/// The previous run's end, which shows how it ended (crash or close).
+const PREVIOUS_TAIL_LINES: usize = 80;
 
 pub fn copy(app: &mut App) {
     let text = build(app);
@@ -110,21 +115,28 @@ fn build(app: &mut App) -> String {
         Mode::Viewer(_) => "in a room".to_owned(),
     };
     let _ = writeln!(r, "Now: {mode}");
+    let dev = app.dev.is_some();
+    if let Some(d) = &app.dev {
+        d.report(&mut r);
+        r.push_str("\n--- orbit.previous.log (end) ---\n");
+        r.push_str(&log_tail(app, "orbit.previous.log", 16 * 1024, PREVIOUS_TAIL_LINES));
+    }
     r.push_str("\n--- orbit.log (end) ---\n");
-    r.push_str(&log_tail(app));
+    let (bytes, lines) = if dev { (DEV_LOG_TAIL_BYTES, DEV_LOG_TAIL_LINES) } else { (LOG_TAIL_BYTES, LOG_TAIL_LINES) };
+    r.push_str(&log_tail(app, "orbit.log", bytes, lines));
     r
 }
 
-fn log_tail(app: &App) -> String {
-    let Some(path) = app.config_dir().map(|d| d.join("orbit.log")) else { return String::new() };
+fn log_tail(app: &App, name: &str, max_bytes: u64, max_lines: usize) -> String {
+    let Some(path) = app.config_dir().map(|d| d.join(name)) else { return String::new() };
     let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
     let len = f.metadata().map_or(0, |m| m.len());
-    let _ = f.seek(SeekFrom::Start(len.saturating_sub(LOG_TAIL_BYTES)));
+    let _ = f.seek(SeekFrom::Start(len.saturating_sub(max_bytes)));
     let mut bytes = Vec::new();
     let _ = f.read_to_end(&mut bytes);
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(LOG_TAIL_LINES);
+    let start = lines.len().saturating_sub(max_lines);
     let mut out = String::new();
     for line in &lines[start..] {
         out.push_str(&redact(line));
@@ -185,7 +197,7 @@ fn reg_string(key: &str, value: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..n]).trim_end_matches('\0').trim().to_owned())
 }
 
-fn reg_dword(key: &str, value: &str) -> Option<u32> {
+pub fn reg_dword(key: &str, value: &str) -> Option<u32> {
     let (key, value) = (HSTRING::from(key), HSTRING::from(value));
     let mut v = 0u32;
     let mut size = 4u32;
@@ -205,7 +217,7 @@ fn reg_dword(key: &str, value: &str) -> Option<u32> {
     rc.is_ok().then_some(v)
 }
 
-fn windows_version() -> String {
+pub fn windows_version() -> String {
     const KEY: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     let build: u32 = reg_string(KEY, "CurrentBuild").and_then(|b| b.parse().ok()).unwrap_or(0);
     // ProductName still says "Windows 10" on Windows 11.

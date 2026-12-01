@@ -157,9 +157,15 @@ enum Opened {
     Refused,
 }
 
+/// Asks the router for a way in: an IPv4 mapping for `local` and an IPv6
+/// pinhole for `v6`, both at once (each can take a few seconds when nothing
+/// answers). Also says whether the router sits behind CGNAT.
 pub fn open(local: Option<SocketAddrV4>, v6: Option<SocketAddrV6>) -> (RouterAccess, bool) {
-    let ipv6 = v6.and_then(|addr| open_ipv6(addr, local.map(|a| *a.ip()).or_else(route_source_v4)));
-    let opened = local.map_or(Opened::NoGateway, open_ipv4);
+    let (ipv6, opened) = std::thread::scope(|s| {
+        let pinhole = s.spawn(|| v6.and_then(|addr| open_ipv6(addr, local.map(|a| *a.ip()).or_else(route_source_v4))));
+        let opened = local.map_or(Opened::NoGateway, open_ipv4);
+        (pinhole.join().ok().flatten(), opened)
+    });
     let cgnat = matches!(opened, Opened::NotPublic);
     let ipv4 = match opened {
         Opened::Mapped(mapping) => Some(*mapping),

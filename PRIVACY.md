@@ -11,4 +11,4 @@ Orbit collects no data. There is no account, no telemetry, no analytics and no O
 
 ## Data kept on your PC
 
-Settings, the log (`orbit.log`, which never contains invites, keys or display names) and, if you use a fixed invite, that room's keys encrypted for your Windows user. All of it is in `%APPDATA%\Orbit`, and the uninstaller offers to delete it. "Copy report" only copies text to your clipboard; nothing is sent.
+Settings, the log (`orbit.log`, which never contains invites, keys or display names), the `diagnostics` folder if you turn on developer mode (numbers about Orbit's own memory, CPU and room quality, plus a description of the PC's GPUs, security software and firewall; no addresses or names) and, if you use a fixed invite, that room's keys encrypted for your Windows user. All of it is in `%APPDATA%\Orbit`, and the uninstaller offers to delete it. "Copy report" only copies text to your clipboard; nothing is sent.

@@ -24,6 +24,8 @@ pub struct Viewing {
     pub stage: Stage,
     pub me: Option<u32>,
     joined_once: bool,
+    /// How the invite reaches the host, to explain a failed join.
+    reach: text::InviteReach,
     /// A roster was received since the last (re)join: later ones are diffed
     /// for join/leave sounds.
     roster_known: bool,
@@ -58,6 +60,18 @@ impl Drop for Viewing {
         self.share.shutdown();
         self.session.leave();
     }
+}
+
+/// Room numbers for developer mode.
+pub fn dev_link(app: &mut App) -> Option<crate::devmode::Link> {
+    let v = viewing(app)?;
+    Some(crate::devmode::Link {
+        people: v.roster.len() as u32,
+        rtt_ms: v.net.rtt_ms,
+        loss_pct: v.net.loss_pct,
+        down_mbps: v.net.recv_mbps,
+        up_mbps: v.net.send_mbps,
+    })
 }
 
 fn viewing(app: &mut App) -> Option<&mut Viewing> {
@@ -100,6 +114,7 @@ fn start_session(app: &mut App, invite: Invite, name: DisplayName, moved_share: 
     let o = ui.global::<Orbit>();
     let codecs = app.codec_caps().decode;
 
+    let reach = text::InviteReach::of(&invite);
     let settings = ViewerSettings {
         invite,
         name,
@@ -138,6 +153,7 @@ fn start_session(app: &mut App, invite: Invite, name: DisplayName, moved_share: 
         stage,
         me: None,
         joined_once: false,
+        reach,
         roster_known: false,
         reconnecting: moved,
         can_share: false,
@@ -326,7 +342,7 @@ fn on_event(app: &mut App, e: ViewerEvent) {
         ViewerEvent::Ended(EndReason::Moved(invite)) => return moved(app, invite),
         ViewerEvent::Ended(reason) => {
             let joined = v.joined_once || v.moved;
-            let (msg, error) = text::end_reason(&reason);
+            let (msg, error) = text::end_reason(&reason, v.reach);
             if joined {
                 // The window may be in the tray: show why the room ended.
                 app.show_window();

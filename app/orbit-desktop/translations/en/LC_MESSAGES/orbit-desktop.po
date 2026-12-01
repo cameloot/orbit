@@ -1443,8 +1443,8 @@ msgstr "Private network (VPN)"
 msgid "Internet (sem VPN)"
 msgstr "Internet (no VPN)"
 
-msgid "O Orbit tenta abrir uma porta temporária no roteador para que seus amigos entrem direto pela internet. O convite vale no máximo 1 hora, cada entrada pela internet precisa da sua aprovação e tudo continua criptografado."
-msgstr "Orbit tries to open a temporary port on your router so your friends can join directly over the internet. The invite lasts up to 1 hour, each internet join needs your approval, and everything stays encrypted."
+msgid "O Orbit pede ao roteador uma porta temporária para seus amigos entrarem direto pela internet, e quem está na VPN continua entrando por ela. O convite vale no máximo 1 hora, cada entrada pela internet precisa da sua aprovação e tudo continua criptografado."
+msgstr "Orbit asks the router for a temporary port so your friends can join straight over the internet, and those on the VPN keep joining through it. The invite lasts at most 1 hour, each internet join needs your approval, and everything stays encrypted."
 
 msgid "Criar sala para assistir"
 msgstr "Create a room to watch"
@@ -1533,17 +1533,8 @@ msgstr "IPv4 and IPv6"
 msgid "IPv4"
 msgstr "IPv4"
 
-msgid "só IPv6"
-msgstr "IPv6 only"
-
 msgid "Aberta pela internet ({}). Quem entrar por ali precisa da sua aprovação."
 msgstr "Open over the internet ({}). Anyone joining that way needs your approval."
-
-msgid "Sem IPv4: só entra quem tiver IPv6 e se o seu roteador deixar."
-msgstr "No IPv4: only people with IPv6 can join, and only if your router lets them."
-
-msgid "Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Peça para quem vai assistir criar a sala."
-msgstr "Couldn't open over the internet: your provider shares your IP (CGNAT). Ask the person watching to create the room."
 
 
 msgid "Muitas tentativas inválidas pela internet: a sala parou de aceitar entradas por ali. Quem já está continua."
@@ -1551,9 +1542,6 @@ msgstr "Too many invalid attempts over the internet: the room stopped accepting 
 
 msgid "Pronto. Convite copiado: cole no chat com seus amigos (Ctrl+V)."
 msgstr "Ready. Invite copied: paste it in the chat with your friends (Ctrl+V)."
-
-msgid "Convite copiado, mas só funciona na rede privada."
-msgstr "Invite copied, but it only works on the private network."
 
 msgid "O anfitrião não aceitou sua entrada."
 msgstr "The host didn't let you in."
@@ -1600,8 +1588,8 @@ msgstr "“Couldn't open over the internet: CGNAT”"
 msgid "Sua operadora divide um mesmo IP entre vários clientes, então ninguém de fora chega até o seu roteador."
 msgstr "Your provider shares one IP among many customers, so nobody outside can reach your router."
 
-msgid "Se os dois tiverem IPv6, tente por ele. Se só a rede de quem vai assistir aceita a conexão, essa pessoa pode escolher “Internet (sem VPN)” e ativar “Criar sala para assistir”. Quem vai transmitir entra pelo convite e clica em Compartilhar."
-msgstr "If both of you have IPv6, try that. If only the viewer's network accepts connections, the viewer can choose “Internet (no VPN)” and enable “Create a room to watch”. The person streaming joins with the invite and clicks Share."
+msgid "Use a VPN (Radmin ou Tailscale, ambos grátis), que funciona sempre. Outras saídas: pedir IP público (ou “IP fixo”) à operadora, que algumas liberam sem custo; ou, se a rede de quem vai assistir aceita conexões, essa pessoa cria a sala com “Internet (sem VPN)” e “Criar sala para assistir”, e quem vai transmitir entra pelo convite e clica em Compartilhar."
+msgstr "Use a VPN (Radmin or Tailscale, both free), which always works. Other ways out: ask your ISP for a public IP (or “static IP”), which some give for free; or, if the viewer's network accepts connections, that person creates the room with “Internet (no VPN)” and “Create a room to watch”, and the streamer joins with the invite and clicks Share."
 
 msgid "“O roteador não abriu a porta”"
 msgstr "“The router didn't open the port”"
@@ -1609,8 +1597,8 @@ msgstr "“The router didn't open the port”"
 msgid "O roteador não deixa programas pedirem portas sozinhos."
 msgstr "The router doesn't let programs ask for ports by themselves."
 
-msgid "Nas configurações do roteador, ative UPnP, PCP ou NAT-PMP se houver essa opção, e crie a sala de novo. Outra opção é pedir para quem vai assistir criar a sala."
-msgstr "In the router settings, enable UPnP, PCP, or NAT-PMP if available, then create the room again. You can also ask the person watching to create the room."
+msgid "Entre nas configurações do roteador (geralmente 192.168.0.1, 192.168.1.1 ou 192.168.15.1), ative UPnP (às vezes em Rede, NAT ou Avançado; PCP ou NAT-PMP também servem) e crie a sala de novo. Se não der: use a VPN, ou peça para quem vai assistir criar a sala."
+msgstr "Open the router's settings (usually 192.168.0.1, 192.168.1.1 or 192.168.15.1), turn on UPnP (sometimes under Network, NAT or Advanced; PCP or NAT-PMP work too) and create the room again. If that's not possible: use the VPN, or ask the viewer to create the room."
 
 msgid "O amigo fica em “Aguardando o anfitrião aceitar”"
 msgstr "Your friend is stuck on “Waiting for the host to let you in”"
@@ -1718,9 +1706,6 @@ msgstr "Fixed room forgotten. The next one will have a new invite."
 
 msgid "internet · {} ms"
 msgstr "internet · {} ms"
-
-msgid "Não deu para abrir pela internet: o roteador não abriu a porta. Peça para quem vai assistir criar a sala."
-msgstr "Couldn't open over the internet: the router didn't open the port. Ask the person watching to create the room."
 
 msgid "convite fixo"
 msgstr "fixed invite"
@@ -1856,3 +1841,87 @@ msgstr "With Orbit behind another window or in the tray, tells you when someone 
 
 msgid "{} quer entrar na sala"
 msgstr "{} wants to join the room"
+
+msgid "MODO DESENVOLVEDOR"
+msgstr "DEVELOPER MODE"
+
+msgid "Registrar a saúde do Orbit"
+msgstr "Record Orbit's health"
+
+msgid "A cada 5 segundos grava memória, memória de vídeo, handles, CPU, travadas da interface e métricas da sala, procura vazamentos e deixa o relatório completo (firewall, antivírus, drivers, portas reservadas). Fica só neste PC, sem endereços nem nomes."
+msgstr "Every 5 seconds it records memory, video memory, handles, CPU, interface stalls and room metrics, looks for leaks and makes the report complete (firewall, antivirus, drivers, reserved ports). It stays on this PC, with no addresses or names."
+
+msgid "Registros do modo desenvolvedor"
+msgstr "Developer mode records"
+
+msgid "samples.csv (abre no Excel) e environment.txt, na pasta diagnostics."
+msgstr "samples.csv (opens in Excel) and environment.txt, in the diagnostics folder."
+
+msgid "Memória"
+msgstr "Memory"
+
+msgid "{} MB (pico {} MB)"
+msgstr "{} MB (peak {} MB)"
+
+msgid "Memória de vídeo"
+msgstr "Video memory"
+
+msgid "{} MB de {} MB disponíveis"
+msgstr "{} MB of {} MB available"
+
+msgid "GPU ainda não usada"
+msgstr "GPU not used yet"
+
+msgid "Recursos do Windows"
+msgstr "Windows resources"
+
+msgid "{} handles · {} GDI · {} USER · {} threads"
+msgstr "{} handles · {} GDI · {} USER · {} threads"
+
+msgid "Processador"
+msgstr "Processor"
+
+msgid "{}% · interface travou até {} ms"
+msgstr "{}% · interface stalled up to {} ms"
+
+msgid "Tendência"
+msgstr "Trend"
+
+msgid "crescendo sem parar (veja o relatório)"
+msgstr "growing nonstop (see the report)"
+
+msgid "medindo ({} de 10 min)"
+msgstr "measuring ({} of 10 min)"
+
+msgid "estável"
+msgstr "stable"
+
+msgid "O uso de memória ou de recursos está crescendo de forma contínua. Copie o relatório e envie para quem desenvolve o Orbit."
+msgstr "Memory or resource use keeps growing. Copy the report and send it to Orbit's developers."
+
+msgid "O roteador mudou a porta da sala. Envie o convite novo para quem ainda vai entrar."
+msgstr "The router changed the room's port. Send the new invite to anyone who hasn't joined yet."
+
+msgid "Aberta só por IPv6: entra quem também tiver IPv6 na internet, com a sua aprovação."
+msgstr "Open over IPv6 only: people who also have IPv6 internet can join, with your approval."
+
+msgid "O roteador não abriu nenhuma porta. O convite leva só o seu IPv6, e a maioria dos roteadores bloqueia entradas por ele: é provável que ninguém consiga entrar. Ative o UPnP no roteador, use a VPN ou peça para quem vai assistir criar a sala."
+msgstr "The router opened no port. The invite carries only your IPv6, and most routers block incoming connections on it: most likely nobody will get in. Turn on UPnP on the router, use the VPN, or ask the viewer to create the room."
+
+msgid "Não deu para abrir pela internet: sua operadora compartilha o IP (CGNAT). Use a VPN, ou peça para quem vai assistir criar a sala."
+msgstr "Couldn't open over the internet: your ISP shares your IP (CGNAT). Use the VPN, or ask the viewer to create the room."
+
+msgid "Não deu para abrir pela internet: o roteador não abriu a porta (UPnP desligado?). Ative o UPnP no roteador, use a VPN ou peça para quem vai assistir criar a sala."
+msgstr "Couldn't open over the internet: the router didn't open the port (UPnP off?). Turn on UPnP on the router, use the VPN, or ask the viewer to create the room."
+
+msgid "Convite copiado, mas pela internet provavelmente não vai funcionar: veja o aviso na sala."
+msgstr "Invite copied, but over the internet it most likely won't work: see the notice in the room."
+
+msgid "Convite copiado, mas só funciona pela VPN ou rede privada."
+msgstr "Invite copied, but it only works over the VPN or private network."
+
+msgid "Este convite só chega ao anfitrião por IPv6, e a sua internet não tem IPv6. Peça para ele ativar o UPnP no roteador ou usar a VPN, ou crie você a sala com “Criar sala para assistir”."
+msgstr "This invite reaches the host only over IPv6, and your internet has no IPv6. Ask them to turn on UPnP on the router or use the VPN, or create the room yourself with “Create a room to watch”."
+
+msgid "O anfitrião não respondeu pela internet: o roteador ou um firewall (do Windows ou do antivírus) do lado dele está barrando a conexão. Peça para ele ver o aviso na sala dele. Pela VPN funciona sempre."
+msgstr "The host didn't answer over the internet: the router or a firewall (Windows' or the antivirus') on their side is blocking the connection. Ask them to check the notice in their room. Over the VPN it always works."

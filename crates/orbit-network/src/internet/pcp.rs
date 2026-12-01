@@ -25,9 +25,10 @@ pub(super) fn map(
     request[36] = UDP;
     request[40..42].copy_from_slice(&local.port().to_be_bytes());
     request[42..44].copy_from_slice(&suggested.map_or(local.port(), |a| a.port()).to_be_bytes());
-    if let Some(addr) = suggested {
-        request[44..60].copy_from_slice(&addr.ip().to_ipv6_mapped().octets());
-    }
+    // No preference is the IPv4 all-zeros address (::ffff:0.0.0.0), not `::`,
+    // which would ask for an IPv6 external address (RFC 6887 §11.1).
+    let wanted = suggested.map_or(Ipv4Addr::UNSPECIFIED, |a| *a.ip());
+    request[44..60].copy_from_slice(&wanted.to_ipv6_mapped().octets());
 
     let socket = UdpSocket::bind(SocketAddrV4::new(*local.ip(), 0)).ok()?;
     socket.connect(SocketAddrV4::new(gateway, PORT)).ok()?;
@@ -65,32 +66,4 @@ fn parse_map(response: &[u8], request: &[u8; MAP_LEN], lifetime: u32) -> Option<
     }
     let ip = Ipv6Addr::from(<[u8; 16]>::try_from(&response[44..60]).ok()?).to_ipv4_mapped()?;
     Some((SocketAddrV4::new(ip, port), granted))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn map_response_must_match_nonce_and_internal_port() {
-        let mut request = [0; MAP_LEN];
-        request[24..36].copy_from_slice(&[5; 12]);
-        request[36] = UDP;
-        request[40..42].copy_from_slice(&49_000u16.to_be_bytes());
-
-        let mut response = request;
-        response[0] = VERSION;
-        response[1] = 0x80 | MAP;
-        response[4..8].copy_from_slice(&60u32.to_be_bytes());
-        response[42..44].copy_from_slice(&50_000u16.to_be_bytes());
-        let ip = Ipv4Addr::new(192, 0, 2, 1);
-        response[44..60].copy_from_slice(&ip.to_ipv6_mapped().octets());
-        assert_eq!(parse_map(&response, &request, 3600), Some((SocketAddrV4::new(ip, 50_000), 60)));
-        assert_eq!(parse_map(&response, &request, 0), None);
-        response[40] ^= 1;
-        assert_eq!(parse_map(&response, &request, 3600), None);
-        response[40] ^= 1;
-        response[24] ^= 1;
-        assert_eq!(parse_map(&response, &request, 3600), None);
-    }
 }

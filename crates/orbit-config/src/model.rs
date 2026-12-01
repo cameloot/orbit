@@ -316,6 +316,9 @@ impl Default for PlaybackConfig {
 #[serde(default)]
 pub struct DiagnosticsConfig {
     pub show_overlay: bool,
+    /// Records the app's health (memory, GPU, handles, CPU, room metrics)
+    /// to `diagnostics\` every few seconds and makes the report complete.
+    pub developer: bool,
 }
 
 /// Viewer and window preferences.

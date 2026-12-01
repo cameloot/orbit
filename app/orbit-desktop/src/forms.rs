@@ -97,6 +97,7 @@ pub struct SettingsForm {
     pub invite_lifetime: i32,
     pub timeout: String,
     pub overlay: bool,
+    pub developer: bool,
     pub preview: bool,
     pub latency: i32,
     /// 0 = automatic (HEVC when possible), 1 = always H.264.
@@ -121,6 +122,7 @@ pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
         invite_lifetime: index_of(&InviteLifetime::ALL, &config.network.invite_lifetime),
         timeout: config.network.connect_timeout_secs.to_string(),
         overlay: config.diagnostics.show_overlay,
+        developer: config.diagnostics.developer,
         preview: config.ui.host_preview,
         latency: index_of(&LatencyMode::ALL, &config.playback.latency),
         codec: match config.video.codec {
@@ -159,6 +161,7 @@ pub fn settings_from_form(base: &AppConfig, form: &SettingsForm) -> Result<AppCo
         cfg.network.invite_lifetime = l;
     }
     cfg.diagnostics.show_overlay = form.overlay;
+    cfg.diagnostics.developer = form.developer;
     cfg.ui.host_preview = form.preview;
     cfg.video.codec = match form.codec {
         1 => orbit_core::CodecPreference::Hevc,

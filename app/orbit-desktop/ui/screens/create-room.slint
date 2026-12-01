@@ -63,7 +63,7 @@ export component CreateRoomScreen inherits Rectangle {
                             }
                         }
                         if root.internet: Notice {
-                            text: @tr("O Orbit tenta abrir uma porta temporária no roteador para que seus amigos entrem direto pela internet. O convite vale no máximo 1 hora, cada entrada pela internet precisa da sua aprovação e tudo continua criptografado.");
+                            text: @tr("O Orbit pede ao roteador uma porta temporária para seus amigos entrarem direto pela internet, e quem está na VPN continua entrando por ela. O convite vale no máximo 1 hora, cada entrada pela internet precisa da sua aprovação e tudo continua criptografado.");
                         }
                         if root.internet: InlineField {
                             label: @tr("Criar sala para assistir");

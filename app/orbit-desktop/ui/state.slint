@@ -259,6 +259,7 @@ export global Orbit {
     callback shortcut-captured(int, string, bool, bool, bool);
     callback reset-shortcuts();
     callback open-app-folder();
+    callback open-dev-folder();
     callback copy-report();
     callback open-hevc-store();
     callback open-av1-store();
@@ -393,6 +394,11 @@ export global Orbit {
     in-out property <int> set-invite-lifetime: 1;
     in-out property <string> set-timeout;
     in-out property <bool> set-overlay;
+    in-out property <bool> set-developer;
+    /// Developer mode is recording (after saving).
+    in property <bool> developer-active;
+    in property <[DiagLine]> dev-readout;
+    in property <string> dev-warning;
     in-out property <bool> set-preview: true;
     in-out property <int> set-latency: 1;
     in property <[string]> encoders;

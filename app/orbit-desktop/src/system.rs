@@ -135,9 +135,18 @@ pub fn firewall_issues() -> FirewallIssues {
     out
 }
 
-/// Name of a firewall other than Windows' own, as Windows Security Center
-/// lists it (antivirus suites register there).
-fn third_party_firewall() -> Option<String> {
+/// A security product (antivirus or firewall) Windows Security Center knows.
+#[derive(Debug, Clone)]
+pub struct SecurityProduct {
+    pub name: String,
+    /// Turned on right now. Uninstalled or expired suites can stay listed
+    /// as off, so only these count.
+    pub enabled: bool,
+}
+
+/// Products of a Security Center class (`FirewallProduct`,
+/// `AntiVirusProduct`), Windows' own included.
+pub fn security_products(class: &str) -> Vec<SecurityProduct> {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::System::Wmi::{
@@ -145,31 +154,33 @@ fn third_party_firewall() -> Option<String> {
         WbemLocator,
     };
     use windows::core::BSTR;
+    let mut out = Vec::new();
     // SAFETY: COM/WMI calls on interfaces owned here, on a thread initialized
     // for COM first; VARIANTs are owned and dropped by Rust.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER).ok()?;
-        let services = locator
-            .ConnectServer(
-                &BSTR::from("ROOT\\SecurityCenter2"),
-                &BSTR::new(),
-                &BSTR::new(),
-                &BSTR::new(),
-                0,
-                &BSTR::new(),
-                None,
-            )
-            .ok()?;
-        let rows = services
-            .ExecQuery(
-                &BSTR::from("WQL"),
-                &BSTR::from("SELECT displayName FROM FirewallProduct"),
-                WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
-                None,
-            )
-            .ok()?;
-        let mut names = Vec::new();
+        let Ok(locator) = CoCreateInstance::<_, IWbemLocator>(&WbemLocator, None, CLSCTX_INPROC_SERVER) else {
+            return out;
+        };
+        let Ok(services) = locator.ConnectServer(
+            &BSTR::from("ROOT\\SecurityCenter2"),
+            &BSTR::new(),
+            &BSTR::new(),
+            &BSTR::new(),
+            0,
+            &BSTR::new(),
+            None,
+        ) else {
+            return out;
+        };
+        let Ok(rows) = services.ExecQuery(
+            &BSTR::from("WQL"),
+            &BSTR::from(format!("SELECT displayName, productState FROM {class}")),
+            WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+            None,
+        ) else {
+            return out;
+        };
         loop {
             let mut row: [Option<IWbemClassObject>; 1] = [None];
             let mut got = 0u32;
@@ -177,17 +188,31 @@ fn third_party_firewall() -> Option<String> {
                 break;
             }
             let Some(obj) = row[0].take() else { break };
-            let mut v = VARIANT::default();
-            if obj.Get(windows::core::w!("displayName"), 0, &mut v, None, None).is_ok() {
-                let name = v.to_string();
-                // Windows' own firewall isn't listed here, but be safe.
-                if !name.is_empty() && !name.to_lowercase().contains("windows") {
-                    names.push(name.chars().take(60).collect::<String>());
-                }
+            let (mut name, mut state) = (VARIANT::default(), VARIANT::default());
+            if obj.Get(windows::core::w!("displayName"), 0, &mut name, None, None).is_err() {
+                continue;
             }
+            let _ = obj.Get(windows::core::w!("productState"), 0, &mut state, None, None);
+            let name: String = name.to_string().chars().take(60).collect();
+            if name.is_empty() {
+                continue;
+            }
+            // productState packs the state in its middle byte: 0x10 = on.
+            let state = u32::try_from(&state).or_else(|_| i32::try_from(&state).map(|v| v as u32)).unwrap_or(0);
+            out.push(SecurityProduct { name, enabled: (state >> 12) & 0xF == 1 });
         }
-        (!names.is_empty()).then(|| names.join(", "))
     }
+    out
+}
+
+/// Name of an active firewall other than Windows' own.
+fn third_party_firewall() -> Option<String> {
+    let names: Vec<String> = security_products("FirewallProduct")
+        .into_iter()
+        .filter(|p| p.enabled && !p.name.to_lowercase().contains("windows"))
+        .map(|p| p.name)
+        .collect();
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// 1 ms system timer resolution while a room is open. Windows' default

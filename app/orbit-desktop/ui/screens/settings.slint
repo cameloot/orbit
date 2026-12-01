@@ -427,6 +427,47 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
 
+                        if Orbit.settings-page == 8: Section {
+                            title: @tr("MODO DESENVOLVEDOR");
+                            InlineField {
+                                label: @tr("Registrar a saúde do Orbit");
+                                helper: @tr("A cada 5 segundos grava memória, memória de vídeo, handles, CPU, travadas da interface e métricas da sala, procura vazamentos e deixa o relatório completo (firewall, antivírus, drivers, portas reservadas). Fica só neste PC, sem endereços nem nomes.");
+                                Toggle { checked <=> Orbit.set-developer; }
+                            }
+                            if Orbit.developer-active: VerticalLayout {
+                                spacing: Theme.space-2;
+                                for line in Orbit.dev-readout: HorizontalLayout {
+                                    spacing: Theme.space-3;
+                                    Text {
+                                        text: line.label;
+                                        width: 160px;
+                                        color: Theme.text-muted;
+                                        font-size: Theme.text-s;
+                                    }
+                                    Text {
+                                        text: line.value;
+                                        color: Theme.text;
+                                        font-size: Theme.text-s;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                            }
+                            if Orbit.developer-active && Orbit.dev-warning != "": Notice {
+                                text: Orbit.dev-warning;
+                                kind: NoticeKind.error;
+                            }
+                            if Orbit.developer-active: InlineField {
+                                label: @tr("Registros do modo desenvolvedor");
+                                helper: @tr("samples.csv (abre no Excel) e environment.txt, na pasta diagnostics.");
+                                Button {
+                                    text: @tr("Abrir pasta");
+                                    kind: ButtonKind.secondary;
+                                    clicked => { Orbit.open-dev-folder(); }
+                                }
+                            }
+                        }
+
                         if Orbit.settings-page == 5: Section {
                             title: @tr("TEMA");
                             first: true;
