@@ -140,9 +140,30 @@ fn mix(c: u32, to: u32, t: f32) -> u32 {
     (m(a.0, b.0) << 16) | (m(a.1, b.1) << 8) | m(a.2, b.2)
 }
 
+/// WCAG relative luminance (sRGB decoded to linear light).
 fn luminance(c: u32) -> f32 {
+    let lin = |v: f32| {
+        let v = v / 255.0;
+        if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
     let (r, g, b) = rgb(c);
-    (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/// WCAG contrast ratio between two colors (1 to 21).
+fn contrast(a: u32, b: u32) -> f32 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// Normal text needs 4.5:1 to read comfortably (WCAG AA).
+const TEXT_CONTRAST: f32 = 4.5;
+
+/// `c` pushed toward black or white (whichever the background is not) just
+/// enough to read on `bg`: any accent the user picks stays legible.
+fn readable(c: u32, bg: u32) -> u32 {
+    let to = if luminance(bg) > 0.18 { 0x000000 } else { 0xffffff };
+    (0..=20).map(|i| mix(c, to, i as f32 * 0.05)).find(|&m| contrast(m, bg) >= TEXT_CONTRAST).unwrap_or(to)
 }
 
 fn palette(cfg: &UiConfig) -> (Base, u32) {
@@ -189,18 +210,23 @@ pub fn apply(ui: &AppWindow, cfg: &UiConfig) {
     t.set_accent_subtle(alpha(accent, if b.light { 0x24 } else { 0x1f }));
     t.set_focus(color(if b.light { mix(accent, 0x000000, 0.05) } else { mix(accent, 0xffffff, 0.1) }));
     t.set_selection(alpha(accent, 0x66));
-    t.set_on_accent(color(if luminance(accent) > 0.62 { 0x111214 } else { 0xffffff }));
-    t.set_accent_text(color(if b.light { mix(accent, 0x000000, 0.25) } else { mix(accent, 0xffffff, 0.45) }));
-    // Status colors read well on both bases; slightly deeper on light ones.
-    if b.light {
-        t.set_danger(color(0xd23f38));
-        t.set_danger_subtle(alpha(0xd23f38, 0x1f));
-        t.set_success(color(0x24915e));
-        t.set_warning(color(0xb07c12));
+    // Text on the accent (semibold button labels): white unless it falls
+    // below 3:1 there, as on light greens and yellows; then near-black.
+    let on_accent = if contrast(0xffffff, accent) >= 3.0 || contrast(0xffffff, accent) >= contrast(0x111214, accent) {
+        0xffffff
     } else {
-        t.set_danger(color(0xe0574f));
-        t.set_danger_subtle(alpha(0xe0574f, 0x1a));
-        t.set_success(color(0x3aa876));
-        t.set_warning(color(0xc99a2e));
-    }
+        0x111214
+    };
+    t.set_on_accent(color(on_accent));
+    // Accent-tinted text, deepened or lightened until it reads on the panels.
+    let tint = if b.light { mix(accent, 0x000000, 0.25) } else { mix(accent, 0xffffff, 0.45) };
+    t.set_accent_text(color(readable(tint, b.surface)));
+    // Status colors: slightly deeper on light bases, and always readable as
+    // text on the panels.
+    let (danger, success, warning) =
+        if b.light { (0xd23f38, 0x24915e, 0xb07c12) } else { (0xe0574f, 0x3aa876, 0xc99a2e) };
+    t.set_danger(color(readable(danger, b.surface)));
+    t.set_danger_subtle(alpha(danger, if b.light { 0x1f } else { 0x1a }));
+    t.set_success(color(readable(success, b.surface)));
+    t.set_warning(color(readable(warning, b.surface)));
 }

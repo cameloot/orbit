@@ -263,6 +263,45 @@ pub fn in_front(ui: &crate::AppWindow) -> bool {
     main_hwnd(ui).is_some_and(|h| h == fg)
 }
 
+/// Another app fills the whole monitor Orbit is on and is in front of it (a
+/// game, a fullscreen video): nothing of Orbit can be seen, so video needn't
+/// be drawn. Orbit on another monitor, or always on top, still shows.
+pub fn covered(ui: &crate::AppWindow) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromWindow,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, WS_EX_TOPMOST,
+    };
+    let Some(me) = main_hwnd(ui) else { return false };
+    // SAFETY: window and monitor queries on handles the system just gave us;
+    // every out-pointer is a properly sized local.
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() || fg == me || GetWindowLongW(me, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+            return false;
+        }
+        // The desktop also spans the monitor but always sits behind.
+        let mut class = [0u16; 16];
+        let n = GetClassNameW(fg, &mut class).max(0) as usize;
+        if matches!(String::from_utf16_lossy(&class[..n]).as_str(), "Progman" | "WorkerW") {
+            return false;
+        }
+        let monitor = MonitorFromWindow(me, MONITOR_DEFAULTTONEAREST);
+        if MonitorFromWindow(fg, MONITOR_DEFAULTTONULL) != monitor {
+            return false;
+        }
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut r = RECT::default();
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() || GetWindowRect(fg, &mut r).is_err() {
+            return false;
+        }
+        let m = info.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+}
+
 /// Flashes Orbit's taskbar button until it comes to the front (never steals
 /// focus from a game).
 pub fn flash(ui: &crate::AppWindow) {

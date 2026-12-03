@@ -22,6 +22,9 @@ const RING: usize = 6;
 const MIN_KEYFRAME_GAP: Duration = Duration::from_millis(1000);
 const PROBE_EVERY: Duration = Duration::from_secs(1);
 const STALL_AFTER: Duration = Duration::from_secs(4);
+/// Longest the capture thread sleeps with nothing to do: bounds how late a
+/// keyframe request or a light-stream change can be noticed.
+const IDLE_WAIT: Duration = Duration::from_millis(8);
 /// Lite encode: 30 fps (60 with the smooth profile), created on demand,
 /// dropped when unused.
 const LITE_FPS: u32 = 30;
@@ -106,7 +109,7 @@ impl VideoPipeline {
         let thread = std::thread::Builder::new()
             .name("orbit-video".into())
             .spawn(move || {
-                let _mmcss = init_thread();
+                init_thread();
                 let _mf = match MfRuntime::start() {
                     Ok(m) => m,
                     Err(e) => {
@@ -143,45 +146,16 @@ impl Drop for VideoPipeline {
     }
 }
 
-fn init_thread() -> Mmcss {
+/// The capture/encode thread runs just above normal priority. Not in the
+/// multimedia scheduler's realtime band: it wakes only when a frame arrives,
+/// and a game in the foreground must keep its CPU time.
+fn init_thread() {
     use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
     use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
     // SAFETY: per-thread initialization calls without pointer arguments.
     unsafe {
         let _ = RoInitialize(RO_INIT_MULTITHREADED);
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-    }
-    Mmcss::join("Capture")
-}
-
-/// Windows' multimedia scheduler (MMCSS) for the current thread: frames keep
-/// their timing while a game or a build loads the CPU. Left on drop.
-pub(crate) struct Mmcss(Option<windows::Win32::Foundation::HANDLE>);
-
-impl Mmcss {
-    pub(crate) fn join(task: &str) -> Self {
-        let name: Vec<u16> = task.encode_utf16().chain(Some(0)).collect();
-        let mut index = 0u32;
-        // SAFETY: `name` is NUL-terminated and outlives the call.
-        let h = unsafe {
-            windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW(
-                windows::core::PCWSTR(name.as_ptr()),
-                &mut index,
-            )
-        };
-        Self(h.ok())
-    }
-}
-
-impl Drop for Mmcss {
-    fn drop(&mut self) {
-        if let Some(h) = self.0 {
-            // SAFETY: the handle came from AvSetMmThreadCharacteristicsW on
-            // this same thread.
-            unsafe {
-                let _ = windows::Win32::System::Threading::AvRevertMmThreadCharacteristics(h);
-            }
-        }
     }
 }
 
@@ -608,8 +582,10 @@ impl Worker {
         }
         p.last = Instant::now();
         // Displayed size, capped at what viewers actually receive.
+        // Nothing on screen (window hidden or covered): no conversion, no
+        // readback.
         let (vw, vh) = p.viewport.get();
-        if vw < 2 || vh < 2 {
+        if vw <= 2 || vh <= 2 {
             return Ok(());
         }
         let fit = Rect::fit(out_size.0, out_size.1, vw.min(out_size.0), vh.min(out_size.1));
@@ -899,7 +875,14 @@ impl Worker {
                 stats = VideoStats {
                     capture_fps: captured as f32 / s,
                     encode_fps: encoded as f32 / s,
-                    encode_latency_ms: if encoded > 0 { latency_sum / encoded as f32 } else { stats.encode_latency_ms },
+                    // Idle main encode reports no latency rather than its last one.
+                    encode_latency_ms: if encoded > 0 {
+                        latency_sum / encoded as f32
+                    } else if main_on {
+                        stats.encode_latency_ms
+                    } else {
+                        0.0
+                    },
                     bitrate_kbps: (bytes as f32 * 8.0 / 1000.0 / s) as u32,
                     target_kbps: self.main_kbps,
                     dropped_frames: dropped,
@@ -961,9 +944,20 @@ impl Worker {
             }
 
             if !busy {
-                // ~1 ms polling: WGC delivery is checked far faster than any
-                // frame interval, adding at most 1 ms of latency.
-                std::thread::sleep(Duration::from_millis(1));
+                // Sleep until the next frame arrives. Bounded by what is due
+                // sooner: a held frame's turn, or encoder output (polled every
+                // millisecond while a frame is inside an encoder). Otherwise
+                // a short idle bound keeps keyframe requests prompt.
+                let encoding =
+                    (main_on && awaiting_output) || self.lite.as_ref().is_some_and(|l| l.awaiting_since.is_some());
+                let timeout = if pending.is_some() {
+                    min_gap.saturating_sub(last_encode.elapsed()).max(Duration::from_millis(1))
+                } else if encoding {
+                    Duration::from_millis(1)
+                } else {
+                    IDLE_WAIT
+                };
+                self.capturer.wait(timeout.min(IDLE_WAIT));
             }
         }
     }

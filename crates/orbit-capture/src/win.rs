@@ -10,7 +10,7 @@ use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
 use windows::Win32::Devices::Display::*;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM};
@@ -20,7 +20,8 @@ use windows::Win32::Graphics::Gdi::{
     MonitorFromWindow,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    CreateEventW, GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, SetEvent, WaitForSingleObject,
 };
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
@@ -344,7 +345,27 @@ pub struct Capturer {
     _item: GraphicsCaptureItem,
     pool_size: SizeInt32,
     closed: Arc<AtomicBool>,
+    /// Signaled by the compositor's FrameArrived, so the capture thread
+    /// sleeps until a frame exists instead of polling for one.
+    arrived: FrameSignal,
+    arrived_token: i64,
     pub source_size: (u32, u32),
+}
+
+/// Auto-reset Win32 event owned by the capturer.
+struct FrameSignal(HANDLE);
+
+// SAFETY: an event handle can be signaled and waited on from any thread.
+unsafe impl Send for FrameSignal {}
+unsafe impl Sync for FrameSignal {}
+
+impl Drop for FrameSignal {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from CreateEventW and is closed once.
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
 }
 
 // SAFETY: free-threaded frame pool; WinRT capture objects are agile.
@@ -389,6 +410,18 @@ impl Capturer {
             flag.store(true, Ordering::Relaxed);
             Ok(())
         }))?;
+        // SAFETY: plain creation of an unnamed auto-reset event.
+        let arrived = FrameSignal(unsafe { CreateEventW(None, false, false, None)? });
+        // The handler runs on a system thread; it only signals the event,
+        // whose raw value outlives the registration (removed in Drop first).
+        let raw = arrived.0.0 as usize;
+        let arrived_token = pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
+            // SAFETY: the event is still open while the handler is registered.
+            unsafe {
+                let _ = SetEvent(HANDLE(raw as _));
+            }
+            Ok(())
+        }))?;
         session.StartCapture()?;
         tracing::info!(w = size.Width, h = size.Height, "capture started");
         Ok(Self {
@@ -398,12 +431,23 @@ impl Capturer {
             _item: item,
             pool_size: size,
             closed,
+            arrived,
+            arrived_token,
             source_size: (size.Width.max(1) as u32, size.Height.max(1) as u32),
         })
     }
 
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Relaxed)
+    }
+
+    /// Sleeps until the compositor delivers a frame or `timeout` passes.
+    pub fn wait(&self, timeout: std::time::Duration) {
+        let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+        // SAFETY: the event is open for the capturer's lifetime.
+        unsafe {
+            let _ = WaitForSingleObject(self.arrived.0, ms);
+        }
     }
 
     /// Newest available frame, discarding older queued ones (never stale).
@@ -436,6 +480,7 @@ impl Capturer {
 
 impl Drop for Capturer {
     fn drop(&mut self) {
+        let _ = self.pool.RemoveFrameArrived(self.arrived_token);
         let _ = self.session.Close();
         let _ = self.pool.Close();
         tracing::info!("capture stopped");

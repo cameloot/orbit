@@ -841,6 +841,9 @@ component WaitingStage inherits Rectangle {
 component TileView inherits Rectangle {
     in property <Tile> tile;
     in property <bool> single;
+    /// Height of the fullscreen controls over this tile's bottom edge: the
+    /// labels sit above them.
+    in property <length> bottom-inset;
     // The pointer moved recently (fullscreen hides everything when idle).
     in property <bool> awake: true;
     callback poked;
@@ -1042,13 +1045,15 @@ component TileView inherits Rectangle {
     property <bool> inside: touch.mouse-x >= root.vx && touch.mouse-x <= root.vx + root.vw
         && touch.mouse-y >= root.vy && touch.mouse-y <= root.vy + root.vh;
     property <bool> hot: root.awake && ((touch.has-hover && root.inside) || bar-touch.has-hover || close-btn.hovered);
-    // Alone on stage, the bar volume is its volume.
-    property <bool> adjustable: !root.single && !root.tile.is-self && root.tile.has-audio;
+    // Every screen with sound keeps its own volume, alone on stage too: it
+    // stays put when others come back (the bar volume scales them all).
+    property <bool> adjustable: !root.tile.is-self && root.tile.has-audio;
+    property <length> label-bottom: min(root.vy + root.vh, root.height - root.bottom-inset);
 
     // Name label: always, or only on hover when turned off (Aparência).
     if !root.single && !(root.hot && root.adjustable) && (Orbit.ui-tile-names || root.hot): Rectangle {
         x: root.vx + 8px;
-        y: root.vy + root.vh - self.height - 8px;
+        y: root.label-bottom - self.height - 8px;
         height: 22px;
         width: min(label.preferred-width, root.vw - 16px);
         border-radius: 11px;
@@ -1083,7 +1088,7 @@ component TileView inherits Rectangle {
     // Always laid out, only faded, so reaching for it never hides it.
     Rectangle {
         x: root.vx + 8px;
-        y: root.vy + root.vh - self.height - 8px;
+        y: root.label-bottom - self.height - 8px;
         height: 30px;
         width: min(bar.preferred-width, root.vw - 16px);
         border-radius: 15px;
@@ -1306,6 +1311,9 @@ export component RoomScreen inherits Rectangle {
                     for t in Orbit.tiles: TileView {
                         tile: t;
                         single: stage.single;
+                        bottom-inset: Orbit.immersive && !Orbit.compact-locked
+                            ? max(0px, self.y + self.height - (stage.height - (Orbit.compact ? 48px : 60px)))
+                            : 0px;
                         x: t.x * (stage.width - stage.gap) + stage.gap;
                         y: t.y * (stage.height - stage.gap) + stage.gap;
                         width: t.w * (stage.width - stage.gap) - stage.gap;

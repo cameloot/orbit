@@ -369,6 +369,11 @@ impl Player {
 
     fn show(&mut self, f: &DecodedFrame) -> Result<(), crate::DecodeError> {
         let (vw, vh) = self.viewport.get();
+        // Suspended (window hidden or covered, or a screen off the floating
+        // window): decoding continues, nothing is converted or read back.
+        if (1..=2).contains(&vw) && (1..=2).contains(&vh) {
+            return Ok(());
+        }
         let (vw, vh) = if vw == 0 || vh == 0 { (f.width, f.height) } else { (vw, vh) };
         // Display-sized conversion, never above the stream's own resolution.
         let fit = Rect::fit(f.width, f.height, vw.min(f.width), vh.min(f.height));

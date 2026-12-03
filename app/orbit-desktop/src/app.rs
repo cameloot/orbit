@@ -365,12 +365,13 @@ impl App {
     }
 
     fn tick(&mut self) {
-        // Nothing to draw while minimized or in the tray: video pauses
-        // its on-screen conversion (audio keeps playing).
+        // Nothing to draw while minimized, in the tray or behind a
+        // fullscreen game on the same monitor: video pauses its on-screen
+        // conversion (audio keeps playing), leaving the GPU to the game.
         #[cfg(windows)]
         if let Some(ui) = self.ui.upgrade() {
             let w = ui.window();
-            let hidden = !w.is_visible() || w.is_minimized();
+            let hidden = !w.is_visible() || w.is_minimized() || crate::shell::covered(&ui);
             let watching = crate::stage::stage_mut(self).is_some_and(|stage| {
                 stage.set_suspended(hidden);
                 stage.watching_any()

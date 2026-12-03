@@ -41,17 +41,18 @@ fn transport(t: TransportTuning) -> quinn::TransportConfig {
     c
 }
 
-/// OS buffer per UDP socket. Windows starts with 64 KB, which a keyframe
-/// burst fills in a few milliseconds whenever the network thread is a bit
-/// late; every packet dropped there costs a retransmission and a hitch.
-const SOCKET_BUFFER: usize = 4 * 1024 * 1024;
+/// OS receive buffer per UDP socket. Windows starts with 64 KB, which a
+/// keyframe burst fills in a few milliseconds whenever the network thread is
+/// a bit late; every packet dropped there costs a retransmission and a hitch.
+const RECEIVE_BUFFER: usize = 4 * 1024 * 1024;
 
 fn udp_socket(addr: SocketAddr) -> std::io::Result<std::net::UdpSocket> {
     let s = std::net::UdpSocket::bind(addr)?;
-    let r = socket2::SockRef::from(&s);
-    // The system may cap these; whatever it grants is still an improvement.
-    let _ = r.set_recv_buffer_size(SOCKET_BUFFER);
-    let _ = r.set_send_buffer_size(SOCKET_BUFFER);
+    // The system may cap it; whatever it grants is still an improvement.
+    // The send buffer keeps Windows' default on purpose: a big one queues
+    // packets the link can't carry yet without ever dropping them, so
+    // congestion control never notices and delay climbs to seconds.
+    let _ = socket2::SockRef::from(&s).set_recv_buffer_size(RECEIVE_BUFFER);
     Ok(s)
 }
 
