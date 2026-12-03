@@ -933,6 +933,10 @@ impl App {
         use crate::shell::TrayCommand;
         match cmd {
             TrayCommand::Open => self.show_window(),
+            TrayCommand::SystemColors => {
+                crate::theme::apply(&self.ui(), &self.config.ui);
+                self.publish_appearance();
+            }
             TrayCommand::ToggleShare => crate::share::toggle(self),
             TrayCommand::LeaveRoom => {
                 self.show_window();
@@ -983,6 +987,8 @@ impl App {
         let tint = crate::theme::parse_hex(&u.custom_accent).unwrap_or(0x3b78e0);
         o.set_custom_tint(slint::Color::from_rgb_u8((tint >> 16) as u8, (tint >> 8) as u8, tint as u8));
         o.set_custom_light(u.custom_light);
+        o.set_follow_contrast(u.follow_system_contrast);
+        o.set_system_contrast(u.follow_system_contrast && crate::theme::system_high_contrast());
         let swatches: Vec<crate::Swatch> = crate::theme::SWATCHES
             .iter()
             .map(|h| {
@@ -1030,6 +1036,11 @@ impl App {
         }
         self.config.ui.custom_accent = hex;
         self.config.ui.theme = orbit_config::ThemeChoice::Custom;
+        self.apply_theme();
+    }
+
+    fn set_follow_contrast(&mut self, on: bool) {
+        self.config.ui.follow_system_contrast = on;
         self.apply_theme();
     }
 
@@ -1553,6 +1564,7 @@ fn wire(o: &Orbit<'_>) {
     on!(o, on_set_theme, |app, i| app.set_theme(i));
     on!(o, on_set_custom_accent, |app, hex| app.set_custom_accent(&hex));
     on!(o, on_set_custom_light, |app, on| app.set_custom_light(on));
+    on!(o, on_set_follow_contrast, |app, on| app.set_follow_contrast(on));
     on!(o, on_shortcut_captured, |app, i, text, ctrl, alt, shift| app.shortcut_captured(i, &text, ctrl, alt, shift));
     on!(o, on_reset_shortcuts, |app| app.reset_shortcuts());
     on!(o, on_open_app_folder, |app| app.open_app_folder(None));

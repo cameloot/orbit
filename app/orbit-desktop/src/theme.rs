@@ -109,6 +109,51 @@ const WINE: Base = Base {
     light: false,
 };
 
+/// High contrast: black panels, white text and outlines, yellow accent.
+const CONTRAST: Base = Base {
+    bg: 0x000000,
+    surface: 0x000000,
+    raised: 0x111111,
+    hover: 0x2a2a2a,
+    pressed: 0x3a3a3a,
+    video: 0x000000,
+    border: 0xbdbdbd,
+    border_strong: 0xffffff,
+    text: 0xffffff,
+    muted: 0xf0f0f0,
+    faint: 0xd6d6d6,
+    idle: 0xa8a8a8,
+    knob: 0xffffff,
+    light: false,
+};
+
+/// Windows' high contrast mode is on.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn system_high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut hc = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    // SAFETY: the struct is sized and outlives the call.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            hc.cbSize,
+            Some((&raw mut hc).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+    };
+    ok && hc.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+#[cfg(not(windows))]
+pub fn system_high_contrast() -> bool {
+    false
+}
+
 /// Swatches offered for the custom accent (the field also takes any #rrggbb).
 pub const SWATCHES: [&str; 8] =
     ["#3b78e0", "#e0679a", "#8b5cf6", "#14b8a6", "#22c55e", "#f59e0b", "#e04a4a", "#64748b"];
@@ -167,7 +212,11 @@ fn readable(c: u32, bg: u32) -> u32 {
 }
 
 fn palette(cfg: &UiConfig) -> (Base, u32) {
+    if cfg.follow_system_contrast && system_high_contrast() {
+        return (CONTRAST, 0xffd600);
+    }
     match cfg.theme {
+        ThemeChoice::HighContrast => (CONTRAST, 0xffd600),
         ThemeChoice::Dark => (DARK, 0x3b78e0),
         ThemeChoice::Rose => (ROSE, 0xe0679a),
         ThemeChoice::Blue => (NAVY, 0x3d8bfd),

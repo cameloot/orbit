@@ -304,6 +304,7 @@ pub fn remember(app: &mut App, s: &StreamChoice, internet: bool) {
     c.video.frame_rate = s.video.frame_rate;
     c.video.bitrate_kbps = s.video.bitrate;
     c.video.profile = s.video.profile;
+    c.video.text_mode = s.video.text;
     c.video.capture_cursor = s.cursor;
     c.audio.share_audio = s.audio;
     c.audio.apps = s.apps.clone();
@@ -357,11 +358,14 @@ pub fn start(app: &mut App) {
     let cfg = VideoPipelineConfig {
         source,
         resolution: choice.video.resolution,
-        frame_rate: choice.video.frame_rate,
+        // Text mode: 30 frames are plenty for reading and leave each one
+        // twice the bits.
+        frame_rate: if choice.video.text { FrameRate::Fps30 } else { choice.video.frame_rate },
         bitrate: choice.video.bitrate,
         encoder,
         codec,
         profile: choice.video.profile,
+        text_mode: choice.video.text,
         capture_cursor: choice.cursor,
         epoch: sh.epoch,
         clock_base_100ns: base,

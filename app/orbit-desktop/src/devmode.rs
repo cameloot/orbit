@@ -497,6 +497,9 @@ pub fn environment(port: u16) -> String {
             _ => "default",
         }
     );
+    // Multiplane overlay: 5 turns it off (a common fix for capture stutter).
+    let mpo = crate::report::reg_dword("SOFTWARE\\Microsoft\\Windows\\Dwm", "OverlayTestMode");
+    let _ = writeln!(r, "Multiplane overlay: {}", if mpo == Some(5) { "off (OverlayTestMode=5)" } else { "default" });
     let _ = writeln!(r, "Power plan: {}", command("powercfg", &["/getactivescheme"]).trim());
     for class in ["AntiVirusProduct", "FirewallProduct"] {
         let list: Vec<String> = crate::system::security_products(class)

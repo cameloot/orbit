@@ -170,6 +170,11 @@ export component HelpDialog inherits Rectangle {
                         fix: @tr("Em Ajustes da sua tela, baixe a resolução ou escolha Fluidez. Prefira cabo. Quem assiste pode usar o atraso “Estável” em Configurações › Rede.");
                     }
                     Problem {
+                        title: @tr("O jogo ou o PC inteiro trava enquanto você compartilha");
+                        cause: @tr("Quase sempre é o driver de vídeo (principalmente AMD) junto com a sobreposição de planos do Windows (MPO) durante capturas de tela, e piora com o cursor aparecendo em menus. O Orbit em si usa pouco: o modo desenvolvedor mostra.");
+                        fix: @tr("1) Em Ajustes da sua tela, desligue “Mostrar o cursor do mouse”. 2) Atualize o driver da placa de vídeo e desligue gravações do próprio driver (AMD ReLive, Instant Replay). 3) Se continuar, desative o MPO: no Editor do Registro (como administrador), em HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Dwm crie o valor DWORD OverlayTestMode = 5 e reinicie (apagar o valor desfaz).");
+                    }
+                    Problem {
                         title: @tr("Sem som da tela");
                         cause: @tr("No Windows 11 e no Windows 10 atualizado (versão 2004 ou mais nova) o Orbit só envia o som dos aplicativos marcados. Em versões mais antigas vai o som do PC, que fica de fora enquanto um app de conversa toca no mesmo dispositivo.");
                         fix: @tr("Marque o aplicativo em Áudio. Em Windows 10 antigo: coloque o Discord (ou outro app de conversa) em outro dispositivo de saída, como o fone, ou atualize o Windows.");

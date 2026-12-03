@@ -344,6 +344,10 @@ export global Orbit {
     in property <string> custom-accent: "#3b78e0";
     in property <color> custom-tint: #3b78e0;
     in-out property <bool> custom-light;
+    in-out property <bool> follow-contrast;
+    /// Windows' high contrast is on and Orbit follows it.
+    in property <bool> system-contrast;
+    callback set-follow-contrast(bool);
     in property <[Swatch]> accent-swatches;
     callback set-theme(int);
     callback set-custom-accent(string);

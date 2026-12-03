@@ -55,12 +55,14 @@ export component VideoFields inherits VerticalLayout {
     Field {
         label: @tr("Prioridade");
         helper: root.profile == 1
-            ? @tr("Mantém a resolução e a nitidez (ótimo para texto e pixel art). Com internet fraca, reduz a taxa antes de reduzir a imagem e aceita um pouco mais de atraso.")
+            ? @tr("Mantém a resolução e a nitidez (ótimo para pixel art e detalhes). Com internet fraca, reduz a taxa antes de reduzir a imagem e aceita um pouco mais de atraso.")
             : root.profile == 2
             ? @tr("Menor atraso possível: reage na hora quando a conexão de alguém aperta.")
+            : root.profile == 3
+            ? @tr("Para ler: documentos, código, sites. Resolução cheia mesmo com internet fraca, até 30 quadros por segundo, e o texto fica nítido logo que a tela para de mexer. Não é para jogos.")
             : @tr("Reduz um pouco a taxa quando a conexão aperta e só então passa para a versão leve.");
         Segmented {
-            options: [@tr("Equilibrado"), @tr("Qualidade máxima"), @tr("Fluidez")];
+            options: [@tr("Equilibrado"), @tr("Qualidade máxima"), @tr("Fluidez"), @tr("Texto")];
             selected <=> root.profile;
         }
     }

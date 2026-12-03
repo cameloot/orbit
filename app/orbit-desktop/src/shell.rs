@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetMessageW, HICON, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, LoadIconW, LoadImageW, MF_GRAYED, MF_SEPARATOR,
     MF_STRING, MSG, PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY,
     TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_HOTKEY,
-    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -34,6 +34,8 @@ pub enum TrayCommand {
     ToggleShare,
     LeaveRoom,
     Quit,
+    /// Windows' colors or high contrast mode changed.
+    SystemColors,
 }
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -409,6 +411,13 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             WM_HOTKEY => {
                 if let Some(cb) = CALLBACKS.get() {
                     (cb.hotkey)();
+                }
+                LRESULT(0)
+            }
+            // Broadcast to top-level windows; only high contrast matters.
+            WM_SETTINGCHANGE if wparam.0 as u32 == windows::Win32::UI::WindowsAndMessaging::SPI_SETHIGHCONTRAST.0 => {
+                if let Some(cb) = CALLBACKS.get() {
+                    (cb.tray)(TrayCommand::SystemColors);
                 }
                 LRESULT(0)
             }

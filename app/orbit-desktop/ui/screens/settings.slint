@@ -476,18 +476,38 @@ export component SettingsScreen inherits Rectangle {
                         if Orbit.settings-page == 5: Section {
                             title: @tr("TEMA");
                             first: true;
-                            HorizontalLayout {
+                            // Two rows of three: six cards don't fit one line
+                            // at the smaller window sizes.
+                            VerticalLayout {
                                 spacing: Theme.space-3;
-                                alignment: start;
-                                ThemeCard { label: @tr("Escuro"); base: #17181b; tint: #3b78e0; index: 0; }
-                                ThemeCard { label: @tr("Rosa e branco"); base: #ffffff; tint: #e0679a; index: 1; }
-                                ThemeCard { label: @tr("Azul"); base: #121b2a; tint: #3d8bfd; index: 2; }
-                                ThemeCard { label: @tr("Vermelho"); base: #1b1517; tint: #e04a4a; index: 3; }
-                                ThemeCard {
-                                    label: @tr("Personalizado");
-                                    base: Orbit.custom-light ? #ffffff : #17181b;
-                                    tint: Theme.accent;
-                                    index: 4;
+                                HorizontalLayout {
+                                    spacing: Theme.space-3;
+                                    alignment: start;
+                                    ThemeCard { label: @tr("Escuro"); base: #17181b; tint: #3b78e0; index: 0; }
+                                    ThemeCard { label: @tr("Rosa e branco"); base: #ffffff; tint: #e0679a; index: 1; }
+                                    ThemeCard { label: @tr("Azul"); base: #121b2a; tint: #3d8bfd; index: 2; }
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-3;
+                                    alignment: start;
+                                    ThemeCard { label: @tr("Vermelho"); base: #1b1517; tint: #e04a4a; index: 3; }
+                                    ThemeCard {
+                                        label: @tr("Personalizado");
+                                        base: Orbit.custom-light ? #ffffff : #17181b;
+                                        tint: Theme.accent;
+                                        index: 4;
+                                    }
+                                    ThemeCard { label: @tr("Alto contraste"); base: #000000; tint: #ffd600; index: 5; }
+                                }
+                            }
+                            InlineField {
+                                label: @tr("Seguir o alto contraste do Windows");
+                                helper: Orbit.system-contrast
+                                    ? @tr("O alto contraste do Windows está ligado: o Orbit usa o tema Alto contraste enquanto ele estiver ativo.")
+                                    : @tr("Quando o alto contraste do Windows (Configurações › Acessibilidade) for ligado, o Orbit muda junto.");
+                                Toggle {
+                                    checked: Orbit.follow-contrast;
+                                    toggled(on) => { Orbit.set-follow-contrast(on); }
                                 }
                             }
                             if Orbit.theme-index == 4: Field {

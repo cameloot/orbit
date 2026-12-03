@@ -890,9 +890,6 @@ msgstr "E.g. 25"
 msgid "Prioridade"
 msgstr "Priority"
 
-msgid "Mantém a resolução e a nitidez (ótimo para texto e pixel art). Com internet fraca, reduz a taxa antes de reduzir a imagem e aceita um pouco mais de atraso."
-msgstr "Keeps resolution and sharpness (great for text and pixel art). On a weak connection it lowers the bitrate before shrinking the picture, and accepts a little more delay."
-
 msgid "Menor atraso possível: reage na hora quando a conexão de alguém aperta."
 msgstr "Lowest possible delay: reacts at once when someone's connection gets tight."
 
@@ -1934,3 +1931,33 @@ msgstr "Hide Orbit from the stream"
 
 msgid "Ao compartilhar um monitor inteiro, a janela do Orbit não aparece para quem assiste: nada de efeito espelho nem do convite à mostra. Desligado, ela aparece como qualquer outra janela. Não muda desempenho nem qualidade."
 msgstr "When sharing a whole monitor, Orbit's window doesn't show to viewers: no mirror effect and no invite on display. Turned off, it shows like any other window. It doesn't change performance or quality."
+
+msgid "Mantém a resolução e a nitidez (ótimo para pixel art e detalhes). Com internet fraca, reduz a taxa antes de reduzir a imagem e aceita um pouco mais de atraso."
+msgstr "Keeps resolution and sharpness (great for pixel art and detail). On weak internet, lowers the bitrate before the resolution and accepts a little more delay."
+
+msgid "Para ler: documentos, código, sites. Resolução cheia mesmo com internet fraca, até 30 quadros por segundo, e o texto fica nítido logo que a tela para de mexer. Não é para jogos."
+msgstr "For reading: documents, code, websites. Full resolution even on weak internet, up to 30 frames per second, and text turns sharp as soon as the screen stops moving. Not for games."
+
+msgid "Texto"
+msgstr "Text"
+
+msgid "Alto contraste"
+msgstr "High contrast"
+
+msgid "Seguir o alto contraste do Windows"
+msgstr "Follow Windows high contrast"
+
+msgid "O alto contraste do Windows está ligado: o Orbit usa o tema Alto contraste enquanto ele estiver ativo."
+msgstr "Windows high contrast is on: Orbit uses the High contrast theme while it stays on."
+
+msgid "Quando o alto contraste do Windows (Configurações › Acessibilidade) for ligado, o Orbit muda junto."
+msgstr "When Windows high contrast (Settings › Accessibility) is turned on, Orbit follows it."
+
+msgid "O jogo ou o PC inteiro trava enquanto você compartilha"
+msgstr "The game or the whole PC stutters while you share"
+
+msgid "Quase sempre é o driver de vídeo (principalmente AMD) junto com a sobreposição de planos do Windows (MPO) durante capturas de tela, e piora com o cursor aparecendo em menus. O Orbit em si usa pouco: o modo desenvolvedor mostra."
+msgstr "It's almost always the graphics driver (AMD especially) together with Windows multiplane overlay (MPO) during screen capture, and it gets worse with the cursor showing in menus. Orbit itself uses little: developer mode shows it."
+
+msgid "1) Em Ajustes da sua tela, desligue “Mostrar o cursor do mouse”. 2) Atualize o driver da placa de vídeo e desligue gravações do próprio driver (AMD ReLive, Instant Replay). 3) Se continuar, desative o MPO: no Editor do Registro (como administrador), em HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Dwm crie o valor DWORD OverlayTestMode = 5 e reinicie (apagar o valor desfaz)."
+msgstr "1) In your screen's settings, turn off “Show the mouse cursor”. 2) Update the graphics driver and turn off the driver's own recording (AMD ReLive, Instant Replay). 3) If it continues, turn MPO off: in Registry Editor (as administrator), under HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Dwm create the DWORD value OverlayTestMode = 5 and restart (deleting the value undoes it)."

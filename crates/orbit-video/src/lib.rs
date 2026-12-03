@@ -75,6 +75,9 @@ pub struct VideoPipelineConfig {
     /// H.264 or HEVC (the caller decides from the room's capabilities).
     pub codec: orbit_core::VideoCodec,
     pub profile: orbit_core::StreamProfile,
+    /// Sharp text first: the light encode keeps up to 1080p (at fewer
+    /// frames) and the picture is refined after the screen stops changing.
+    pub text_mode: bool,
     pub capture_cursor: bool,
     pub epoch: u32,
     /// Shared QPC base (100 ns) so audio and video timestamps align.

@@ -103,6 +103,9 @@ pub struct VideoConfig {
     pub encoder: EncoderPreference,
     pub codec: CodecPreference,
     pub profile: StreamProfile,
+    /// Text mode: sharp text first (full resolution, at most 30 fps, the
+    /// picture refined once the screen stops changing).
+    pub text_mode: bool,
     pub capture_cursor: bool,
 }
 
@@ -115,6 +118,7 @@ impl Default for VideoConfig {
             encoder: EncoderPreference::default(),
             codec: CodecPreference::default(),
             profile: StreamProfile::default(),
+            text_mode: false,
             capture_cursor: true,
         }
     }
@@ -337,6 +341,9 @@ pub struct UiConfig {
     /// Custom theme: accent color `#rrggbb` and light or dark base.
     pub custom_accent: String,
     pub custom_light: bool,
+    /// Windows' high contrast mode switches Orbit to its high contrast
+    /// theme while it is on (the chosen theme stays saved).
+    pub follow_system_contrast: bool,
     /// Closing the window during a room keeps it running in the tray.
     pub close_to_tray: bool,
     pub shortcuts: Shortcuts,
@@ -376,6 +383,7 @@ impl Default for UiConfig {
             theme: ThemeChoice::default(),
             custom_accent: "#3b78e0".into(),
             custom_light: false,
+            follow_system_contrast: true,
             close_to_tray: true,
             shortcuts: Shortcuts::default(),
             zoom: 100,
@@ -453,10 +461,12 @@ pub enum ThemeChoice {
     Blue,
     Red,
     Custom,
+    /// Pure black and white with a yellow accent, for low vision.
+    HighContrast,
 }
 
 impl ThemeChoice {
-    pub const ALL: [ThemeChoice; 5] = [Self::Dark, Self::Rose, Self::Blue, Self::Red, Self::Custom];
+    pub const ALL: [ThemeChoice; 6] = [Self::Dark, Self::Rose, Self::Blue, Self::Red, Self::Custom, Self::HighContrast];
 }
 
 /// Keyboard shortcuts. Room keys are single key names ("F", "F11",

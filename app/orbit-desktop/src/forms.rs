@@ -23,7 +23,12 @@ pub struct VideoChoice {
     pub frame_rate: FrameRate,
     pub bitrate: VideoBitrate,
     pub profile: StreamProfile,
+    pub text: bool,
 }
+
+/// "Prioridade" options after the three profiles: text mode, which runs on
+/// the quality profile (so the wire format stays the same for everyone).
+const TEXT_PROFILE_INDEX: i32 = 3;
 
 pub fn index_of<T: PartialEq>(all: &[T], value: &T) -> i32 {
     all.iter().position(|v| v == value).map_or(-1, |i| i as i32)
@@ -43,7 +48,7 @@ pub fn video_to_form(v: VideoChoice) -> VideoForm {
         fps: index_of(&FrameRate::ALL, &v.frame_rate),
         bitrate,
         custom_mbps,
-        profile: index_of(&StreamProfile::ALL, &v.profile),
+        profile: if v.text { TEXT_PROFILE_INDEX } else { index_of(&StreamProfile::ALL, &v.profile) },
     }
 }
 
@@ -66,8 +71,10 @@ pub fn video_from_form(form: &VideoForm) -> Result<VideoChoice, String> {
     } else {
         pick(&VideoBitrate::PRESETS, form.bitrate).ok_or(tr!("Selecione uma taxa de bits."))?
     };
-    let profile = pick(&StreamProfile::ALL, form.profile).unwrap_or_default();
-    Ok(VideoChoice { resolution, frame_rate, bitrate, profile })
+    let text = form.profile == TEXT_PROFILE_INDEX;
+    let profile =
+        if text { StreamProfile::Quality } else { pick(&StreamProfile::ALL, form.profile).unwrap_or_default() };
+    Ok(VideoChoice { resolution, frame_rate, bitrate, profile, text })
 }
 
 pub fn video_from_config(c: &AppConfig) -> VideoChoice {
@@ -76,6 +83,7 @@ pub fn video_from_config(c: &AppConfig) -> VideoChoice {
         frame_rate: c.video.frame_rate,
         bitrate: c.video.bitrate_kbps,
         profile: c.video.profile,
+        text: c.video.text_mode,
     }
 }
 
@@ -150,6 +158,7 @@ pub fn settings_from_form(base: &AppConfig, form: &SettingsForm) -> Result<AppCo
     cfg.video.frame_rate = video.frame_rate;
     cfg.video.bitrate_kbps = video.bitrate;
     cfg.video.profile = video.profile;
+    cfg.video.text_mode = video.text;
     cfg.video.encoder = pick(&EncoderPreference::ALL, form.encoder).unwrap_or_default();
     cfg.audio.share_audio = form.share_audio;
     if let Some(b) = pick(&AudioBitrate::PRESETS, form.audio_bitrate) {

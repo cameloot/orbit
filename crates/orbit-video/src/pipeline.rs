@@ -28,6 +28,13 @@ const IDLE_WAIT: Duration = Duration::from_millis(8);
 /// Lite encode: 30 fps (60 with the smooth profile), created on demand,
 /// dropped when unused.
 const LITE_FPS: u32 = 30;
+/// Text mode's light encode: full-size text at a reading pace.
+const TEXT_LITE_FPS: u32 = 15;
+/// Text mode: once the screen stops changing for this long, the last image
+/// is encoded again a few times so the encoder spends the idle bits on
+/// sharpening it (a scrolled page settles crisp instead of staying soft).
+const REFINE_AFTER: Duration = Duration::from_millis(200);
+const REFINE_PASSES: u8 = 3;
 const LITE_RING: usize = 4;
 const LITE_CHECK: Duration = Duration::from_millis(500);
 const LITE_IDLE_DROP: Duration = Duration::from_secs(15);
@@ -267,8 +274,19 @@ fn main_rate(cfg: &VideoPipelineConfig) -> RateControl {
 }
 
 /// Lite output size for a bitrate: 720p or 540p, and 1080p with the quality
-/// profile when the link allows (never above the main size).
-fn lite_size(main: (u32, u32), kbps: u32, current: Option<(u32, u32)>, profile: StreamProfile) -> (u32, u32) {
+/// profile when the link allows (never above the main size). Text mode
+/// always keeps 1080p: small text is unreadable below it, so weak links get
+/// fewer frames instead of fewer pixels.
+fn lite_size(
+    main: (u32, u32),
+    kbps: u32,
+    current: Option<(u32, u32)>,
+    profile: StreamProfile,
+    text: bool,
+) -> (u32, u32) {
+    if text {
+        return fit_within(main, (1920, 1080));
+    }
     let was = current.map_or(0, |c| c.1);
     let r1080 = profile == StreamProfile::Quality && (kbps >= LITE_1080_FROM || (was > 720 && kbps >= LITE_1080_BELOW));
     let r720 = kbps >= LITE_720_FROM || (was > 540 && kbps >= LITE_540_BELOW);
@@ -419,9 +437,16 @@ impl Worker {
         })
     }
 
-    /// Light encode frame rate: the smooth profile keeps the motion.
+    /// Light encode frame rate: the smooth profile keeps the motion, text
+    /// mode trades frames for its full-size picture.
     fn lite_fps(&self, cfg: &VideoPipelineConfig) -> u32 {
-        if cfg.profile == StreamProfile::Smooth { self.fps.min(60) } else { LITE_FPS.min(self.fps) }
+        if cfg.text_mode {
+            TEXT_LITE_FPS.min(self.fps)
+        } else if cfg.profile == StreamProfile::Smooth {
+            self.fps.min(60)
+        } else {
+            LITE_FPS.min(self.fps)
+        }
     }
 
     /// A fresh main encoder at the current bitrate (the next frame is a
@@ -458,7 +483,7 @@ impl Worker {
         };
         *idle_since = None;
         let current = self.lite.as_ref().map(|l| l.size);
-        let mut size = lite_size(self.out_size, kbps, current, cfg.profile);
+        let mut size = lite_size(self.out_size, kbps, current, cfg.profile, cfg.text_mode);
         // Resolution changes need to be wanted for a while (bitrate wobbles
         // around the thresholds must not rebuild the encoder every few seconds).
         if let Some(l) = self.lite.as_ref() {
@@ -667,6 +692,8 @@ impl Worker {
         let mut lite_fallback = false;
         // Somebody receives the main encode (otherwise it idles).
         let mut main_on = false;
+        // Text mode passes left to sharpen the image the screen settled on.
+        let mut refine_left = 0u8;
 
         while !stop.load(Ordering::Relaxed) {
             let mut busy = false;
@@ -807,6 +834,7 @@ impl Worker {
                             events(PipelineEvent::Failed(e.to_string()));
                             return;
                         }
+                        refine_left = if cfg.text_mode { REFINE_PASSES } else { 0 };
                         if !awaiting_output {
                             awaiting_output = true;
                             last_output = Instant::now();
@@ -849,6 +877,29 @@ impl Worker {
                         pending_key = false;
                         last_key = Instant::now();
                         last_encode = Instant::now();
+                    }
+                }
+            }
+
+            // Text mode: the screen stopped changing, so the same image is
+            // encoded again; the encoder spends those bits sharpening it.
+            if cfg.text_mode
+                && main_on
+                && pending.is_none()
+                && refine_left > 0
+                && last_encode.elapsed() >= REFINE_AFTER
+                && self.encoder.can_accept()
+                && let Some(idx) = self.last_surface
+            {
+                let surface = self.ring[idx].clone();
+                let pts = (qpc_100ns() - base).max(last_pts + 1);
+                last_pts = pts;
+                if self.encoder.submit(&surface, pts, false).is_ok() {
+                    refine_left -= 1;
+                    last_encode = Instant::now();
+                    if !awaiting_output {
+                        awaiting_output = true;
+                        last_output = Instant::now();
                     }
                 }
             }
