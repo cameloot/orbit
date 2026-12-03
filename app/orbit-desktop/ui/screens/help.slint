@@ -172,7 +172,7 @@ export component HelpDialog inherits Rectangle {
                     Problem {
                         title: @tr("O jogo ou o PC inteiro trava enquanto você compartilha");
                         cause: @tr("Quase sempre é o driver de vídeo (principalmente AMD) junto com a sobreposição de planos do Windows (MPO) durante capturas de tela, e piora com o cursor aparecendo em menus. O Orbit em si usa pouco: o modo desenvolvedor mostra.");
-                        fix: @tr("1) Em Ajustes da sua tela, desligue “Mostrar o cursor do mouse”. 2) Atualize o driver da placa de vídeo e desligue gravações do próprio driver (AMD ReLive, Instant Replay). 3) Se continuar, desative o MPO: no Editor do Registro (como administrador), em HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Dwm crie o valor DWORD OverlayTestMode = 5 e reinicie (apagar o valor desfaz).");
+                        fix: @tr("1) Em Ajustes da sua tela, desligue “Mostrar o cursor do mouse”. 2) Atualize o driver da placa de vídeo e desligue gravações do próprio driver (AMD ReLive, Instant Replay). 3) Se continuar, em Configurações › Diagnóstico, desative a “Sobreposição de planos do Windows (MPO)” e reinicie o PC.");
                     }
                     Problem {
                         title: @tr("Sem som da tela");

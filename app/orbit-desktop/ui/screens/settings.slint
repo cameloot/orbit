@@ -433,6 +433,21 @@ export component SettingsScreen inherits Rectangle {
                         }
 
                         if Orbit.settings-page == 8: Section {
+                            title: @tr("COMPATIBILIDADE DE VÍDEO");
+                            InlineField {
+                                label: @tr("Sobreposição de planos do Windows (MPO)");
+                                helper: Orbit.mpo-off
+                                    ? @tr("Desativada. Se o jogo ou o PC travava ao compartilhar, isso costuma resolver. Vale depois de reiniciar o PC.")
+                                    : @tr("Ativada (padrão do Windows). Se o jogo ou o PC trava enquanto você compartilha (comum em placas AMD), desative. Pede permissão de administrador e vale depois de reiniciar o PC; dá para reativar aqui.");
+                                Button {
+                                    text: Orbit.mpo-off ? @tr("Reativar") : @tr("Desativar");
+                                    kind: ButtonKind.secondary;
+                                    clicked => { Orbit.toggle-mpo(); }
+                                }
+                            }
+                        }
+
+                        if Orbit.settings-page == 8: Section {
                             title: @tr("MODO DESENVOLVEDOR");
                             InlineField {
                                 label: @tr("Registrar a saúde do Orbit");

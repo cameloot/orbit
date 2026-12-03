@@ -1959,5 +1959,38 @@ msgstr "The game or the whole PC stutters while you share"
 msgid "Quase sempre é o driver de vídeo (principalmente AMD) junto com a sobreposição de planos do Windows (MPO) durante capturas de tela, e piora com o cursor aparecendo em menus. O Orbit em si usa pouco: o modo desenvolvedor mostra."
 msgstr "It's almost always the graphics driver (AMD especially) together with Windows multiplane overlay (MPO) during screen capture, and it gets worse with the cursor showing in menus. Orbit itself uses little: developer mode shows it."
 
-msgid "1) Em Ajustes da sua tela, desligue “Mostrar o cursor do mouse”. 2) Atualize o driver da placa de vídeo e desligue gravações do próprio driver (AMD ReLive, Instant Replay). 3) Se continuar, desative o MPO: no Editor do Registro (como administrador), em HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Dwm crie o valor DWORD OverlayTestMode = 5 e reinicie (apagar o valor desfaz)."
-msgstr "1) In your screen's settings, turn off “Show the mouse cursor”. 2) Update the graphics driver and turn off the driver's own recording (AMD ReLive, Instant Replay). 3) If it continues, turn MPO off: in Registry Editor (as administrator), under HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Dwm create the DWORD value OverlayTestMode = 5 and restart (deleting the value undoes it)."
+msgid "1) Em Ajustes da sua tela, desligue “Mostrar o cursor do mouse”. 2) Atualize o driver da placa de vídeo e desligue gravações do próprio driver (AMD ReLive, Instant Replay). 3) Se continuar, em Configurações › Diagnóstico, desative a “Sobreposição de planos do Windows (MPO)” e reinicie o PC."
+msgstr "1) In your screen's settings, turn off “Show the mouse cursor”. 2) Update the graphics driver and turn off the driver's own recording (AMD ReLive, Instant Replay). 3) If it continues, in Settings › Diagnostics turn off “Windows multiplane overlay (MPO)” and restart the PC."
+
+msgid "COMPATIBILIDADE DE VÍDEO"
+msgstr "VIDEO COMPATIBILITY"
+
+msgid "Sobreposição de planos do Windows (MPO)"
+msgstr "Windows multiplane overlay (MPO)"
+
+msgid "Desativada. Se o jogo ou o PC travava ao compartilhar, isso costuma resolver. Vale depois de reiniciar o PC."
+msgstr "Off. If the game or the PC stuttered while sharing, this usually fixes it. Takes effect after restarting the PC."
+
+msgid "Ativada (padrão do Windows). Se o jogo ou o PC trava enquanto você compartilha (comum em placas AMD), desative. Pede permissão de administrador e vale depois de reiniciar o PC; dá para reativar aqui."
+msgstr "On (Windows default). If the game or the PC stutters while you share (common with AMD graphics), turn it off. Asks for administrator permission and takes effect after restarting the PC; you can turn it back on here."
+
+msgid "Reativar"
+msgstr "Turn on"
+
+msgid "Desativar"
+msgstr "Turn off"
+
+msgid "Confirme a janela do Windows. A mudança vale depois de reiniciar o PC."
+msgstr "Confirm the Windows prompt. The change takes effect after restarting the PC."
+
+msgid "Não foi possível abrir o pedido de permissão do Windows."
+msgstr "Couldn't open the Windows permission prompt."
+
+msgid "O driver de vídeo reiniciou. Retomando as telas…"
+msgstr "The graphics driver restarted. Bringing the screens back…"
+
+msgid "O driver de vídeo reiniciou. Retomando o compartilhamento…"
+msgstr "The graphics driver restarted. Resuming the share…"
+
+msgid "O driver de vídeo reiniciou várias vezes e o compartilhamento parou. Veja a Ajuda: “O jogo ou o PC inteiro trava”."
+msgstr "The graphics driver restarted several times and sharing stopped. See Help: “The game or the whole PC stutters”."

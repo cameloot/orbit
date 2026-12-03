@@ -182,6 +182,19 @@ impl App {
         caps
     }
 
+    /// The GPU was reset or removed (driver crash or update): the cached
+    /// device is dropped so the next user gets a fresh one. Returns whether
+    /// that happened.
+    #[cfg(windows)]
+    pub fn gpu_lost(&mut self) -> bool {
+        let lost = self.gpu.as_ref().is_some_and(orbit_gpu::GpuDevice::is_lost);
+        if lost {
+            tracing::warn!("GPU device lost (driver reset); a new one will be created");
+            self.gpu = None;
+        }
+        lost
+    }
+
     /// The shared GPU device, if something already created it.
     #[cfg(windows)]
     pub fn gpu_if_ready(&self) -> Option<&orbit_gpu::GpuDevice> {
@@ -190,6 +203,7 @@ impl App {
 
     #[cfg(windows)]
     pub fn gpu(&mut self) -> Result<orbit_gpu::GpuDevice, String> {
+        self.gpu_lost();
         if let Some(g) = &self.gpu {
             return Ok(g.clone());
         }
@@ -539,6 +553,8 @@ impl App {
             Screen::Settings => {
                 self.load_settings(&o);
                 self.refresh_firewall();
+                #[cfg(windows)]
+                o.set_mpo_off(crate::system::mpo_off());
             }
             Screen::Home => self.publish_profile(),
             Screen::Welcome | Screen::Room => {}
@@ -1183,6 +1199,25 @@ impl App {
         }
     }
 
+    /// Turns Windows' multiplane overlay off or back on (asks for admin).
+    fn toggle_mpo(&mut self) {
+        #[cfg(windows)]
+        {
+            let off = !crate::system::mpo_off();
+            let msg = if crate::system::set_mpo_off(off) {
+                tr!("Confirme a janela do Windows. A mudança vale depois de reiniciar o PC.")
+            } else {
+                tr!("Não foi possível abrir o pedido de permissão do Windows.")
+            };
+            self.toast(msg);
+            for secs in [3u64, 8, 20] {
+                slint::Timer::single_shot(Duration::from_secs(secs), || {
+                    with_app(|app| app.orbit_set(|o| o.set_mpo_off(crate::system::mpo_off())));
+                });
+            }
+        }
+    }
+
     /// Re-reads whether Windows Firewall lets Orbit in (cheap COM query).
     pub fn refresh_firewall(&self) -> bool {
         #[cfg(windows)]
@@ -1568,6 +1603,7 @@ fn wire(o: &Orbit<'_>) {
     on!(o, on_shortcut_captured, |app, i, text, ctrl, alt, shift| app.shortcut_captured(i, &text, ctrl, alt, shift));
     on!(o, on_reset_shortcuts, |app| app.reset_shortcuts());
     on!(o, on_open_app_folder, |app| app.open_app_folder(None));
+    on!(o, on_toggle_mpo, |app| app.toggle_mpo());
     on!(o, on_open_dev_folder, |app| app.open_app_folder(Some("diagnostics")));
     on!(o, on_open_hevc_store, |app| app.open_store(false));
     on!(o, on_open_av1_store, |app| app.open_store(true));

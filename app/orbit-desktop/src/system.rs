@@ -271,6 +271,28 @@ pub fn precise_timers(on: bool) {
     }
 }
 
+const DWM_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\Dwm";
+
+/// Windows' multiplane overlay is turned off (`OverlayTestMode` = 5).
+pub fn mpo_off() -> bool {
+    crate::report::reg_dword(DWM_KEY, "OverlayTestMode") == Some(5)
+}
+
+/// Turns Windows' multiplane overlay off, or back to the default. Its
+/// interplay with screen capture makes some drivers (AMD especially) stutter
+/// or time out. One UAC prompt; takes effect after a restart. Returns false
+/// if the prompt could not be shown.
+pub fn set_mpo_off(off: bool) -> bool {
+    let params = if off {
+        r#"/c reg add "HKLM\SOFTWARE\Microsoft\Windows\Dwm" /v OverlayTestMode /t REG_DWORD /d 5 /f"#
+    } else {
+        r#"/c reg delete "HKLM\SOFTWARE\Microsoft\Windows\Dwm" /v OverlayTestMode /f"#
+    };
+    // SAFETY: plain call with wide strings that outlive it.
+    let r = unsafe { ShellExecuteW(None, w!("runas"), w!("cmd.exe"), &HSTRING::from(params), None, SW_HIDE) };
+    r.0 as usize > 32
+}
+
 /// Cheap process hardening at startup: DLLs load only from the app folder
 /// and System32 (never the current or a download folder, no DLL planting).
 pub fn harden_process() {
@@ -286,5 +308,22 @@ pub fn harden_process() {
         );
         // Drops the current directory from the legacy search order too.
         let _ = SetDllDirectoryW(windows::core::w!(""));
+    }
+    // No code from network shares or from low-integrity (sandboxed,
+    // downloaded-and-marked) files ever maps into Orbit.
+    {
+        use windows::Win32::System::SystemServices::PROCESS_MITIGATION_IMAGE_LOAD_POLICY;
+        use windows::Win32::System::Threading::{ProcessImageLoadPolicy, SetProcessMitigationPolicy};
+        let mut policy = PROCESS_MITIGATION_IMAGE_LOAD_POLICY::default();
+        // NoRemoteImages (bit 0) | NoLowMandatoryLabelImages (bit 1).
+        policy.Anonymous.Flags = 0b11;
+        // SAFETY: the policy struct is sized and outlives the call.
+        unsafe {
+            let _ = SetProcessMitigationPolicy(
+                ProcessImageLoadPolicy,
+                (&raw const policy).cast(),
+                size_of::<PROCESS_MITIGATION_IMAGE_LOAD_POLICY>(),
+            );
+        }
     }
 }

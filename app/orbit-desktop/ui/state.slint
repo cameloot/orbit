@@ -260,6 +260,9 @@ export global Orbit {
     callback reset-shortcuts();
     callback open-app-folder();
     callback open-dev-folder();
+    /// Windows' multiplane overlay is off (OverlayTestMode = 5).
+    in property <bool> mpo-off;
+    callback toggle-mpo();
     callback copy-report();
     callback open-hevc-store();
     callback open-av1-store();

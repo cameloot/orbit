@@ -427,6 +427,21 @@ impl Stage {
         }
     }
 
+    /// After a GPU reset: every decoder starts again on the new device,
+    /// keeping the layout.
+    pub fn restart_playback(&mut self, gpu: &GpuDevice) {
+        let (order, focus) = (self.order.clone(), self.focus);
+        let ids: Vec<u32> = self.watched.keys().copied().collect();
+        for id in &ids {
+            self.unwatch(*id as i32);
+        }
+        for id in &ids {
+            self.watch(gpu, *id);
+        }
+        self.order = order;
+        self.focus = focus;
+    }
+
     pub fn unwatch(&mut self, id: i32) {
         if id == SELF_TILE {
             self.self_hidden = true;
@@ -824,7 +839,29 @@ fn on_playback(app: &mut App, stream: u32, e: PlaybackEvent) {
         PlaybackEvent::DecoderReady { name } => w.decoder = name,
         PlaybackEvent::Failed(msg) => {
             tracing::warn!(%msg, stream, "video playback failed");
-            app.toast(tr!("Falha no decodificador de vídeo. Detalhes em orbit.log."));
+            // A GPU reset takes every decoder down with it: start them all
+            // again on a new device, same layout (once per reset).
+            static RESTARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            use std::sync::atomic::Ordering::Relaxed;
+            if RESTARTING.load(Relaxed) {
+                // The other decoders of the same reset: already handled.
+            } else if app.gpu_lost() {
+                RESTARTING.store(true, Relaxed);
+                app.toast(tr!("O driver de vídeo reiniciou. Retomando as telas…"));
+                slint::Timer::single_shot(Duration::from_secs(2), || {
+                    RESTARTING.store(false, Relaxed);
+                    crate::app::with_app(|app| {
+                        let Ok(gpu) = app.gpu() else { return };
+                        if let Some(stage) = stage_mut(app) {
+                            stage.restart_playback(&gpu);
+                            stage.apply();
+                        }
+                        crate::room::refresh(app);
+                    });
+                });
+            } else {
+                app.toast(tr!("Falha no decodificador de vídeo. Detalhes em orbit.log."));
+            }
         }
     }
 }

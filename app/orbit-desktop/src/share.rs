@@ -97,6 +97,12 @@ impl ShareSink {
     }
 }
 
+/// GPU reset recovery: wait for the driver to settle, retry at most this
+/// often within the window.
+const RESET_RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(3);
+const RESET_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+const MAX_RESET_RESTARTS: usize = 3;
+
 pub struct Share {
     pub sink: ShareSink,
     /// Last chosen source and quality (kept between shares).
@@ -115,6 +121,9 @@ pub struct Share {
     /// Pointer marks on this screen go out in the stream (see `StreamInfo`).
     pub marks_in_stream: bool,
     pub busy: bool,
+    /// Automatic restarts after GPU resets, to give up on a driver that
+    /// keeps crashing.
+    reset_restarts: Vec<std::time::Instant>,
 }
 
 impl Share {
@@ -133,6 +142,7 @@ impl Share {
             protected: false,
             exclusive: false,
             busy: false,
+            reset_restarts: Vec::new(),
         }
     }
 
@@ -542,8 +552,36 @@ fn on_video_event(app: &mut App, e: PipelineEvent) {
         }
         PipelineEvent::Failed(msg) => {
             tracing::warn!(%msg, "video pipeline failed");
+            let reset = app.gpu_lost();
             stop(app);
-            app.toast(tr!("O compartilhamento parou por um erro de captura ou codificação. Detalhes em orbit.log."));
+            // A driver timeout recovery (common with any GPU under load)
+            // kills the device: share again on a new one, a few times at most.
+            let retry = reset
+                && share_mut(app).is_some_and(|s| {
+                    s.reset_restarts.retain(|t| t.elapsed() < RESET_WINDOW);
+                    let ok = s.choice.is_some() && s.reset_restarts.len() < MAX_RESET_RESTARTS;
+                    if ok {
+                        s.reset_restarts.push(std::time::Instant::now());
+                    }
+                    ok
+                });
+            if retry {
+                app.toast(tr!("O driver de vídeo reiniciou. Retomando o compartilhamento…"));
+                slint::Timer::single_shot(RESET_RESTART_DELAY, || {
+                    crate::app::with_app(|app| {
+                        if share_mut(app).is_some_and(|s| !s.live() && !s.busy && s.choice.is_some()) {
+                            tracing::info!("sharing again after a GPU reset");
+                            start(app);
+                        }
+                    });
+                });
+            } else if reset {
+                app.toast(tr!("O driver de vídeo reiniciou várias vezes e o compartilhamento parou. Veja a Ajuda: “O jogo ou o PC inteiro trava”."));
+            } else {
+                app.toast(tr!(
+                    "O compartilhamento parou por um erro de captura ou codificação. Detalhes em orbit.log."
+                ));
+            }
         }
     }
 }

@@ -108,6 +108,14 @@ impl GpuDevice {
         unsafe { self.context.Flush() };
     }
 
+    /// The driver reset or removed the GPU (a timeout recovery, a driver
+    /// update): everything made on this device is dead and must be created
+    /// again on a new one.
+    pub fn is_lost(&self) -> bool {
+        // SAFETY: plain COM call.
+        unsafe { self.device.GetDeviceRemovedReason().is_err() }
+    }
+
     /// Video memory this process uses on the device's GPU, and the budget
     /// Windows gives it right now, in bytes.
     pub fn memory_use(&self) -> Option<(u64, u64)> {
