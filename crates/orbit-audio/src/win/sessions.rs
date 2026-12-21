@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Media::Audio::*;
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -11,6 +11,24 @@ use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::core::Interface;
 
 use crate::{AudioApp, OutputDevice, display_name_for, is_communication_app};
+
+// Balance successful COM initialization (including S_FALSE). If the caller
+// is already in another apartment, its existing initialization is enough.
+struct ComGuard(bool);
+impl ComGuard {
+    fn enter() -> Self {
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() })
+    }
+}
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
 
 /// Windows build number (19045 for Windows 10 22H2, 22000+ for Windows 11).
 pub fn windows_build() -> u32 {
@@ -68,16 +86,37 @@ pub(crate) fn process_table() -> HashMap<u32, (String, u32)> {
     map
 }
 
-/// Root processes of an application: processes named `exe` whose parent is
-/// not also `exe`. Capturing a root's process tree includes every helper
-/// process (e.g. Chrome's audio service), including ones started later.
-pub(crate) fn app_roots(exe: &str, table: &HashMap<u32, (String, u32)>) -> Vec<u32> {
-    let is = |pid: u32| table.get(&pid).is_some_and(|(n, _)| n.eq_ignore_ascii_case(exe));
-    table
-        .iter()
-        .filter(|(pid, (name, parent))| name.eq_ignore_ascii_case(exe) && **pid != 0 && !is(*parent))
-        .map(|(pid, _)| *pid)
-        .collect()
+/// Render session owners across all active endpoints. The caller owns COM.
+pub(crate) fn audio_session_pids() -> windows::core::Result<Vec<u32>> {
+    let mut pids = Vec::new();
+    unsafe {
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let devices = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        for i in 0..devices.GetCount()? {
+            let Ok(dev) = devices.Item(i) else { continue };
+            let Ok(mgr): windows::core::Result<IAudioSessionManager2> = dev.Activate(CLSCTX_ALL, None) else {
+                continue;
+            };
+            let Ok(sessions) = mgr.GetSessionEnumerator() else { continue };
+            let Ok(count) = sessions.GetCount() else { continue };
+            for j in 0..count {
+                let Ok(ctl) = sessions.GetSession(j) else { continue };
+                if ctl.GetState().is_ok_and(|state| state == AudioSessionStateExpired) {
+                    continue;
+                }
+                let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+                if ctl2.IsSystemSoundsSession().0 == 0 {
+                    continue;
+                }
+                if let Ok(pid) = ctl2.GetProcessId()
+                    && pid != 0
+                {
+                    pids.push(pid);
+                }
+            }
+        }
+    }
+    Ok(pids)
 }
 
 /// The output device chosen for system audio, or Windows' default one when
@@ -128,10 +167,24 @@ fn communication_on(dev: &IMMDevice, table: &HashMap<u32, (String, u32)>) -> win
         let mgr: IAudioSessionManager2 = dev.Activate(CLSCTX_ALL, None)?;
         let sessions = mgr.GetSessionEnumerator()?;
         for j in 0..sessions.GetCount()? {
-            let Ok(ctl2) = sessions.GetSession(j)?.cast::<IAudioSessionControl2>() else { continue };
-            let Ok(pid) = ctl2.GetProcessId() else { continue };
-            // Helper processes of these apps carry the same name.
-            if let Some((name, _)) = table.get(&pid).filter(|(name, _)| is_communication_app(name)) {
+            let ctl = sessions.GetSession(j)?;
+            if ctl.GetState().is_ok_and(|s| s == AudioSessionStateExpired) {
+                continue;
+            }
+            let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else {
+                return Ok(Some("?".into()));
+            };
+            if ctl2.IsSystemSoundsSession().0 == 0 {
+                continue;
+            }
+            let Ok(pid) = ctl2.GetProcessId() else {
+                return Ok(Some("?".into()));
+            };
+            if pid != 0 && !table.contains_key(&pid) {
+                return Ok(Some("?".into()));
+            }
+            // Inspect ancestors as well as the audio helper process.
+            if let Some(name) = crate::routing::communication_ancestor(pid, table) {
                 return Ok(Some(display_name_for(name)));
             }
         }
@@ -158,8 +211,7 @@ pub fn list_output_devices() -> Vec<OutputDevice> {
     // CoTaskMemFree after copying them.
     let r: windows::core::Result<()> = unsafe {
         (|| {
-            let _ =
-                windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            let _com = ComGuard::enter();
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let default_id = en
                 .GetDefaultAudioEndpoint(eRender, eConsole)
@@ -198,11 +250,10 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
     let table = process_table();
     let mut apps: BTreeMap<String, AudioApp> = BTreeMap::new();
     // SAFETY: COM calls on owned interfaces. COM is initialized (MTA) for the
-    // calling thread first; repeated initialization is harmless.
+    // calling thread first; the successful initialization is balanced.
     let r: windows::core::Result<()> = unsafe {
         (|| {
-            let _ =
-                windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            let _com = ComGuard::enter();
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let devices = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
             for i in 0..devices.GetCount()? {
@@ -236,7 +287,8 @@ pub fn list_audio_apps() -> Vec<AudioApp> {
                     let key = exe.to_ascii_lowercase();
                     let entry = apps.entry(key).or_insert_with(|| AudioApp {
                         display_name: display_name_for(&exe),
-                        blocked: is_communication_app(&exe),
+                        blocked: is_communication_app(&exe)
+                            || crate::routing::communication_ancestor(pid, &table).is_some(),
                         exe: exe.clone(),
                         active: false,
                     });

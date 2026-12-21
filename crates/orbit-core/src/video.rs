@@ -37,16 +37,43 @@ pub enum FrameRate {
     Fps60,
     /// Follow the source's presentation rate where the capture API supports it.
     Source,
+    #[serde(rename = "120")]
+    Fps120,
 }
 
 impl FrameRate {
-    pub const ALL: [FrameRate; 3] = [Self::Fps30, Self::Fps60, Self::Source];
+    pub const ALL: [FrameRate; 4] = [Self::Fps30, Self::Fps60, Self::Source, Self::Fps120];
 
     pub fn fixed(self) -> Option<u32> {
         match self {
             Self::Fps30 => Some(30),
             Self::Fps60 => Some(60),
+            Self::Fps120 => Some(120),
             Self::Source => None,
+        }
+    }
+}
+
+/// Local encode pacing policy, separate from the network priority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuBudget {
+    #[default]
+    Adaptive,
+    Light,
+    Balanced,
+    Quality,
+}
+
+impl GpuBudget {
+    pub const ALL: [Self; 4] = [Self::Adaptive, Self::Light, Self::Balanced, Self::Quality];
+
+    /// Never increase the requested fixed frame rate.
+    pub fn initial_rate(self, requested: FrameRate) -> FrameRate {
+        match self {
+            Self::Light => FrameRate::Fps30,
+            Self::Balanced if requested.fixed().is_none_or(|fps| fps > 60) => FrameRate::Fps60,
+            _ => requested,
         }
     }
 }

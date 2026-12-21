@@ -21,6 +21,7 @@ export struct AdapterItem {
 }
 
 export struct AudioAppItem {
+    gain: float,
     name: string,
     detail: string,
     selected: bool,
@@ -57,8 +58,10 @@ export struct RoomStatus {
     reconnecting: bool,
     // Sharing the own screen.
     live: bool,
+    paused: bool,
     busy: bool,
     stream-summary: string,
+    audience: string,
     capture-active: bool,
     audio-active: bool,
     audio-level: float,
@@ -90,6 +93,7 @@ export struct Tile {
     name: string,
     frame: image,
     has-frame: bool,
+    playback-failed: bool,
     focused: bool,
     // Its audio is playing (not muted).
     audio: bool,
@@ -185,14 +189,19 @@ export global Orbit {
     in-out property <int> create-bitrate: 1;
     in-out property <string> create-custom-mbps;
     in-out property <int> create-profile;
+    in-out property <int> create-gpu-budget;
+    in property <string> preset-status;
+    callback video-preset(int, bool, bool);
     in-out property <bool> create-cursor: true;
     in-out property <bool> create-share-audio: true;
+    in-out property <bool> create-audio-automatic: true;
     in property <[AudioAppItem]> audio-apps;
     in property <string> audio-notice;
     in property <bool> audio-supported: true;
     // Windows 10: "Som do PC" instead of per-app audio.
     in property <bool> audio-system;
     callback toggle-audio-app(int);
+    callback set-audio-app-gain(int, float);
     callback refresh-audio-apps();
     in-out property <bool> create-autostart: true;
     // Internet access is offered when creating a room (Configurações › Rede).
@@ -213,6 +222,11 @@ export global Orbit {
     // Join room
     in-out property <string> join-name;
     in-out property <string> join-invite;
+    in-out property <string> favorite-label;
+    in property <[string]> favorite-rooms;
+    callback save-favorite-room();
+    callback select-favorite-room(int);
+    callback remove-favorite-room(int);
     in property <string> join-error;
     in property <string> join-hint;
     in property <bool> join-busy;
@@ -225,6 +239,7 @@ export global Orbit {
     in property <[ScreenCard]> screens;
     in-out property <bool> stage-grid;
     callback toggle-watch(int);
+    callback retry-tile(int);
     callback focus-tile(int);
     callback set-layout(bool);
     callback tile-resized(int, length, length);
@@ -357,6 +372,7 @@ export global Orbit {
     callback set-custom-light(bool);
     in-out property <int> set-codec;
     in-out property <bool> set-close-to-tray: true;
+    in-out property <bool> set-skip-leave-confirmation: false;
     in-out property <bool> set-internet-option: true;
     in-out property <bool> set-balance: true;
     in-out property <bool> set-pointer-overlay: true;
@@ -368,6 +384,9 @@ export global Orbit {
     in property <int> remembered-volumes;
     callback forget-volumes();
     callback toggle-share();
+    callback toggle-share-pause();
+    in-out property <int> room-latency: 1;
+    callback room-latency-changed(int);
     callback stop-presenter(int);
     callback set-guest-sharing(bool);
     in-out property <bool> stream-settings-open;
@@ -395,8 +414,10 @@ export global Orbit {
     in-out property <int> set-bitrate: 1;
     in-out property <string> set-custom-mbps;
     in-out property <int> set-profile;
+    in-out property <int> set-gpu-budget;
     in-out property <int> set-encoder: 0;
     in-out property <bool> set-share-audio: true;
+    in-out property <bool> set-audio-automatic: true;
     in-out property <int> set-audio-bitrate: 2;
     in-out property <string> set-port;
     in-out property <string> set-max-viewers;

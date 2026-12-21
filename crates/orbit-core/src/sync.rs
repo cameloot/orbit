@@ -39,6 +39,16 @@ const AUDIO_FRESH: Duration = Duration::from_millis(250);
 /// Video-only jitter allowance.
 pub const VIDEO_ONLY_DELAY: Duration = Duration::from_millis(40);
 
+/// Evaluate a media clock anchored in either the past or the future. A
+/// future anchor must report a time *before* its PTS until the delay elapses.
+fn mapped_time(pts: i64, at: Instant, now: Instant) -> i64 {
+    if let Some(elapsed) = now.checked_duration_since(at) {
+        pts.saturating_add(i64::try_from(elapsed.as_micros()).unwrap_or(i64::MAX))
+    } else {
+        pts.saturating_sub(i64::try_from(at.duration_since(now).as_micros()).unwrap_or(i64::MAX))
+    }
+}
+
 impl Default for PlayoutClock {
     fn default() -> Self {
         Self::new()
@@ -80,9 +90,9 @@ impl PlayoutClock {
         if let Some((pts, at)) = i.audio
             && now.duration_since(at) < AUDIO_FRESH
         {
-            return Some(pts + now.duration_since(at).as_micros() as i64);
+            return Some(mapped_time(pts, at, now));
         }
-        i.wall.map(|(pts, at)| pts + now.saturating_duration_since(at).as_micros() as i64)
+        i.wall.map(|(pts, at)| mapped_time(pts, at, now))
     }
 
     /// Video presenter: anchors the wall clock on the first frame (or after a
@@ -150,5 +160,38 @@ impl ViewportSize {
     pub fn get(&self) -> (u32, u32) {
         let v = self.0.load(Ordering::Relaxed);
         ((v >> 32) as u32, v as u32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn future_anchor_delays_first_picture() {
+        let now = Instant::now();
+        let delay = Duration::from_millis(80);
+        let anchor = now + delay;
+        assert_eq!(mapped_time(1_000_000, anchor, now), 920_000);
+        assert_eq!(mapped_time(1_000_000, anchor, anchor), 1_000_000);
+        assert_eq!(mapped_time(1_000_000, anchor, anchor + delay), 1_080_000);
+    }
+
+    #[test]
+    fn clock_arithmetic_saturates_at_limits() {
+        let now = Instant::now();
+        let later = now + Duration::from_millis(1);
+        assert_eq!(mapped_time(i64::MAX, now, later), i64::MAX);
+        assert_eq!(mapped_time(i64::MIN, later, now), i64::MIN);
+    }
+
+    #[test]
+    fn reset_drops_audio_and_video_anchors() {
+        let clock = PlayoutClock::new();
+        clock.anchor_video(100);
+        clock.publish_audio(200);
+        assert!(clock.now_us().is_some());
+        clock.reset();
+        assert_eq!(clock.now_us(), None);
     }
 }

@@ -2,15 +2,18 @@
 //! code anywhere in Orbit.
 //!
 //! Capture uses WASAPI *process loopback* in include mode only: each selected
-//! application's process tree is captured separately and mixed. Orbit never
-//! uses system-wide loopback or exclude mode, because those would also pick up
-//! Discord, WhatsApp, notification sounds and any other application. Known
-//! communication applications cannot be selected at all.
+//! application's process tree is captured separately and mixed. Automatic
+//! mode discovers render sessions; manual mode uses selected applications.
+//! On systems without process loopback, the legacy device mode pauses for
+//! recognized communication apps. Neither mode can distinguish calls from
+//! other audio in a single browser or unknown communication application.
 
 mod codec;
 mod level;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod mixer;
+#[cfg(any(windows, test))]
+mod routing;
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -92,6 +95,17 @@ const COMMUNICATION_APPS: &[&str] = &[
     "element",
     "mumble",
     "teamspeak",
+    "teamspeak3",
+    "teamspeak5",
+    "teamspeak6",
+    "ts5client",
+    "ts6client",
+    "ts3client",
+    "tschat",
+    "vesktop",
+    "armcord",
+    "legcord",
+    "webcord",
     "ts3client_win64",
     "ts3client_win32",
     "guilded",
@@ -107,8 +121,9 @@ const COMMUNICATION_APPS: &[&str] = &[
 ];
 
 pub fn is_communication_app(exe: &str) -> bool {
-    let e = exe.to_ascii_lowercase();
-    COMMUNICATION_APPS.iter().any(|c| *c == e)
+    let e = exe.trim().to_ascii_lowercase();
+    let e = e.strip_suffix(".exe").unwrap_or(&e);
+    COMMUNICATION_APPS.contains(&e)
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -135,6 +150,10 @@ pub(crate) fn display_name_for(exe: &str) -> String {
 
 #[derive(Debug, Clone)]
 pub struct AudioCaptureConfig {
+    pub excluded_apps: Vec<String>,
+    pub app_gains: std::collections::BTreeMap<String, u8>,
+    /// Discover eligible audio sessions automatically.
+    pub automatic_apps: bool,
     /// Executable stems chosen by the host (communication apps are filtered out).
     pub apps: Vec<String>,
     /// Windows 10 without per-app capture: everything one output device

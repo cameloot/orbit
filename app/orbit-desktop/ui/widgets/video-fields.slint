@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
-import { Segmented, TextField } from "controls.slint";
+import { Orbit } from "../state.slint";
+import { Button, ButtonKind, Segmented, TextField } from "controls.slint";
 import { Field } from "layout.slint";
 
 // Resolution / frame rate / bitrate controls shared by Create Room and Settings.
@@ -9,9 +10,44 @@ export component VideoFields inherits VerticalLayout {
     in-out property <int> bitrate;
     in-out property <string> custom-mbps;
     in-out property <int> profile;
+    in-out property <int> gpu-budget;
+    in property <bool> settings-mode;
+    property <bool> presets-open: false;
+    property <int> preset-index: 0;
 
     spacing: Theme.space-5;
 
+    Button {
+        text: root.presets-open ? @tr("Ocultar perfis") : @tr("Perfis de transmissão");
+        kind: ButtonKind.secondary;
+        clicked => { root.presets-open = !root.presets-open; }
+    }
+    if root.presets-open: VerticalLayout {
+        spacing: Theme.space-2;
+        Segmented {
+            options: [@tr("Jogos"), @tr("Cinema"), @tr("Texto")];
+            selected <=> root.preset-index;
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            Button {
+                text: @tr("Carregar perfil");
+                kind: ButtonKind.secondary;
+                clicked => { Orbit.video-preset(root.preset-index, root.settings-mode, false); }
+            }
+            Button {
+                text: @tr("Salvar perfil");
+                kind: ButtonKind.secondary;
+                clicked => { Orbit.video-preset(root.preset-index, root.settings-mode, true); }
+            }
+        }
+        if Orbit.preset-status != "": Text {
+            text: Orbit.preset-status;
+            color: Theme.text-muted;
+            font-size: Theme.text-s;
+            wrap: word-wrap;
+        }
+    }
     Field {
         label: @tr("Resolução");
         Segmented {
@@ -21,9 +57,9 @@ export component VideoFields inherits VerticalLayout {
     }
     Field {
         label: @tr("Taxa de quadros");
-        helper: root.fps == 2 ? @tr("Acompanha a taxa da fonte quando a captura permitir.") : "";
+        helper: root.fps == 3 ? @tr("120 FPS exige mais do codificador e da conexão.") : root.fps == 2 ? @tr("Acompanha a taxa da fonte quando a captura permitir.") : "";
         Segmented {
-            options: ["30 FPS", "60 FPS", @tr("Origem")];
+            options: ["30 FPS", "60 FPS", @tr("Origem"), "120 FPS"];
             selected <=> root.fps;
         }
     }
@@ -50,6 +86,17 @@ export component VideoFields inherits VerticalLayout {
                 font-size: Theme.text-m;
                 vertical-alignment: center;
             }
+        }
+    }
+    Field {
+        label: @tr("Uso da GPU");
+        helper: root.gpu-budget == 0 ? @tr("Mantém a qualidade e reduz temporariamente os FPS só se o codificador estiver sobrecarregado.")
+            : root.gpu-budget == 1 ? @tr("Limita a transmissão a 30 FPS, reduzindo o trabalho de vídeo.")
+            : root.gpu-budget == 2 ? @tr("Limita a 60 FPS para equilibrar a carga.")
+            : @tr("Mantém a taxa de quadros solicitada, sem redução por carga local.");
+        Segmented {
+            options: [@tr("Adaptativo"), @tr("Leve"), @tr("Equilibrado"), @tr("Qualidade")];
+            selected <=> root.gpu-budget;
         }
     }
     Field {

@@ -31,6 +31,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::timeout;
 
 use crate::link::{LITE_MAX_KBPS, LITE_MIN_KBPS, Link};
+use crate::receive::receive_video_streams;
 use crate::reorder::{Reorder, Step};
 use crate::router::{Delivery, MediaRouter};
 use crate::sender::{Flow, Outgoing, lock_link, run_sender};
@@ -1052,6 +1053,11 @@ impl MediaSink {
         self.shared.lock().viewers.len()
     }
 
+    /// Number of remote peers with a subscription to the host's screen.
+    pub fn host_screen_watchers(&self) -> usize {
+        self.shared.lock().viewers.values().filter(|v| v.subs.contains_key(&HOST_ID)).count()
+    }
+
     /// Codecs every participant decodes.
     pub fn room_codecs(&self) -> CodecSet {
         self.shared.lock().room_codecs
@@ -1751,46 +1757,45 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
             Err(_) => break,
         }
     }
-    // Wait for the connection itself to finish so the close reason is known.
+    // A peer can end its control stream without closing QUIC. Do not keep
+    // its room slot and media tasks alive indefinitely in that case.
+    if conn.close_reason().is_none() {
+        conn.close(CloseCode::ProtocolError.varint(), b"control stream ended");
+    }
     let _ = conn.closed().await;
 }
 
 enum Upload {
     Started { tier: Tier, epoch: u32, seq: u64 },
-    Failed { tier: Tier, seq: u64 },
+    Failed { tier: Tier, epoch: u32, seq: u64 },
     Frame(Tier, EncodedVideoFrame),
 }
 
 /// Receives a presenter's frames, restores their order per encode, and
 /// relays them. Frames from a participant that is not presenting are dropped.
 async fn uplink_video(shared: Arc<Shared>, id: u32, conn: quinn::Connection) {
-    let (tx, mut rx) = mpsc::channel::<Upload>(256);
-    let reader = {
-        let conn = conn.clone();
-        tokio::spawn(async move {
-            while let Ok(stream) = conn.accept_uni().await {
-                let tx = tx.clone();
-                tokio::spawn(async move {
-                    let mut started = None;
-                    let r = read_video_frame_tracked(stream, |_, tier, epoch, seq| {
-                        started = Some((tier, seq));
-                        let _ = tx.try_send(Upload::Started { tier, epoch, seq });
-                    })
-                    .await;
-                    match r {
-                        Ok(u) => {
-                            let _ = tx.send(Upload::Frame(u.tier, u.frame)).await;
-                        }
-                        Err(_) => {
-                            if let Some((tier, seq)) = started {
-                                let _ = tx.send(Upload::Failed { tier, seq }).await;
-                            }
-                        }
+    let (tx, mut rx) = mpsc::channel::<Upload>(32);
+    let reader = tokio::spawn(receive_video_streams(conn.clone(), move |stream| {
+        let tx = tx.clone();
+        async move {
+            let mut started = None;
+            let r = read_video_frame_tracked(stream, |_, tier, epoch, seq| {
+                started = Some((tier, epoch, seq));
+                let _ = tx.try_send(Upload::Started { tier, epoch, seq });
+            })
+            .await;
+            match r {
+                Ok(u) => {
+                    let _ = tx.send(Upload::Frame(u.tier, u.frame)).await;
+                }
+                Err(_) => {
+                    if let Some((tier, epoch, seq)) = started {
+                        let _ = tx.send(Upload::Failed { tier, epoch, seq }).await;
                     }
-                });
+                }
             }
-        })
-    };
+        }
+    }));
     let mut order = [Reorder::new(), Reorder::new()];
     let mut steps = Vec::new();
     let mut tick = tokio::time::interval(UPLOAD_REORDER_TICK);
@@ -1800,18 +1805,24 @@ async fn uplink_video(shared: Arc<Shared>, id: u32, conn: quinn::Connection) {
             m = rx.recv() => {
                 let Some(m) = m else { break };
                 match m {
-                    Upload::Started { tier, epoch, seq } => order[tier.index()].started(epoch, seq),
-                    Upload::Failed { tier, seq } => order[tier.index()].failed(seq),
+                    Upload::Started { tier, epoch, seq } => {
+                        if current_upload(&shared, id, &conn, epoch) {
+                            order[tier.index()].started(epoch, seq);
+                        }
+                    }
+                    Upload::Failed { tier, epoch, seq } => order[tier.index()].failed(epoch, seq),
                     Upload::Frame(tier, f) => {
+                        if !current_upload(&shared, id, &conn, f.epoch) { continue; }
                         order[tier.index()].push(f, Instant::now(), &mut steps);
-                        flush_uplink(&shared, id, tier, &mut steps);
+                        flush_uplink(&shared, id, &conn, tier, &mut steps);
                     }
                 }
             }
+            _ = conn.closed() => break,
             _ = tick.tick() => {
                 for t in [Tier::Main, Tier::Lite] {
                     order[t.index()].tick(Instant::now(), &mut steps);
-                    flush_uplink(&shared, id, t, &mut steps);
+                    flush_uplink(&shared, id, &conn, t, &mut steps);
                 }
             }
         }
@@ -1819,22 +1830,26 @@ async fn uplink_video(shared: Arc<Shared>, id: u32, conn: quinn::Connection) {
     reader.abort();
 }
 
-fn flush_uplink(shared: &Shared, id: u32, tier: Tier, steps: &mut Vec<Step>) {
+fn current_upload(shared: &Shared, id: u32, conn: &quinn::Connection, epoch: u32) -> bool {
+    let st = shared.lock();
+    st.viewers.get(&id).is_some_and(|v| v.presenting && v.conn.stable_id() == conn.stable_id())
+        && st.streams.get(&id).is_some_and(|s| s.info.epoch == epoch)
+}
+
+fn flush_uplink(shared: &Shared, id: u32, conn: &quinn::Connection, tier: Tier, steps: &mut Vec<Step>) {
     if steps.is_empty() {
         return;
     }
     let mut st = shared.lock();
-    let presenting = st.viewers.get(&id).is_some_and(|v| v.presenting);
+    let presenting = st.viewers.get(&id).is_some_and(|v| v.presenting && v.conn.stable_id() == conn.stable_id());
+    if !presenting {
+        steps.clear();
+        return;
+    }
     for s in steps.drain(..) {
         match s {
-            Step::Deliver(f) if presenting => shared.relay_video(&mut st, id, tier, f),
-            Step::Deliver(_) => {}
-            Step::NeedKeyframe => {
-                if let Some(e) = st.streams.get_mut(&id) {
-                    e.keyframe_asked[tier.index()] = None;
-                }
-                shared.request_keyframe(&mut st, id, tier);
-            }
+            Step::Deliver(f) => shared.relay_video(&mut st, id, tier, f),
+            Step::NeedKeyframe => shared.request_keyframe(&mut st, id, tier),
         }
     }
 }
@@ -1846,7 +1861,10 @@ async fn uplink_audio(shared: Arc<Shared>, id: u32, conn: quinn::Connection) {
         let Ok((_, packet)) = decode_audio_datagram(d.clone()) else { continue };
         let st = shared.lock();
         let Some(e) = st.streams.get(&id) else { continue };
-        if packet.epoch != e.info.epoch {
+        if !st.viewers.get(&id).is_some_and(|v| v.presenting && v.conn.stable_id() == conn.stable_id())
+            || packet.epoch != e.info.epoch
+            || e.info.audio.is_none()
+        {
             continue;
         }
         let d = restamp_audio_datagram(&d, id);

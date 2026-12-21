@@ -5,7 +5,7 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
 Write-Host "Building Orbit $version (release)..."
-cargo build -p orbit-desktop --release
+cargo build -p orbit-desktop --release --locked
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 $out = "dist\Orbit-$version"

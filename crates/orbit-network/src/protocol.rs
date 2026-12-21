@@ -1,13 +1,13 @@
-use orbit_core::{CodecSet, Demand, StreamInfo};
+use orbit_core::{AudioFormat, CodecSet, Demand, StreamInfo};
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u16 = 12;
 /// Longest invite accepted in a handover message.
 pub const MAX_INVITE_LEN: usize = 1024;
-/// Upper bound for a single control message (after the length prefix).
 /// Most concurrent shared screens in one room (host included).
 pub const MAX_STREAMS: usize = 6;
 
+/// Upper bound for a single control message (after the length prefix).
 pub const MAX_CONTROL_MESSAGE: usize = 16 * 1024;
 /// Upper bound for one encoded video frame. A 1080p IDR at 35 Mbps is well below 2 MiB.
 pub const MAX_VIDEO_FRAME: usize = 8 * 1024 * 1024;
@@ -76,6 +76,7 @@ pub fn stream_info_valid(info: &StreamInfo) -> bool {
         && (16..=4096).contains(&info.height)
         && (1..=240).contains(&info.fps)
         && (orbit_core::VideoBitrate::MIN_KBPS..=orbit_core::VideoBitrate::MAX_KBPS).contains(&info.kbps)
+        && info.audio.is_none_or(|format| format == AudioFormat::CONTENT)
 }
 
 /// Periodic playback health reported by a viewer (shown to the host).
@@ -200,5 +201,47 @@ impl CloseCode {
             4 => Self::ProtocolError,
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orbit_core::{StreamProfile, VideoCodec};
+
+    fn info() -> StreamInfo {
+        StreamInfo {
+            epoch: 1,
+            codec: VideoCodec::H264,
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            kbps: 20_000,
+            profile: StreamProfile::Balanced,
+            audio: Some(AudioFormat::CONTENT),
+            marks_in_stream: false,
+            pointing: true,
+        }
+    }
+
+    #[test]
+    fn valid_stream_supports_video_and_optional_audio() {
+        let mut s = info();
+        assert!(stream_info_valid(&s));
+        s.audio = None;
+        assert!(stream_info_valid(&s));
+    }
+
+    #[test]
+    fn rejects_invalid_dimensions_and_audio_format() {
+        let mut s = info();
+        s.width = 0;
+        assert!(!stream_info_valid(&s));
+        s = info();
+        s.fps = 0;
+        assert!(!stream_info_valid(&s));
+        s = info();
+        s.audio = Some(AudioFormat { sample_rate: 1, channels: 255, frame_ms: 10 });
+        assert!(!stream_info_valid(&s));
     }
 }

@@ -6,7 +6,7 @@ use crate::model::{AppConfig, ValidationError};
 
 const FILE_NAME: &str = "config.toml";
 const APP_DIR: &str = "Orbit";
-/// Folder used before the rename to "Orbit"; migrated once, then removed.
+/// Folder used before the rename to "Orbit"; migrated when possible.
 const LEGACY_DIR: &str = "ProjectOrbit";
 /// Upper bound on the config file size; anything larger is rejected unread.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
@@ -63,7 +63,7 @@ impl ConfigStore {
             Err(err) => {
                 // Contents are never logged: the file is user-editable and may
                 // contain addresses the user considers private.
-                tracing::warn!(error = %err, "configuration unusable, defaults applied");
+                tracing::warn!("configuration unusable, defaults applied");
                 let backup = self.path.with_extension("toml.invalid");
                 if let Err(e) = fs::rename(&self.path, &backup) {
                     tracing::warn!(error = %e, "could not preserve invalid configuration file");
@@ -82,10 +82,15 @@ impl ConfigStore {
         if file.metadata()?.len() > MAX_FILE_BYTES {
             return Err(ConfigError::TooLarge);
         }
-        let mut text = String::new();
-        file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text)?;
-        let config: AppConfig = toml::from_str(&text).map_err(|e| ConfigError::Parse(e.message().to_owned()))?;
+        let mut bytes = Vec::new();
+        file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_FILE_BYTES {
+            return Err(ConfigError::TooLarge);
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|_| ConfigError::Parse("invalid UTF-8".into()))?;
+        let mut config: AppConfig = toml::from_str(text).map_err(|e| ConfigError::Parse(e.message().to_owned()))?;
         config.validate()?;
+        config.normalize_preferences();
         Ok(Some(config))
     }
 
@@ -93,6 +98,10 @@ impl ConfigStore {
     pub fn save(&self, config: &AppConfig) -> Result<(), ConfigError> {
         config.validate()?;
         let text = toml::to_string_pretty(config).map_err(|e| ConfigError::Serialize(e.to_string()))?;
+        // Never write a file that the next start would reject for its size.
+        if text.len() as u64 > MAX_FILE_BYTES {
+            return Err(ConfigError::TooLarge);
+        }
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -138,17 +147,89 @@ fn default_dir() -> Result<PathBuf, ConfigError> {
     Ok(base.join(APP_DIR))
 }
 
-/// Moves the pre-rename folder to the new name (keeping the settings), or
-/// removes it when the new one already exists. It only ever held Orbit's
-/// own config and logs.
+/// Moves the pre-rename folder to the new name, preserving settings and
+/// logs. Leave it alone if the new folder already exists or the move fails:
+/// deleting it in either case could destroy the only copy of older settings.
 fn migrate_legacy(base: &Path) {
     let old = base.join(LEGACY_DIR);
     if !old.is_dir() {
         return;
     }
     let new = base.join(APP_DIR);
-    if !new.exists() && fs::rename(&old, &new).is_ok() {
-        return;
+    if !new.exists()
+        && let Err(e) = fs::rename(&old, &new)
+    {
+        tracing::warn!(error = %e, "could not migrate legacy configuration directory");
     }
-    let _ = fs::remove_dir_all(old);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "orbit-config-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn missing_file_uses_defaults_and_round_trips() {
+        let dir = TestDir::new();
+        let store = ConfigStore::at(dir.0.join(FILE_NAME));
+        assert_eq!(store.load().config, AppConfig::default());
+        let mut config = AppConfig::default();
+        config.playback.volume = 0.25;
+        store.save(&config).unwrap();
+        assert_eq!(store.load().config, config);
+        assert!(!store.path().with_extension("toml.tmp").exists());
+    }
+
+    #[test]
+    fn failed_save_does_not_replace_existing_file() {
+        let dir = TestDir::new();
+        let store = ConfigStore::at(dir.0.join(FILE_NAME));
+        let mut config = AppConfig::default();
+        store.save(&config).unwrap();
+        let before = fs::read(store.path()).unwrap();
+        config.startup.last_version = "x".repeat(MAX_FILE_BYTES as usize);
+        assert!(matches!(store.save(&config), Err(ConfigError::TooLarge)));
+        assert_eq!(fs::read(store.path()).unwrap(), before);
+    }
+
+    #[test]
+    fn malformed_file_is_preserved() {
+        let dir = TestDir::new();
+        let store = ConfigStore::at(dir.0.join(FILE_NAME));
+        fs::write(store.path(), b"not valid TOML!").unwrap();
+        assert!(store.load().recovered_from.is_some());
+        assert_eq!(fs::read(store.path().with_extension("toml.invalid")).unwrap().as_slice(), b"not valid TOML!");
+    }
+
+    #[test]
+    fn legacy_config_is_not_deleted_if_new_folder_exists() {
+        let dir = TestDir::new();
+        let old = dir.0.join(LEGACY_DIR);
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join(FILE_NAME), b"old settings").unwrap();
+        fs::create_dir_all(dir.0.join(APP_DIR)).unwrap();
+        migrate_legacy(&dir.0);
+        assert_eq!(fs::read(old.join(FILE_NAME)).unwrap().as_slice(), b"old settings");
+    }
 }

@@ -109,6 +109,74 @@ const WINE: Base = Base {
     light: false,
 };
 
+const NEON: Base = Base {
+    bg: 0x101018,
+    surface: 0x181923,
+    raised: 0x20212d,
+    hover: 0x292a38,
+    pressed: 0x303143,
+    video: 0x090911,
+    border: 0x333447,
+    border_strong: 0x47485d,
+    text: 0xf5f2e8,
+    muted: 0xb9bac9,
+    faint: 0x9396a7,
+    idle: 0x6c7188,
+    knob: 0xd3d6e0,
+    light: false,
+};
+
+const FOREST: Base = Base {
+    bg: 0x101a17,
+    surface: 0x15221d,
+    raised: 0x1a2b24,
+    hover: 0x20362e,
+    pressed: 0x284138,
+    video: 0x080f0c,
+    border: 0x2a3c33,
+    border_strong: 0x395346,
+    text: 0xe5f0e9,
+    muted: 0xa4b9ae,
+    faint: 0x789489,
+    idle: 0x597568,
+    knob: 0xc4d9ca,
+    light: false,
+};
+
+const GRAPHITE: Base = Base {
+    bg: 0x121212,
+    surface: 0x1a1a1a,
+    raised: 0x222222,
+    hover: 0x2a2a2a,
+    pressed: 0x333333,
+    video: 0x080808,
+    border: 0x333333,
+    border_strong: 0x4b4b4b,
+    text: 0xf1f1f1,
+    muted: 0xb6b6b6,
+    faint: 0x929292,
+    idle: 0x707070,
+    knob: 0xd2d2d2,
+    light: false,
+};
+
+const ARCTIC: Base = Base {
+    bg: 0xeff4f7,
+    surface: 0xffffff,
+    raised: 0xe8f1f7,
+    hover: 0xdeebf3,
+    pressed: 0xd5e4ef,
+    video: 0x080e13,
+    border: 0xcfdee9,
+    border_strong: 0xb8cedd,
+    text: 0x142632,
+    muted: 0x4c6575,
+    faint: 0x647a8b,
+    idle: 0x90a8b7,
+    knob: 0x577183,
+    light: true,
+};
+
 /// High contrast: black panels, white text and outlines, yellow accent.
 const CONTRAST: Base = Base {
     bg: 0x000000,
@@ -211,6 +279,10 @@ fn readable(c: u32, bg: u32) -> u32 {
     (0..=20).map(|i| mix(c, to, i as f32 * 0.05)).find(|&m| contrast(m, bg) >= TEXT_CONTRAST).unwrap_or(to)
 }
 
+fn accent_foreground(accent: u32) -> u32 {
+    if contrast(0xffffff, accent) >= contrast(0x000000, accent) { 0xffffff } else { 0x000000 }
+}
+
 fn palette(cfg: &UiConfig) -> (Base, u32) {
     if cfg.follow_system_contrast && system_high_contrast() {
         return (CONTRAST, 0xffd600);
@@ -221,6 +293,10 @@ fn palette(cfg: &UiConfig) -> (Base, u32) {
         ThemeChoice::Rose => (ROSE, 0xe0679a),
         ThemeChoice::Blue => (NAVY, 0x3d8bfd),
         ThemeChoice::Red => (WINE, 0xe04a4a),
+        ThemeChoice::NeonDistrict => (NEON, 0xf5df39),
+        ThemeChoice::Forest => (FOREST, 0x70d6a3),
+        ThemeChoice::Graphite => (GRAPHITE, 0xb7b7bf),
+        ThemeChoice::Arctic => (ARCTIC, 0x1e749b),
         ThemeChoice::Custom => {
             let accent = parse_hex(&cfg.custom_accent).unwrap_or(0x3b78e0);
             (if cfg.custom_light { LIGHT } else { DARK }, accent)
@@ -243,8 +319,10 @@ pub fn apply(ui: &AppWindow, cfg: &UiConfig) {
     t.set_border(color(b.border));
     t.set_border_strong(color(b.border_strong));
     t.set_text(color(b.text));
-    t.set_text_muted(color(b.muted));
-    t.set_text_faint(color(b.faint));
+    // The pressed surface is the lowest-contrast background in each base.
+    // Secondary text stays readable even inside cards, menus and controls.
+    t.set_text_muted(color(readable(b.muted, b.pressed)));
+    t.set_text_faint(color(readable(b.faint, b.pressed)));
     t.set_idle(color(b.idle));
     t.set_knob(color(b.knob));
 
@@ -253,23 +331,18 @@ pub fn apply(ui: &AppWindow, cfg: &UiConfig) {
     } else {
         (mix(accent, 0xffffff, 0.12), mix(accent, 0x000000, 0.12))
     };
+    let on_accent = accent_foreground(accent);
     t.set_accent(color(accent));
-    t.set_accent_hover(color(hover));
-    t.set_accent_pressed(color(pressed));
+    t.set_accent_hover(color(readable(hover, on_accent)));
+    t.set_accent_pressed(color(readable(pressed, on_accent)));
     t.set_accent_subtle(alpha(accent, if b.light { 0x24 } else { 0x1f }));
     t.set_focus(color(if b.light { mix(accent, 0x000000, 0.05) } else { mix(accent, 0xffffff, 0.1) }));
     t.set_selection(alpha(accent, 0x66));
-    // Text on the accent (semibold button labels): white unless it falls
-    // below 3:1 there, as on light greens and yellows; then near-black.
-    let on_accent = if contrast(0xffffff, accent) >= 3.0 || contrast(0xffffff, accent) >= contrast(0x111214, accent) {
-        0xffffff
-    } else {
-        0x111214
-    };
+    // Small button labels need the same contrast as normal text.
     t.set_on_accent(color(on_accent));
     // Accent-tinted text, deepened or lightened until it reads on the panels.
     let tint = if b.light { mix(accent, 0x000000, 0.25) } else { mix(accent, 0xffffff, 0.45) };
-    t.set_accent_text(color(readable(tint, b.surface)));
+    t.set_accent_text(color(readable(tint, b.pressed)));
     // Status colors: slightly deeper on light bases, and always readable as
     // text on the panels.
     let (danger, success, warning) =
@@ -278,4 +351,34 @@ pub fn apply(ui: &AppWindow, cfg: &UiConfig) {
     t.set_danger_subtle(alpha(danger, if b.light { 0x1f } else { 0x1a }));
     t.set_success(color(readable(success, b.surface)));
     t.set_warning(color(readable(warning, b.surface)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secondary_text_contrast_on_all_palettes() {
+        for b in [DARK, LIGHT, ROSE, NAVY, WINE, NEON, FOREST, GRAPHITE, ARCTIC, CONTRAST] {
+            for fg in [b.muted, b.faint] {
+                let fg = readable(fg, b.pressed);
+                for bg in [b.bg, b.surface, b.raised, b.hover, b.pressed] {
+                    assert!(contrast(fg, bg) >= TEXT_CONTRAST, "foreground {fg:06x} on {bg:06x}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn accent_label_contrast_across_brightnesses() {
+        for a in [
+            0x000000, 0xffffff, 0x3b78e0, 0x777777, 0xe0679a, 0x3d8bfd, 0xe04a4a, 0xffd600, 0xf5df39, 0x70d6a3,
+            0xb7b7bf, 0x1e749b,
+        ] {
+            let fg = accent_foreground(a);
+            assert!(contrast(fg, a) >= TEXT_CONTRAST);
+            assert!(contrast(fg, readable(mix(a, 0x000000, 0.16), fg)) >= TEXT_CONTRAST);
+            assert!(contrast(fg, readable(mix(a, 0xffffff, 0.12), fg)) >= TEXT_CONTRAST);
+        }
+    }
 }

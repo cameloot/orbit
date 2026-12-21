@@ -191,11 +191,13 @@ export component SettingsScreen inherits Rectangle {
                                 wrap: word-wrap;
                             }
                             VideoFields {
+                                settings-mode: true;
                                 resolution <=> Orbit.set-resolution;
                                 fps <=> Orbit.set-fps;
                                 bitrate <=> Orbit.set-bitrate;
                                 custom-mbps <=> Orbit.set-custom-mbps;
                             profile <=> Orbit.set-profile;
+                            gpu-budget <=> Orbit.set-gpu-budget;
                             }
                         }
 
@@ -258,8 +260,13 @@ export component SettingsScreen inherits Rectangle {
                             first: true;
                             InlineField {
                                 label: @tr("Transmitir áudio por padrão");
-                                helper: @tr("Somente aplicativos selecionados explicitamente em cada sala.");
+                                helper: @tr("Ativa o áudio do conteúdo ao compartilhar a tela.");
                                 Toggle { checked <=> Orbit.set-share-audio; }
+                            }
+                            InlineField {
+                                label: @tr("Selecionar áudio automaticamente");
+                                helper: @tr("Inclui aplicativos com áudio, exceto apps de conversa reconhecidos. Chamadas no navegador podem ser incluídas.");
+                                Toggle { checked <=> Orbit.set-audio-automatic; }
                             }
                             Field {
                                 label: @tr("Qualidade");
@@ -361,9 +368,9 @@ export component SettingsScreen inherits Rectangle {
                             }
                             Field {
                                 label: @tr("Atraso ao assistir");
-                                helper: Orbit.set-latency == 0 ? @tr("Menor atraso. Use em redes estáveis.") : Orbit.set-latency == 1 ? @tr("Equilíbrio entre atraso e estabilidade. Recomendado.") : @tr("Mais tolerante a oscilações (Radmin com perda, Wi-Fi). Um pouco mais de atraso.");
+                                helper: Orbit.set-latency == 3 ? @tr("Buffer mínimo. Pode causar cortes em conexões instáveis.") : Orbit.set-latency == 0 ? @tr("Menor atraso. Use em redes estáveis.") : Orbit.set-latency == 1 ? @tr("Equilíbrio entre atraso e estabilidade. Recomendado.") : @tr("Mais tolerante a oscilações (Radmin com perda, Wi-Fi). Um pouco mais de atraso.");
                                 Segmented {
-                                    options: [@tr("Baixo"), @tr("Equilibrado"), @tr("Estável")];
+                                    options: [@tr("Baixo"), @tr("Equilibrado"), @tr("Estável"), @tr("Ultrabaixo")];
                                     selected <=> Orbit.set-latency;
                                 }
                             }
@@ -491,8 +498,7 @@ export component SettingsScreen inherits Rectangle {
                         if Orbit.settings-page == 5: Section {
                             title: @tr("TEMA");
                             first: true;
-                            // Two rows of three: six cards don't fit one line
-                            // at the smaller window sizes.
+                            // Three cards per row, including the new compact color palettes.
                             VerticalLayout {
                                 spacing: Theme.space-3;
                                 HorizontalLayout {
@@ -513,6 +519,18 @@ export component SettingsScreen inherits Rectangle {
                                         index: 4;
                                     }
                                     ThemeCard { label: @tr("Alto contraste"); base: #000000; tint: #ffd600; index: 5; }
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-3;
+                                    alignment: start;
+                                    ThemeCard { label: @tr("Distrito Neon"); base: #181923; tint: #f5df39; index: 6; }
+                                    ThemeCard { label: @tr("Floresta"); base: #15221d; tint: #70d6a3; index: 7; }
+                                    ThemeCard { label: @tr("Grafite"); base: #1a1a1a; tint: #b7b7bf; index: 8; }
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-3;
+                                    alignment: start;
+                                    ThemeCard { label: @tr("Ártico"); base: #ffffff; tint: #1e749b; index: 9; }
                                 }
                             }
                             InlineField {
@@ -692,6 +710,11 @@ export component SettingsScreen inherits Rectangle {
                                 label: @tr("Fechar minimiza para a bandeja");
                                 helper: @tr("Durante uma sala, fechar a janela mantém o Orbit rodando no ícone perto do relógio.");
                                 Toggle { checked <=> Orbit.set-close-to-tray; }
+                            }
+                            InlineField {
+                                label: @tr("Não perguntar ao sair da sala");
+                                helper: @tr("Quando você não é o host, sai imediatamente sem confirmar. Desativado por padrão.");
+                                Toggle { checked <=> Orbit.set-skip-leave-confirmation; }
                             }
                             InlineField {
                                 label: @tr("Avisos do Windows");

@@ -12,7 +12,7 @@ It is a screen sharing app and nothing else. It has no voice chat and never touc
 
 Every release is on the [releases page](https://github.com/Cameloot/orbit/releases), with a portable zip and the SHA-256 of the installer if you want to check the file before running it. The installer works per user and does not ask for administrator rights.
 
-You need Windows 10 (1903 or newer) or Windows 11, 64 bit. On Windows 11 and updated Windows 10 (2004 or newer) Orbit sends the sound of only the apps you pick; on older Windows 10 it sends everything one output device plays, which stays out of the stream while a chat app (Discord, Teams…) plays on that device. Everyone in the room has to be on the same Orbit version, and on the same private network (Radmin VPN, Tailscale, ZeroTier…) unless the host opened the room to the internet.
+You need Windows 10 (1903 or newer) or Windows 11, 64 bit. On Windows 11 and updated Windows 10 (2004 or newer) Orbit automatically includes eligible applications with audio sessions, or you can select them manually. Recognized communication apps and Orbit itself are excluded. On older Windows 10 it sends an output device’s sound, pausing when a recognized chat app is detected on that device. Browser calls and unrecognized chat apps cannot always be isolated. For best results everyone in the room should be on the same Orbit version, and on the same private network (Radmin VPN, Tailscale, ZeroTier…) unless the host opened the room to the internet.
 
 ### From the command line
 
@@ -78,7 +78,7 @@ The first time you open Orbit it asks to add a Windows Firewall rule, so friends
 ## What it does
 
 - Captures a monitor, part of a monitor, a window or a game with Windows Graphics Capture, and encodes it on the GPU (NVENC, AMF or Quick Sync) in AV1, HEVC or H.264, the best one everyone in the room can play.
-- Sends only the sound of the apps you tick. Chat apps like Discord or WhatsApp are never captured, and if the sound cannot be isolated Orbit tells you instead of grabbing more.
+- Automatically shares eligible app audio by default; manual selection remains available. Recognized Discord, TeamSpeak, WhatsApp and other communication processes are excluded in per-app mode. Mixed audio in browsers or unknown apps may include calls, so use manual selection for sensitive conversations.
 - Adjusts to each person's connection. A slow link first gets fewer bits at the same resolution, then a lighter version of the stream, and the others are not affected.
 - Three priorities when sharing: Balanced, Best quality (keeps sharpness for text and pixel art) and Smooth (lowest delay).
 - Encrypts everything with TLS 1.3 over QUIC. The invite is short (about 48 characters) and carries part of the host's key fingerprint, so nobody can pretend to be the room. The host can remove anyone and replace the invite.

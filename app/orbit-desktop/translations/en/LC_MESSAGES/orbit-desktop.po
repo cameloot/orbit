@@ -1994,3 +1994,210 @@ msgstr "The graphics driver restarted. Resuming the share…"
 
 msgid "O driver de vídeo reiniciou várias vezes e o compartilhamento parou. Veja a Ajuda: “O jogo ou o PC inteiro trava”."
 msgstr "The graphics driver restarted several times and sharing stopped. See Help: “The game or the whole PC stutters”."
+
+msgid "Sair e fechar"
+msgstr "Leave and close"
+
+msgid "Você sairá da sala e suas transmissões serão interrompidas. A sala continuará aberta para os outros participantes."
+msgstr "You will leave the room and your streams will stop. The room will remain open for other participants."
+
+msgid "Ativa o áudio do conteúdo ao compartilhar a tela."
+msgstr "Enables content audio when sharing your screen."
+
+msgid "Selecionar áudio automaticamente"
+msgstr "Select audio automatically"
+
+msgid "Inclui aplicativos com áudio, exceto apps de conversa reconhecidos. Chamadas no navegador podem ser incluídas."
+msgstr "Includes apps with audio, except recognized communication apps. Browser calls may be included."
+
+msgid "Não perguntar ao sair da sala"
+msgstr "Don't ask when leaving the room"
+
+msgid "Quando você não é o host, sai imediatamente sem confirmar. Desativado por padrão."
+msgstr "Leave immediately without confirmation when you are not the host. Off by default."
+
+msgid "Áudio do dispositivo escolhido. O som é bloqueado se um app de conversa reconhecido estiver nesse dispositivo."
+msgstr "Audio from the chosen device. Sound is blocked if a recognized communication app uses that device."
+
+msgid "O som é compartilhado automaticamente, exceto apps de conversa reconhecidos."
+msgstr "Sound is shared automatically, excluding recognized communication apps."
+
+msgid "Chamadas no navegador podem ser incluídas. Desative para escolher os aplicativos."
+msgstr "Browser calls may be included. Turn off to select applications manually."
+
+msgid "Não foi possível abrir esta transmissão. Tente novamente ou peça ao transmissor para usar H.264."
+msgstr "Could not open this stream. Try again or ask the streamer to use H.264."
+
+msgid "Tentar novamente"
+msgstr "Try again"
+
+msgid "O áudio dos aplicativos selecionados entra assim que eles estiverem disponíveis."
+msgstr "Audio from the selected apps will start as soon as they are available."
+
+msgid "Compartilhando em modo de compatibilidade para maior estabilidade."
+msgstr "Sharing in compatibility mode for better stability."
+
+msgid "Falha de vídeo. Retomando em modo de compatibilidade…"
+msgstr "Video failure. Resuming in compatibility mode…"
+
+msgid "O compartilhamento parou após tentativas de recuperação. Detalhes em orbit.log."
+msgstr "Sharing stopped after recovery attempts. See orbit.log for details."
+
+msgid "Somente os aplicativos selecionados são capturados."
+msgstr "Only selected applications are captured."
+
+msgid "No Windows com captura por aplicativo, o Orbit seleciona as fontes de áudio automaticamente ou você pode escolhê-las. Em versões antigas, compartilha o dispositivo de saída e bloqueia o som ao detectar apps de conversa reconhecidos."
+msgstr "On Windows with per-app capture, Orbit discovers audio sources automatically or lets you select them. Older versions share the output device and mute it when recognized communication apps are detected."
+
+msgid "O áudio de aplicativos é incluído automaticamente. Discord, TeamSpeak e outros apps de conversa reconhecidos são excluídos. Chamadas no navegador podem ser incluídas; para conversas sensíveis, desative o áudio ou selecione apps manualmente."
+msgstr "Application audio is included automatically. Discord, TeamSpeak, and other recognized communication apps are excluded. Browser calls may be included; for sensitive conversations, disable audio or select apps manually."
+
+msgid "{} começou a compartilhar a tela."
+msgstr "{} started sharing their screen."
+
+msgid "Perfil salvo."
+msgstr "Preset saved."
+
+msgid "Perfil carregado. Confira os ajustes e aplique."
+msgstr "Preset loaded. Review the settings and apply."
+
+msgid "Modo de reprodução alterado."
+msgstr "Playback mode changed."
+
+msgid "Não foi possível abrir os favoritos protegidos."
+msgstr "Could not open protected favorites."
+
+msgid "Dê um nome de até 32 caracteres ao favorito."
+msgstr "Give the favorite a name of up to 32 characters."
+
+msgid "Você pode salvar até 12 favoritos."
+msgstr "You can save up to 12 favorites."
+
+msgid "Não foi possível salvar o favorito."
+msgstr "Could not save the favorite."
+
+msgid "Favorito salvo neste PC."
+msgstr "Favorite saved on this PC."
+
+msgid "Convite favorito selecionado."
+msgstr "Favorite invite selected."
+
+msgid "{} assistindo"
+msgstr "{} watching"
+
+msgid "Há espectadores"
+msgstr "Viewers watching"
+
+msgid "Sem espectadores"
+msgstr "No viewers"
+
+msgid "Limite local de FPS"
+msgstr "Local FPS limit"
+
+msgid "Transmissão pausada. Nenhuma imagem ou som está sendo enviado."
+msgstr "Stream paused. No video or audio is being sent."
+
+msgid "Ocultar favoritos"
+msgstr "Hide favorites"
+
+msgid "Salas favoritas"
+msgstr "Favorite rooms"
+
+msgid "Salve apenas convites que quiser guardar. Convites temporários podem expirar."
+msgstr "Save only the invites you want to keep. Temporary invites can expire."
+
+msgid "Nome do favorito"
+msgstr "Favorite name"
+
+msgid "Trocar tela ou ajustar a transmissão"
+msgstr "Switch screen or adjust stream"
+
+msgid "Retomar transmissão"
+msgstr "Resume stream"
+
+msgid "Pausar transmissão"
+msgstr "Pause stream"
+
+msgid "Distrito Neon"
+msgstr "Neon District"
+
+msgid "Floresta"
+msgstr "Forest"
+
+msgid "Grafite"
+msgstr "Graphite"
+
+msgid "Ártico"
+msgstr "Arctic"
+
+msgid "REPRODUÇÃO"
+msgstr "PLAYBACK"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Cinema"
+msgstr "Cinema"
+
+msgid "Ultra"
+msgstr "Ultra"
+
+msgid "Pausada · imagem e áudio desligados"
+msgstr "Paused · video and audio off"
+
+msgid "Buffer mínimo. Pode causar cortes em conexões instáveis."
+msgstr "Minimum buffer. May stutter on unstable connections."
+
+msgid "Ultrabaixo"
+msgstr "Ultra-low"
+
+msgid "Ocultar mixer de áudio"
+msgstr "Hide audio mixer"
+
+msgid "Mixer e exclusões de áudio"
+msgstr "Audio mixer and exclusions"
+
+msgid "Volume enviado"
+msgstr "Outgoing volume"
+
+msgid "Ocultar perfis"
+msgstr "Hide presets"
+
+msgid "Perfis de transmissão"
+msgstr "Streaming presets"
+
+msgid "Jogos"
+msgstr "Games"
+
+msgid "Carregar perfil"
+msgstr "Load preset"
+
+msgid "Salvar perfil"
+msgstr "Save preset"
+
+msgid "120 FPS exige mais do codificador e da conexão."
+msgstr "120 FPS puts more demand on the encoder and connection."
+
+msgid "Uso da GPU"
+msgstr "GPU usage"
+
+msgid "Mantém a qualidade e reduz temporariamente os FPS só se o codificador estiver sobrecarregado."
+msgstr "Maintains quality and temporarily reduces FPS only if the encoder is overloaded."
+
+msgid "Limita a transmissão a 30 FPS, reduzindo o trabalho de vídeo."
+msgstr "Limits the stream to 30 FPS, reducing video workload."
+
+msgid "Limita a 60 FPS para equilibrar a carga."
+msgstr "Limits to 60 FPS to balance workload."
+
+msgid "Mantém a taxa de quadros solicitada, sem redução por carga local."
+msgstr "Keeps the requested frame rate, without reducing it due to local load."
+
+msgid "Adaptativo"
+msgstr "Adaptive"
+
+msgid "Leve"
+msgstr "Light"
+
+msgid "A tela inteira pode incluir notificações. Para mais privacidade, escolha uma janela ou ative Não incomodar."
+msgstr "An entire screen may include notifications. For more privacy, choose a window or turn on Do not disturb."

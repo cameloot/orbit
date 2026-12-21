@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { JoinRequest, Orbit, ScreenCard, Tile } from "../state.slint";
 import { Icon, Icons } from "../widgets/icon.slint";
-import { Button, ButtonKind, IconButton, Notice, Slider, StatusDot, Toggle } from "../widgets/controls.slint";
+import { Button, ButtonKind, IconButton, Notice, Segmented, Slider, StatusDot, Toggle } from "../widgets/controls.slint";
 import { InlineField, Section } from "../widgets/layout.slint";
 import { VideoFields } from "../widgets/video-fields.slint";
 import { AudioPicker, SourcePicker } from "../widgets/pickers.slint";
@@ -415,7 +415,7 @@ component Controls inherits HorizontalLayout {
     HorizontalLayout {
         spacing: Theme.space-2;
         horizontal-stretch: 1;
-        if Orbit.room.live && !root.slim: VerticalLayout {
+        if Orbit.room.live: VerticalLayout {
             alignment: center;
             Rectangle {
                 height: 18px;
@@ -423,7 +423,7 @@ component Controls inherits HorizontalLayout {
                 border-radius: Theme.radius-s;
                 background: Theme.danger;
                 live := Text {
-                    text: @tr("COMPARTILHANDO");
+                    text: root.slim ? @tr("AO VIVO") : @tr("COMPARTILHANDO");
                     color: white;
                     font-size: Theme.text-xs;
                     font-weight: 700;
@@ -490,6 +490,22 @@ component Controls inherits HorizontalLayout {
             clicked => { Orbit.toggle-share(); }
         }
     }
+    if Orbit.room.can-share && !root.slim && Orbit.room.live: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.tune;
+            tooltip: @tr("Trocar tela ou ajustar a transmissão");
+            clicked => { Orbit.open-stream-settings(); }
+        }
+    }
+    if Orbit.room.can-share && !root.slim && (Orbit.room.live || Orbit.room.paused): VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Orbit.room.paused ? Icons.play-share : Icons.pause-share;
+            tooltip: Orbit.room.paused ? @tr("Retomar transmissão") : @tr("Pausar transmissão");
+            clicked => { Orbit.toggle-share-pause(); }
+        }
+    }
     if !root.slim: VerticalLayout {
         alignment: center;
         theme-btn := IconButton {
@@ -498,9 +514,9 @@ component Controls inherits HorizontalLayout {
             clicked => { theme-menu.show(); }
         }
         theme-menu := PopupWindow {
-            x: theme-btn.x + theme-btn.width - 170px;
+            x: theme-btn.x + theme-btn.width - 320px;
             y: -self.height - Theme.space-2;
-            width: 170px;
+            width: 320px;
             Rectangle {
                 background: Theme.surface-raised;
                 border-radius: Theme.radius-m;
@@ -508,19 +524,36 @@ component Controls inherits HorizontalLayout {
                 border-color: Theme.border-strong;
                 drop-shadow-blur: 16px;
                 drop-shadow-color: #00000059;
-                VerticalLayout {
+                HorizontalLayout {
                     padding: Theme.space-1;
-                    for t[i] in [
-                        { label: @tr("Escuro"), tint: #3b78e0 },
-                        { label: @tr("Rosa e branco"), tint: #e0679a },
-                        { label: @tr("Azul"), tint: #3d8bfd },
-                        { label: @tr("Vermelho"), tint: #e04a4a },
-                        { label: @tr("Personalizado"), tint: Orbit.custom-tint },
-                    ]: ThemeItem {
-                        label: t.label;
-                        tint: t.tint;
-                        active: Orbit.theme-index == i;
-                        picked => { Orbit.set-theme(i); }
+                    spacing: Theme.space-1;
+                    VerticalLayout {
+                        for t[i] in [
+                            { label: @tr("Escuro"), tint: #3b78e0 },
+                            { label: @tr("Rosa e branco"), tint: #e0679a },
+                            { label: @tr("Azul"), tint: #3d8bfd },
+                            { label: @tr("Vermelho"), tint: #e04a4a },
+                            { label: @tr("Personalizado"), tint: Orbit.custom-tint },
+                        ]: ThemeItem {
+                            label: t.label;
+                            tint: t.tint;
+                            active: Orbit.theme-index == i;
+                            picked => { Orbit.set-theme(i); }
+                        }
+                    }
+                    VerticalLayout {
+                        for t[i] in [
+                            { label: @tr("Alto contraste"), tint: #ffd600 },
+                            { label: @tr("Distrito Neon"), tint: #f5df39 },
+                            { label: @tr("Floresta"), tint: #70d6a3 },
+                            { label: @tr("Grafite"), tint: #b7b7bf },
+                            { label: @tr("Ártico"), tint: #1e749b },
+                        ]: ThemeItem {
+                            label: t.label;
+                            tint: t.tint;
+                            active: Orbit.theme-index == i + 5;
+                            picked => { Orbit.set-theme(i + 5); }
+                        }
                     }
                 }
             }
@@ -636,6 +669,7 @@ component StreamSettingsSheet inherits Rectangle {
                             bitrate <=> Orbit.create-bitrate;
                             custom-mbps <=> Orbit.create-custom-mbps;
                             profile <=> Orbit.create-profile;
+                            gpu-budget <=> Orbit.create-gpu-budget;
                         }
                     }
                     Section {
@@ -916,7 +950,7 @@ component TileView inherits Rectangle {
         }
         if !root.tile.has-frame: Text {
             width: parent.width - 24px;
-            text: root.tile.is-self ? @tr("Preparando a prévia da sua tela…") : @tr("Carregando a tela de {}…", root.tile.name);
+            text: root.tile.playback-failed ? @tr("Não foi possível abrir esta transmissão. Tente novamente ou peça ao transmissor para usar H.264.") : root.tile.is-self ? @tr("Preparando a prévia da sua tela…") : @tr("Carregando a tela de {}…", root.tile.name);
             color: #8a8f97;
             font-size: Theme.text-s;
             horizontal-alignment: center;
@@ -955,6 +989,14 @@ component TileView inherits Rectangle {
             root.poked();
             return accept;
         }
+    }
+
+    if root.tile.playback-failed: Button {
+        x: (parent.width - self.width) / 2;
+        y: parent.height / 2 + 35px;
+        text: @tr("Tentar novamente");
+        kind: ButtonKind.secondary;
+        clicked => { Orbit.retry-tile(root.tile.id); }
     }
 
     // A mark someone made, placed through the zoom like the picture.
@@ -1430,6 +1472,12 @@ export component RoomScreen inherits Rectangle {
                     
 
                     if Orbit.room.is-host: InviteCard { }
+                    PanelLabel { text: @tr("REPRODUÇÃO"); }
+                    Segmented {
+                        options: [@tr("Baixo"), @tr("Normal"), @tr("Cinema"), @tr("Ultra")];
+                        selected: Orbit.room-latency;
+                        changed(i) => { Orbit.room-latency = i; Orbit.room-latency-changed(i); }
+                    }
                     if Orbit.room.is-host: Rectangle { height: 1px; background: Theme.border; }
 
                     HorizontalLayout {
@@ -1518,6 +1566,11 @@ export component RoomScreen inherits Rectangle {
                             font-size: Theme.text-s;
                             wrap: word-wrap;
                         }
+                        if Orbit.room.audience != "": Text {
+                            text: Orbit.room.audience;
+                            color: Theme.text-muted;
+                            font-size: Theme.text-s;
+                        }
                         if Orbit.room.live: CaptureIndicator { label: @tr("Tela"); active: Orbit.room.capture-active; }
                         if Orbit.room.live: CaptureIndicator {
                             label: @tr("Áudio do conteúdo");
@@ -1538,12 +1591,25 @@ export component RoomScreen inherits Rectangle {
                                 toggled(b) => { Orbit.allow-pointing-changed(b); }
                             }
                         }
-                        if Orbit.room.can-share: Button {
+                        if Orbit.room.can-share && (Orbit.room.live || Orbit.room.paused): Button {
+                            text: Orbit.room.paused ? @tr("Retomar transmissão") : @tr("Pausar transmissão");
+                            icon: Orbit.room.paused ? Icons.play-share : Icons.pause-share;
+                            kind: ButtonKind.secondary;
+                            enabled: !Orbit.room.busy;
+                            clicked => { Orbit.toggle-share-pause(); }
+                        }
+                        if Orbit.room.can-share && !Orbit.room.paused: Button {
                             text: Orbit.room.busy ? @tr("Aguarde…") : Orbit.room.live ? @tr("Parar de compartilhar") : @tr("Compartilhar minha tela");
                             icon: Orbit.room.live ? Icons.stop : Icons.share-screen;
                             kind: Orbit.room.live ? ButtonKind.stop : ButtonKind.primary;
                             enabled: !Orbit.room.busy;
                             clicked => { Orbit.toggle-share(); }
+                        }
+                        if Orbit.room.paused: Text {
+                            text: @tr("Pausada · imagem e áudio desligados");
+                            color: Theme.warning;
+                            font-size: Theme.text-s;
+                            wrap: word-wrap;
                         }
                         if !Orbit.room.can-share: Text {
                             text: @tr("O anfitrião desativou o compartilhamento de tela para participantes.");

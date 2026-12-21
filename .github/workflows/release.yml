@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: choco install innosetup --no-progress -y
       - name: Tag matches Cargo.toml
@@ -25,6 +27,9 @@ jobs:
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
           if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match version $v in Cargo.toml" }
           "VERSION=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Validate before packaging
+        shell: pwsh
+        run: ./scripts/validate.ps1 -SkipRelease
       - name: Package
         shell: pwsh
         run: |
@@ -34,7 +39,7 @@ jobs:
         shell: pwsh
         env:
           ORBIT_UPDATE_KEY: ${{ secrets.ORBIT_UPDATE_KEY }}
-        run: cargo run -p orbit-sign --release -- manifest "dist/Orbit-Setup-$env:VERSION.exe" $env:VERSION
+        run: cargo run -p orbit-sign --release --locked -- manifest "dist/Orbit-Setup-$env:VERSION.exe" $env:VERSION
       - uses: softprops/action-gh-release@v2
         with:
           draft: true

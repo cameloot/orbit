@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use orbit_capture::{Capturer, ContentProbe};
-use orbit_core::{Demand, EncodedVideoFrame, FrameRate, StreamProfile, Tier};
+use orbit_core::{Demand, EncodedVideoFrame, FrameRate, StreamProfile, Tier, VideoBitrate};
 use orbit_gpu::{AsyncReadback, ColorSpace, GpuDevice, Rect, VideoConverter, qpc_100ns};
 use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::{
@@ -126,8 +126,17 @@ impl VideoPipeline {
                 };
                 match Worker::new(gpu, &mut cfg) {
                     Ok(mut w) => {
-                        let _ = ready_tx.send(Ok(w.active.clone()));
-                        w.run(&cfg, &stop2, sink, keyframe_wanted, demand, &events);
+                        if ready_tx.send(Ok(w.active.clone())).is_err() || stop2.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        let active = stop2.clone();
+                        let mut sink = sink;
+                        let guarded: FrameSink = Box::new(move |tier, frame| {
+                            if !active.load(Ordering::Relaxed) {
+                                sink(tier, frame);
+                            }
+                        });
+                        w.run(&cfg, &stop2, guarded, keyframe_wanted, demand, &events);
                     }
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
@@ -135,14 +144,28 @@ impl VideoPipeline {
                 }
             })
             .map_err(|e| VideoError::Api(e.to_string()))?;
-        let active = ready_rx.recv().map_err(|_| VideoError::Api("video thread exited".into()))??;
+        let active = match ready_rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(result) => result?,
+            Err(_) => {
+                stop.store(true, Ordering::Relaxed);
+                return Err(VideoError::Api("video encoder startup timed out".into()));
+            }
+        };
         Ok(Self { stop, thread: Some(thread), active })
     }
 
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            let until = Instant::now() + Duration::from_millis(250);
+            while !t.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            } else {
+                tracing::warn!("encoder teardown still waiting on driver; worker detached");
+            }
         }
     }
 }
@@ -214,7 +237,11 @@ impl Lite {
         dynamic: bool,
         cfg: &VideoPipelineConfig,
     ) -> Result<Self, VideoError> {
-        let encoder = H264Encoder::new(gpu, size.0, size.1, fps, RateControl::standard(kbps), cfg.encoder, cfg.codec)?;
+        let rate = RateControl {
+            quality: if cfg.gpu_budget == orbit_core::GpuBudget::Light { 55 } else { 80 },
+            ..RateControl::standard(kbps)
+        };
+        let encoder = H264Encoder::new(gpu, size.0, size.1, fps, rate, cfg.encoder, cfg.codec)?;
         let ring = (0..LITE_RING).map(|_| gpu.encoder_surface(size.0, size.1)).collect::<Result<Vec<_>, _>>()?;
         let past = Instant::now() - Duration::from_secs(10);
         Ok(Self {
@@ -266,11 +293,19 @@ impl Lite {
 /// periodic keyframe does not visibly soften the picture.
 fn main_rate(cfg: &VideoPipelineConfig) -> RateControl {
     let kbps = cfg.bitrate.kbps();
-    match cfg.profile {
-        StreamProfile::Balanced => RateControl::standard(kbps),
-        StreamProfile::Quality => RateControl { kbps, vbv_ms: 1000, gop_secs: 10 },
-        StreamProfile::Smooth => RateControl { kbps, vbv_ms: 350, gop_secs: 10 },
-    }
+    let quality = match cfg.gpu_budget {
+        orbit_core::GpuBudget::Light => 55,
+        orbit_core::GpuBudget::Balanced => 80,
+        orbit_core::GpuBudget::Adaptive | orbit_core::GpuBudget::Quality => 100,
+    };
+    let mut rate = RateControl::standard(kbps);
+    rate.quality = quality;
+    rate.vbv_ms = match cfg.profile {
+        StreamProfile::Balanced => 500,
+        StreamProfile::Quality => 1000,
+        StreamProfile::Smooth => 350,
+    };
+    rate
 }
 
 /// Lite output size for a bitrate: 720p or 540p, and 1080p with the quality
@@ -376,6 +411,7 @@ impl Worker {
     fn new(gpu: GpuDevice, cfg: &mut VideoPipelineConfig) -> Result<Self, VideoError> {
         // Let WGC deliver slightly faster than the target so pacing never
         // starves; "source" rate lifts the compositor's default cap.
+        cfg.frame_rate = cfg.gpu_budget.initial_rate(cfg.frame_rate);
         let min_interval = match cfg.frame_rate.fixed() {
             Some(f) => 10_000_000 / i64::from(f) * 9 / 10,
             None => 20_000, // 2 ms
@@ -383,21 +419,40 @@ impl Worker {
         let capturer = Capturer::start(&gpu, cfg.source, cfg.capture_cursor, Some(min_interval))?;
         let crop = cfg.crop.filter(|c| c.valid());
         let shared = source_rect(capturer.source_size, crop);
-        let out_size = encode_size((shared.w, shared.h), cfg.resolution);
-        let fps = cfg.frame_rate.fixed().unwrap_or(60);
-        let encoder = match H264Encoder::new(&gpu, out_size.0, out_size.1, fps, main_rate(cfg), cfg.encoder, cfg.codec)
-        {
-            Ok(e) => e,
-            // A newer codec the driver turns down: H.264 always works, and
-            // the active codec tells everyone what is really being sent.
-            Err(e) if cfg.codec != orbit_core::VideoCodec::H264 => {
-                tracing::warn!(error = %e, codec = ?cfg.codec, "encoder refused this codec; using H.264");
-                cfg.codec = orbit_core::VideoCodec::H264;
-                H264Encoder::new(&gpu, out_size.0, out_size.1, fps, main_rate(cfg), cfg.encoder, cfg.codec)?
+        // Prefer the requested quality; progressively lower the cost only
+        // when a driver rejects initialization (no permanent preference edits).
+        let candidates = crate::compatibility_modes(cfg.codec, cfg.resolution, cfg.frame_rate, cfg.bitrate.kbps());
+        let requested = candidates[0];
+        let mut tried = Vec::new();
+        let mut selected = None;
+        let mut last_error = VideoError::NoEncoder;
+        for (codec, resolution, frame_rate, kbps) in candidates {
+            let size = encode_size((shared.w, shared.h), resolution);
+            let fps = frame_rate.fixed().unwrap_or(60);
+            let identity = (codec, size, fps, kbps);
+            if tried.contains(&identity) {
+                continue;
             }
-            Err(e) => return Err(e),
-        };
-        let ring = (0..RING).map(|_| gpu.encoder_surface(out_size.0, out_size.1)).collect::<Result<Vec<_>, _>>()?;
+            tried.push(identity);
+            cfg.codec = codec;
+            cfg.resolution = resolution;
+            cfg.frame_rate = frame_rate;
+            cfg.bitrate = VideoBitrate::from_kbps(kbps).expect("validated bitrate");
+            match H264Encoder::new(&gpu, size.0, size.1, fps, main_rate(cfg), cfg.encoder, codec) {
+                Ok(encoder) => {
+                    match (0..RING).map(|_| gpu.encoder_surface(size.0, size.1)).collect::<Result<Vec<_>, _>>() {
+                        Ok(ring) => {
+                            selected = Some((encoder, ring, size, fps));
+                            break;
+                        }
+                        Err(e) => last_error = e.into(),
+                    }
+                }
+                Err(e) => last_error = e,
+            }
+            tracing::warn!(error = %last_error, ?codec, ?size, fps, kbps, "trying a compatible encoder mode");
+        }
+        let (encoder, ring, out_size, fps) = selected.ok_or(last_error)?;
         let probe = ContentProbe::new(&gpu).ok();
         let preview = cfg.preview.clone().map(|(viewport, sink)| Preview {
             viewport,
@@ -409,8 +464,15 @@ impl Worker {
             last: Instant::now(),
             every: Duration::from_nanos(1_000_000_000 / u64::from(cfg.preview_fps.clamp(1, 30))),
         });
-        let active =
-            ActiveVideo { width: out_size.0, height: out_size.1, fps, encoder: encoder.info.clone(), codec: cfg.codec };
+        let active = ActiveVideo {
+            compatibility_fallback: requested != (cfg.codec, cfg.resolution, cfg.frame_rate, cfg.bitrate.kbps()),
+            bitrate_kbps: cfg.bitrate.kbps(),
+            width: out_size.0,
+            height: out_size.1,
+            fps,
+            encoder: encoder.info.clone(),
+            codec: cfg.codec,
+        };
         Ok(Self {
             gpu,
             capturer,
@@ -667,11 +729,14 @@ impl Worker {
             FrameRate::Source => Duration::ZERO,
             _ => Duration::from_nanos(1_000_000_000 / u64::from(self.fps)) * 85 / 100,
         };
+        let mut pacer = crate::pacing::AdaptivePacer::new(self.fps);
+        let adaptive = cfg.gpu_budget == orbit_core::GpuBudget::Adaptive;
         let base = cfg.clock_base_100ns;
         let mut packets: Vec<EncodedPacket> = Vec::new();
         let mut seq = 0u64;
         let mut pending: Option<orbit_capture::CapturedFrame> = None;
         let mut pending_key = true;
+        let mut main_needs_key = true;
         let mut last_key = Instant::now() - MIN_KEYFRAME_GAP;
         let mut last_encode = Instant::now() - Duration::from_secs(1);
         let mut last_pts = i64::MIN;
@@ -679,6 +744,7 @@ impl Worker {
         // Set on submit, cleared by any output: detects a hung encoder without
         // confusing it with a static screen (which submits nothing).
         let mut awaiting_output = false;
+        let mut waiting_input: Option<Instant> = None;
         let mut last_probe = Instant::now();
         let mut protected = false;
         let mut stats = VideoStats::default();
@@ -690,6 +756,9 @@ impl Worker {
         let mut lite_idle: Option<Instant> = None;
         // Lite viewers exist but no lite encoder: they get the main frames.
         let mut lite_fallback = false;
+        let mut lite_on = false;
+        let mut lite_needs_key = true;
+        let mut lite_seq = 0u64;
         // Somebody receives the main encode (otherwise it idles).
         let mut main_on = false;
         // Text mode passes left to sharpen the image the screen settled on.
@@ -711,16 +780,26 @@ impl Worker {
                 bytes += p.data.len() as u64;
                 latency_sum += p.latency_ms;
                 keys += u32::from(p.keyframe);
+                if main_needs_key && !p.keyframe {
+                    continue;
+                }
+                let discontinuity = main_needs_key;
+                main_needs_key = false;
                 let frame = EncodedVideoFrame {
                     epoch: cfg.epoch,
                     seq,
                     pts_us: p.pts_100ns.max(0) / 10,
                     keyframe: p.keyframe,
-                    discontinuity: false,
+                    discontinuity,
                     data: Bytes::from(p.data),
                 };
-                if lite_fallback {
-                    sink(Tier::Lite, frame.clone());
+                if lite_fallback && (!lite_needs_key || frame.keyframe) {
+                    let mut light = frame.clone();
+                    light.seq = lite_seq;
+                    light.discontinuity = lite_needs_key;
+                    lite_needs_key = false;
+                    lite_seq = lite_seq.wrapping_add(1);
+                    sink(Tier::Lite, light);
                 }
                 sink(Tier::Main, frame);
                 seq += 1;
@@ -731,11 +810,25 @@ impl Worker {
                 lite_check = Instant::now();
                 let d = demand();
                 self.manage_lite(cfg, d.lite_kbps, &mut lite_idle);
+                let wanted = d.lite_kbps.is_some();
+                if wanted && !lite_on {
+                    if let Some(l) = self.lite.as_mut() {
+                        l.pending_key = true;
+                    }
+                    lite_needs_key = true;
+                }
+                lite_on = wanted;
                 if self.retune_main(d.main_kbps, cfg) {
                     pending_key = true;
+                    main_needs_key = true;
                     awaiting_output = false;
                 }
-                lite_fallback = d.lite_kbps.is_some() && self.lite.is_none();
+                let fallback = d.lite_kbps.is_some() && self.lite.as_ref().is_none_or(|l| l.seq == 0);
+                if fallback && !lite_fallback {
+                    pending_key = true;
+                    lite_needs_key = true;
+                }
+                lite_fallback = fallback;
                 let need_main = d.main_kbps.is_some() || lite_fallback;
                 if need_main && !main_on {
                     pending_key = true; // resuming: start with a keyframe
@@ -754,24 +847,43 @@ impl Worker {
                     l.encoded += 1;
                     l.keys += u32::from(p.keyframe);
                     l.bytes += p.data.len() as u64;
+                    // Until the new light encoder delivers a real keyframe,
+                    // forward main frames only. Never interleave two encoders
+                    // in a single decoder's reference-picture history.
+                    if !lite_on || ((l.seq == 0 || lite_needs_key) && !p.keyframe) {
+                        continue;
+                    }
+                    let switched = l.seq == 0 || lite_fallback || lite_needs_key;
+                    lite_needs_key = false;
+                    lite_fallback = false;
                     sink(
                         Tier::Lite,
                         EncodedVideoFrame {
                             epoch: cfg.epoch,
-                            seq: l.seq,
+                            seq: lite_seq,
                             pts_us: p.pts_100ns.max(0) / 10,
                             keyframe: p.keyframe,
-                            discontinuity: false,
+                            discontinuity: switched,
                             data: Bytes::from(p.data),
                         },
                     );
+                    lite_seq = lite_seq.wrapping_add(1);
                     l.seq += 1;
                 }
-                if l.awaiting_since.is_some_and(|t| t.elapsed() > STALL_AFTER) {
+                if l.awaiting_since.is_some_and(|t| t.elapsed() > STALL_AFTER)
+                    || (lite_on
+                        && l.pending_key
+                        && l.last_surface.is_none()
+                        && l.created.elapsed() > STALL_AFTER
+                        && !l.encoder.can_accept())
+                {
                     lite_failed = true;
                 }
-                if keyframe_wanted(Tier::Lite) {
+                if lite_on && keyframe_wanted(Tier::Lite) {
                     l.pending_key = true;
+                    if lite_fallback {
+                        pending_key = true;
+                    }
                 }
             } else if lite_fallback && keyframe_wanted(Tier::Lite) {
                 pending_key = true;
@@ -781,6 +893,8 @@ impl Worker {
                 self.lite = None;
                 self.lite_failed_at = Some(Instant::now());
                 lite_fallback = true;
+                lite_needs_key = true;
+                pending_key = true;
             }
 
             if self.capturer.is_closed() {
@@ -788,12 +902,34 @@ impl Worker {
                 return;
             }
 
+            // Avoid full-rate conversions when nobody receives the main
+            // encode. Keep a recent surface for an immediate join/keyframe;
+            // preview and light viewers retain their own requested cadence.
+            let effective_gap = if main_on {
+                if adaptive && pacer.limit() > 0 {
+                    Duration::from_nanos(1_000_000_000 / u64::from(pacer.limit())) * 85 / 100
+                } else {
+                    min_gap
+                }
+            } else {
+                let lite_fps = if lite_on { self.lite.as_ref().map_or(0, |l| l.fps) } else { 0 };
+                let preview_fps = self
+                    .preview
+                    .as_ref()
+                    .filter(|p| {
+                        let (w, h) = p.viewport.get();
+                        w > 2 && h > 2
+                    })
+                    .map_or(0, |_| cfg.preview_fps.clamp(1, 30));
+                let fps = lite_fps.max(preview_fps).max(10).min(self.fps.max(1));
+                Duration::from_nanos(1_000_000_000 / u64::from(fps)) * 85 / 100
+            };
             // 2. Newest captured frame replaces any older pending one.
             match self.capturer.latest() {
                 Ok(Some(f)) => {
                     busy = true;
                     captured += 1;
-                    let due = last_encode.elapsed() >= min_gap;
+                    let due = last_encode.elapsed() >= effective_gap;
                     if pending.replace(f).is_some() && due {
                         dropped += 1; // was due but the encoder could not take it
                     }
@@ -809,11 +945,11 @@ impl Worker {
                 pending_key = true;
             }
             let key_now = pending_key && last_key.elapsed() >= MIN_KEYFRAME_GAP;
-            let due = last_encode.elapsed() >= min_gap;
+            let due = last_encode.elapsed() >= effective_gap;
 
             // 3. Encode when due (the main encode only if somebody receives it;
             //    the light one, preview and probe always see the frame).
-            if due && (!main_on || self.encoder.can_accept()) {
+            if due && (if main_on { self.encoder.can_accept() } else { !self.encoder.has_inflight() }) {
                 if let Some(frame) = pending.take() {
                     busy = true;
                     let pts = (frame.time_100ns - base).max(last_pts + 1);
@@ -855,11 +991,13 @@ impl Worker {
                             events(PipelineEvent::ProtectedContentSuspected(black));
                         }
                     }
-                    if let Err(e) = self.lite_frame(&frame, pts) {
+                    if lite_on && let Err(e) = self.lite_frame(&frame, pts) {
                         tracing::warn!(error = %e, "light quality encode failed");
                         self.lite = None;
                         self.lite_failed_at = Some(Instant::now());
                         lite_fallback = true;
+                        lite_needs_key = true;
+                        pending_key = true;
                     }
                     if let Err(e) = self.preview(&frame) {
                         tracing::debug!(error = %e, "preview failed");
@@ -874,6 +1012,10 @@ impl Worker {
                     let pts = (qpc_100ns() - base).max(last_pts + 1);
                     last_pts = pts;
                     if self.encoder.submit(&surface, pts, true).is_ok() {
+                        if !awaiting_output {
+                            awaiting_output = true;
+                            last_output = Instant::now();
+                        }
                         pending_key = false;
                         last_key = Instant::now();
                         last_encode = Instant::now();
@@ -905,7 +1047,8 @@ impl Worker {
             }
 
             // Static screen but a lite viewer needs a keyframe.
-            if let Some(l) = self.lite.as_mut()
+            if lite_on
+                && let Some(l) = self.lite.as_mut()
                 && l.key_now()
                 && l.encoder.can_accept()
                 && let Some(idx) = l.last_surface
@@ -914,7 +1057,20 @@ impl Worker {
                 let _ = l.submit(idx, pts, true);
             }
 
-            if awaiting_output && last_output.elapsed() > STALL_AFTER {
+            // An async MFT can hang before issuing its first NeedInput event.
+            // It then never submits a frame, so the output watchdog alone
+            // would leave remote viewers waiting forever.
+            if main_on
+                && (pending.is_some() || (pending_key && self.last_surface.is_some()))
+                && !self.encoder.can_accept()
+            {
+                waiting_input.get_or_insert_with(Instant::now);
+            } else {
+                waiting_input = None;
+            }
+            if (awaiting_output && last_output.elapsed() > STALL_AFTER)
+                || waiting_input.is_some_and(|t| t.elapsed() > STALL_AFTER)
+            {
                 events(PipelineEvent::Failed("o codificador parou de responder".into()));
                 return;
             }
@@ -923,7 +1079,15 @@ impl Worker {
             let el = stats_at.elapsed();
             if el >= Duration::from_secs(1) {
                 let s = el.as_secs_f32();
+                if adaptive && main_on && encoded > 0 {
+                    let before = pacer.limit();
+                    pacer.observe(captured as f32 / s, encoded as f32 / s, latency_sum / encoded as f32, dropped);
+                    if before != pacer.limit() {
+                        tracing::info!(previous = before, fps_limit = pacer.limit(), "adaptive local GPU pacing");
+                    }
+                }
                 stats = VideoStats {
+                    local_fps_limit: if adaptive { pacer.limit() } else { 0 },
                     capture_fps: captured as f32 / s,
                     encode_fps: encoded as f32 / s,
                     // Idle main encode reports no latency rather than its last one.
@@ -971,6 +1135,7 @@ impl Worker {
                     self.main_dynamic = false;
                     if self.rebuild_main(cfg) {
                         pending_key = true;
+                        main_needs_key = true;
                         awaiting_output = false;
                     }
                 }

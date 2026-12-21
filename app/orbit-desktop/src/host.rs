@@ -137,8 +137,12 @@ pub fn quick(app: &mut App) {
         video: forms::video_from_config(c),
         cursor: c.video.capture_cursor,
         // Per-app capture needs apps; Windows 10 sends the PC's sound.
-        audio: c.audio.share_audio && (!orbit_audio::process_loopback_supported() || !c.audio.apps.is_empty()),
+        audio: c.audio.share_audio
+            && (!orbit_audio::process_loopback_supported() || c.audio.automatic_apps || !c.audio.apps.is_empty()),
+        automatic_audio: c.audio.automatic_apps,
         apps: c.audio.apps.clone(),
+        excluded_apps: c.audio.excluded_apps.clone(),
+        app_gains: c.audio.app_gains.clone(),
         device: c.audio.system_device.clone(),
         crop: last.crop.filter(|_| matches!(source.id, orbit_capture::SourceId::Monitor(_))),
     };
@@ -524,10 +528,16 @@ fn on_host_event(app: &mut App, e: HostEvent) {
             });
         }
         HostEvent::StreamStarted { stream, name, info } => {
-            sounds.play(SoundKind::Share);
+            let new = !h.stage.screens.contains_key(&stream);
+            if new {
+                sounds.play(SoundKind::Share);
+            }
             let shown = h.stage.screen_started(gpu.as_ref(), stream, stage::Screen { name: name.clone(), info });
             h.stage.apply();
             stage::apply_remembered_volume(app, stream, &name);
+            if new {
+                app.notify_stream_started(&name);
+            }
             if !shown {
                 app.toast(tr!("{} começou a compartilhar a tela · veja em Telas", name));
             }

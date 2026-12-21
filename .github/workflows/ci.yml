@@ -1,4 +1,4 @@
-# Checks every pull request and every push to main on Windows, the only platform Orbit runs on: formatting, clippy and a release build.
+# Checks every pull request and every push to main on Windows, the only platform Orbit runs on: formatting, clippy, regression tests and a release build.
 name: CI
 
 on:
@@ -23,5 +23,6 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo build -p orbit-desktop --release
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build -p orbit-desktop --release --locked

@@ -142,3 +142,51 @@ pub fn has_nal(data: &[u8], nal_type: u8, hevc: bool) -> bool {
     }
     false
 }
+
+/// Returns the complete Annex B NAL including its start code.
+pub fn annexb_nal(data: &[u8], kind: u8, hevc: bool) -> Option<&[u8]> {
+    fn start(data: &[u8], at: usize) -> Option<(usize, usize)> {
+        (at..data.len().saturating_sub(2)).find_map(|i| {
+            if data[i..].starts_with(&[0, 0, 0, 1]) {
+                Some((i, i + 4))
+            } else if data[i..].starts_with(&[0, 0, 1]) {
+                Some((i, i + 3))
+            } else {
+                None
+            }
+        })
+    }
+    let mut at = 0;
+    while let Some((begin, header)) = start(data, at) {
+        let byte = *data.get(header)?;
+        let end = start(data, header + 1).map_or(data.len(), |(i, _)| i);
+        let ty = if hevc { (byte >> 1) & 63 } else { byte & 31 };
+        if ty == kind {
+            return Some(&data[begin..end]);
+        }
+        at = end;
+    }
+    None
+}
+
+#[cfg(test)]
+mod nal_tests {
+    use super::*;
+
+    #[test]
+    fn annexb_extracts_mixed_start_codes_and_keeps_parameters() {
+        let bytes = [0, 0, 0, 1, 0x67, 0x42, 0, 0, 1, 0x68, 0xce, 0, 0, 1, 0x65, 0x12];
+        assert_eq!(annexb_nal(&bytes, 7, false), Some(&bytes[..6]));
+        assert_eq!(annexb_nal(&bytes, 8, false), Some(&bytes[6..11]));
+        assert!(has_nal(&bytes, 5, false));
+        assert!(annexb_nal(&[0, 0, 1], 7, false).is_none());
+    }
+
+    #[test]
+    fn hevc_parameter_types_are_not_h264_types() {
+        let bytes = [0, 0, 1, 64, 1, 0, 0, 1, 66, 1, 0, 0, 1, 68, 1];
+        assert_eq!(annexb_nal(&bytes, 32, true), Some(&bytes[..5]));
+        assert_eq!(annexb_nal(&bytes, 33, true), Some(&bytes[5..10]));
+        assert_eq!(annexb_nal(&bytes, 34, true), Some(&bytes[10..]));
+    }
+}

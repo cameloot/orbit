@@ -17,7 +17,8 @@ use windows::core::{HRESULT, Interface, implement};
 
 use super::common::{AudioThread, float_stereo_48k};
 use super::sessions::{
-    app_roots, communication_on_device, is_default_render, process_loopback_supported, process_table, render_device,
+    audio_session_pids, communication_on_device, is_default_render, process_loopback_supported, process_table,
+    render_device,
 };
 use crate::codec::ContentEncoder;
 use crate::mixer::{SourceFifo, TICKS_PER_SEC, frames_to_ticks, soft_clip};
@@ -25,7 +26,7 @@ use crate::{AudioCaptureConfig, AudioError, AudioStats, is_communication_app};
 
 /// Mixer runs this far behind real time so every source has delivered.
 const SLACK_TICKS: i64 = 200_000; // 20 ms
-const RESCAN_EVERY: Duration = Duration::from_secs(2);
+const RESCAN_EVERY: Duration = Duration::from_secs(1);
 
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Completion {
@@ -52,6 +53,7 @@ struct Source {
     event: HANDLE,
     fifo: SourceFifo,
     delivered: bool,
+    gain: f32,
     /// Device format when Windows couldn't convert to 48 kHz stereo itself.
     conv: Option<Converter>,
 }
@@ -148,7 +150,7 @@ fn activate_system(id: Option<&str>) -> Result<Source, AudioError> {
         client.SetEventHandle(event)?;
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
-        Ok(Source { pid: 0, client, capture, event, fifo: SourceFifo::default(), delivered: false, conv })
+        Ok(Source { pid: 0, client, capture, event, fifo: SourceFifo::default(), delivered: false, gain: 1.0, conv })
     }
 }
 
@@ -235,7 +237,7 @@ fn activate(pid: u32) -> Result<Source, AudioError> {
         client.SetEventHandle(event)?;
         let capture: IAudioCaptureClient = client.GetService()?;
         client.Start()?;
-        Ok(Source { pid, client, capture, event, fifo: SourceFifo::default(), delivered: false, conv: None })
+        Ok(Source { pid, client, capture, event, fifo: SourceFifo::default(), delivered: false, gain: 1.0, conv: None })
     }
 }
 
@@ -284,15 +286,10 @@ impl AudioCapture {
                 }
                 // Orbit itself (room audio, notification sounds) is never a source.
                 let me = std::process::id();
-                let roots = |table: &_| {
-                    apps.iter().flat_map(|a| app_roots(a, table)).filter(|pid| *pid != me).collect::<Vec<_>>()
-                };
-                for pid in if system { Vec::new() } else { roots(&process_table()) } {
-                    match activate(pid) {
-                        Ok(s) => sources.push(s),
-                        Err(e) => tracing::warn!(pid, error = %e, "process loopback activation failed"),
-                    }
-                }
+                // Discovery and activation occur on the capture thread after
+                // readiness, never blocking the room on an empty selection.
+                let automatic = cfg.automatic_apps;
+                let mut failed = std::collections::HashMap::<u32, Instant>::new();
                 let mut encoder = match ContentEncoder::new(cfg.bitrate_kbps) {
                     Ok(e) => e,
                     Err(e) => {
@@ -309,7 +306,7 @@ impl AudioCapture {
                 let mut next_start = qpc_100ns() - base - SLACK_TICKS;
                 let mut mix = vec![0f32; frame * 2];
                 let mut seq = 0u32;
-                let mut last_scan = Instant::now();
+                let mut last_scan = Instant::now() - RESCAN_EVERY;
                 let (mut bytes, mut peak, mut stats_at) = (0u64, 0f32, Instant::now());
 
                 while !stop2.load(Ordering::Relaxed) {
@@ -358,22 +355,59 @@ impl AudioCapture {
                     } else if last_scan.elapsed() >= RESCAN_EVERY {
                         last_scan = Instant::now();
                         let table = process_table();
-                        for pid in roots(&table) {
-                            if !sources.iter().any(|s| s.pid == pid)
-                                && let Ok(s) = activate(pid)
-                            {
-                                tracing::info!(pid, "audio source added");
-                                sources.push(s);
+                        let sessions = if automatic { audio_session_pids().unwrap_or_default() } else { Vec::new() };
+                        let roots = crate::routing::capture_roots(
+                            &table,
+                            &sessions,
+                            if automatic { None } else { Some(apps.as_slice()) },
+                            &cfg.excluded_apps,
+                            me,
+                        );
+                        // Remove stale or newly blocked trees before mixing.
+                        sources.retain(|s| roots.contains(&s.pid));
+                        failed.retain(|pid, at| roots.contains(pid) && at.elapsed() < Duration::from_secs(10));
+                        // At most one activation per scan, and avoid hammering
+                        // a broken driver or repeatedly failing process.
+                        if let Some(pid) = roots
+                            .into_iter()
+                            .find(|pid| !failed.contains_key(pid) && !sources.iter().any(|s| s.pid == *pid))
+                        {
+                            match activate(pid) {
+                                Ok(mut s) => {
+                                    if let Some((name, _)) = table.get(&pid) {
+                                        s.gain = f32::from(
+                                            cfg.app_gains
+                                                .get(&name.to_ascii_lowercase())
+                                                .copied()
+                                                .unwrap_or(100)
+                                                .min(100),
+                                        ) / 100.0;
+                                    }
+                                    tracing::info!(pid, "audio source added");
+                                    sources.push(s);
+                                }
+                                Err(e) => {
+                                    tracing::debug!(pid, error = %e, "audio source unavailable");
+                                    failed.insert(pid, Instant::now());
+                                }
                             }
                         }
                     }
 
                     // Cut frames on the shared timeline (silence when idle).
                     let now = qpc_100ns() - base;
+                    // After suspension or a stalled audio thread, do not emit
+                    // seconds of obsolete audio in a tight catch-up loop.
+                    if now - next_start > TICKS_PER_SEC {
+                        let fresh = now - SLACK_TICKS - frame_ticks;
+                        let skipped = (fresh - next_start).max(0) / frame_ticks;
+                        seq = seq.wrapping_add(skipped as u32);
+                        next_start = fresh;
+                    }
                     while now >= next_start + frame_ticks + SLACK_TICKS {
                         mix.iter_mut().for_each(|s| *s = 0.0);
                         for s in sources.iter_mut() {
-                            s.delivered |= s.fifo.mix_into(next_start, &mut mix);
+                            s.delivered |= s.fifo.mix_into(next_start, &mut mix, s.gain);
                         }
                         // A conversation on the same device must never go out.
                         if blocked {
@@ -394,9 +428,6 @@ impl AudioCapture {
                             Err(e) => tracing::warn!(error = %e, "opus encode failed"),
                         }
                         next_start += frame_ticks;
-                    }
-                    if now - next_start > TICKS_PER_SEC {
-                        next_start = now - SLACK_TICKS; // resync after a stall
                     }
 
                     let el = stats_at.elapsed();

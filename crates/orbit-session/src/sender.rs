@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use orbit_core::{EncodedVideoFrame, Tier};
-use orbit_network::write_video_frame;
+use orbit_network::{FramingError, write_video_frame};
 use tokio::sync::{mpsc, watch};
 
 use crate::link::Link;
@@ -134,6 +134,7 @@ pub async fn run_sender(
             }
         } else if soft && !frame.keyframe {
             l.dropping = true;
+            l.resync = true;
             dropped.fetch_add(1, Ordering::Relaxed);
             lock_link(&link).skipped();
             need_keyframe(stream, tier);
@@ -171,6 +172,14 @@ pub async fn run_sender(
                         }
                     }
                 });
+            }
+            Err(FramingError::TooLarge | FramingError::Malformed) => {
+                // A single invalid local access unit must not kill the sender.
+                flow.abandon(&link);
+                dropped.fetch_add(1, Ordering::Relaxed);
+                for l in lanes.values() {
+                    need_keyframe(l.stream, l.tier);
+                }
             }
             Err(_) => break,
         }

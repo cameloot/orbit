@@ -3,7 +3,8 @@
 
 use orbit_config::{AppConfig, ConfigError, InviteLifetime, LatencyMode, NetworkConfig, ValidationError};
 use orbit_core::{
-    AudioBitrate, DisplayName, DisplayNameError, EncoderPreference, FrameRate, Resolution, StreamProfile, VideoBitrate,
+    AudioBitrate, DisplayName, DisplayNameError, EncoderPreference, FrameRate, GpuBudget, Resolution, StreamProfile,
+    VideoBitrate,
 };
 
 /// Segmented-control index meaning "custom bitrate".
@@ -15,6 +16,7 @@ pub struct VideoForm {
     pub bitrate: i32,
     pub custom_mbps: String,
     pub profile: i32,
+    pub gpu_budget: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -23,6 +25,7 @@ pub struct VideoChoice {
     pub frame_rate: FrameRate,
     pub bitrate: VideoBitrate,
     pub profile: StreamProfile,
+    pub gpu_budget: GpuBudget,
     pub text: bool,
 }
 
@@ -49,6 +52,7 @@ pub fn video_to_form(v: VideoChoice) -> VideoForm {
         bitrate,
         custom_mbps,
         profile: if v.text { TEXT_PROFILE_INDEX } else { index_of(&StreamProfile::ALL, &v.profile) },
+        gpu_budget: index_of(&GpuBudget::ALL, &v.gpu_budget),
     }
 }
 
@@ -74,17 +78,38 @@ pub fn video_from_form(form: &VideoForm) -> Result<VideoChoice, String> {
     let text = form.profile == TEXT_PROFILE_INDEX;
     let profile =
         if text { StreamProfile::Quality } else { pick(&StreamProfile::ALL, form.profile).unwrap_or_default() };
-    Ok(VideoChoice { resolution, frame_rate, bitrate, profile, text })
+    Ok(VideoChoice {
+        resolution,
+        frame_rate,
+        bitrate,
+        profile,
+        text,
+        gpu_budget: pick(&GpuBudget::ALL, form.gpu_budget).unwrap_or_default(),
+    })
 }
 
 pub fn video_from_config(c: &AppConfig) -> VideoChoice {
+    video_from_settings(&c.video)
+}
+
+pub fn video_from_settings(v: &orbit_config::VideoConfig) -> VideoChoice {
     VideoChoice {
-        resolution: c.video.resolution,
-        frame_rate: c.video.frame_rate,
-        bitrate: c.video.bitrate_kbps,
-        profile: c.video.profile,
-        text: c.video.text_mode,
+        resolution: v.resolution,
+        frame_rate: v.frame_rate,
+        bitrate: v.bitrate_kbps,
+        profile: v.profile,
+        gpu_budget: v.gpu_budget,
+        text: v.text_mode,
     }
+}
+
+pub fn write_video_settings(target: &mut orbit_config::VideoConfig, v: VideoChoice) {
+    target.resolution = v.resolution;
+    target.frame_rate = v.frame_rate;
+    target.bitrate_kbps = v.bitrate;
+    target.profile = v.profile;
+    target.gpu_budget = v.gpu_budget;
+    target.text_mode = v.text;
 }
 
 pub fn parse_display_name(raw: &str) -> Result<DisplayName, String> {
@@ -99,6 +124,7 @@ pub struct SettingsForm {
     pub video: VideoForm,
     pub encoder: i32,
     pub share_audio: bool,
+    pub automatic_audio: bool,
     pub audio_bitrate: i32,
     pub port: String,
     pub max_viewers: String,
@@ -111,6 +137,7 @@ pub struct SettingsForm {
     /// 0 = automatic (HEVC when possible), 1 = always H.264.
     pub codec: i32,
     pub close_to_tray: bool,
+    pub skip_leave_confirmation: bool,
     pub internet_option: bool,
     pub balance: bool,
     pub keep_awake: bool,
@@ -125,6 +152,7 @@ pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
         video: video_to_form(video_from_config(config)),
         encoder: index_of(&EncoderPreference::ALL, &config.video.encoder),
         share_audio: config.audio.share_audio,
+        automatic_audio: config.audio.automatic_apps,
         audio_bitrate: config.audio.bitrate_kbps.preset_index().map_or(-1, |i| i as i32),
         port: config.network.port.to_string(),
         max_viewers: config.network.max_viewers.to_string(),
@@ -140,6 +168,7 @@ pub fn settings_to_form(config: &AppConfig) -> SettingsForm {
             orbit_core::CodecPreference::H264 => 2,
         },
         close_to_tray: config.ui.close_to_tray,
+        skip_leave_confirmation: config.ui.skip_leave_confirmation,
         internet_option: config.network.internet_option,
         balance: config.playback.balance,
         keep_awake: config.playback.keep_awake,
@@ -158,9 +187,11 @@ pub fn settings_from_form(base: &AppConfig, form: &SettingsForm) -> Result<AppCo
     cfg.video.frame_rate = video.frame_rate;
     cfg.video.bitrate_kbps = video.bitrate;
     cfg.video.profile = video.profile;
+    cfg.video.gpu_budget = video.gpu_budget;
     cfg.video.text_mode = video.text;
     cfg.video.encoder = pick(&EncoderPreference::ALL, form.encoder).unwrap_or_default();
     cfg.audio.share_audio = form.share_audio;
+    cfg.audio.automatic_apps = form.automatic_audio;
     if let Some(b) = pick(&AudioBitrate::PRESETS, form.audio_bitrate) {
         cfg.audio.bitrate_kbps = b;
     }
@@ -180,6 +211,7 @@ pub fn settings_from_form(base: &AppConfig, form: &SettingsForm) -> Result<AppCo
         _ => orbit_core::CodecPreference::Auto,
     };
     cfg.ui.close_to_tray = form.close_to_tray;
+    cfg.ui.skip_leave_confirmation = form.skip_leave_confirmation;
     cfg.network.internet_option = form.internet_option;
     cfg.playback.balance = form.balance;
     cfg.playback.keep_awake = form.keep_awake;

@@ -9,10 +9,14 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_PLAYBACK_RETRIES: u8 = 2;
+static WATCH_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 use orbit_audio::{AudioPlayback, PlaybackAudioStats};
 use orbit_config::LatencyMode;
@@ -81,8 +85,13 @@ impl FramePool {
     /// Latest-wins hand-off of filled frames to tile `id` on the UI thread:
     /// if the UI is still busy with the previous frame, the newer one
     /// replaces it. `accept` can still refuse the frame there.
-    pub fn sink(&self, id: i32, accept: fn(&mut App) -> bool) -> Arc<orbit_video::PreviewFn> {
+    pub fn sink(
+        &self,
+        id: i32,
+        accept: impl Fn(&mut App) -> bool + Send + Sync + 'static,
+    ) -> Arc<orbit_video::PreviewFn> {
         let pool = self.clone();
+        let accept = Arc::new(accept);
         let slot: Arc<Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>> = Arc::new(Mutex::new(None));
         Arc::new(move |w, h, fill| {
             let mut buf = pool.take(w, h);
@@ -94,6 +103,7 @@ impl FramePool {
                 Some(skipped) => pool.give(skipped),
                 None => {
                     let slot = slot.clone();
+                    let accept = accept.clone();
                     post(move |app| {
                         let frame = slot.lock().ok().and_then(|mut s| s.take());
                         if let Some(b) = frame
@@ -123,6 +133,13 @@ struct Watched {
     stats: PlaybackStats,
     audio_stats: PlaybackAudioStats,
     decoder: String,
+    generation: u64,
+    started: Instant,
+    received_frame: bool,
+    requested_key: bool,
+    retries: u8,
+    failed: bool,
+    terminal: bool,
 }
 
 pub type KeyframeFn = Arc<dyn Fn(u32) + Send + Sync>;
@@ -235,12 +252,45 @@ impl Stage {
         self.apply();
     }
 
+    pub fn set_latency(&mut self, gpu: &GpuDevice, latency: LatencyMode) {
+        if self.latency == latency {
+            return;
+        }
+        self.latency = latency;
+        let ids: Vec<u32> = self.watched.keys().copied().collect();
+        for id in ids {
+            self.retry_playback(gpu, id, 0);
+        }
+        self.apply();
+    }
+
+    /// Give recovered subscriptions a fresh first-frame deadline and keyframe.
+    pub fn reconnected(&mut self) {
+        for (&id, w) in &mut self.watched {
+            w.started = Instant::now();
+            w.received_frame = false;
+            w.requested_key = true;
+            w.retries = 0;
+            w.terminal = false;
+            (self.keyframe)(id);
+        }
+        self.apply();
+    }
+
     /// Stops (or resumes) drawing video while the window is not visible.
     pub fn set_suspended(&mut self, on: bool) {
         if self.suspended == on {
             return;
         }
         self.suspended = on;
+        if !on {
+            for w in self.watched.values_mut() {
+                if !w.received_frame {
+                    w.started = Instant::now();
+                    w.requested_key = false;
+                }
+            }
+        }
         let ids: Vec<i32> = self.order.clone();
         for id in ids {
             let (w, h) = if on { (2, 2) } else { self.sizes.get(&id).copied().unwrap_or((0, 0)) };
@@ -255,6 +305,9 @@ impl Stage {
 
     /// Room volume: scales every screen's own volume.
     pub fn set_volume(&mut self, v: f32) {
+        if !v.is_finite() {
+            return;
+        }
         self.master = v.clamp(0.0, 1.0);
         for (s, w) in &self.watched {
             w.volume.store(orbit_audio::volume_bits(self.master * self.own_volume(*s)), Ordering::Relaxed);
@@ -267,6 +320,9 @@ impl Stage {
 
     /// One screen's own volume. Muting (0) stops receiving its audio.
     pub fn set_tile_volume(&mut self, stream: u32, v: f32) {
+        if !v.is_finite() {
+            return;
+        }
         let v = v.clamp(0.0, 1.0);
         let was_on = self.own_volume(stream) > MUTED;
         self.tile_volume.insert(stream, v);
@@ -393,7 +449,12 @@ impl Stage {
         let clock = Arc::new(PlayoutClock::with_video_delay(Duration::from_millis(u64::from(self.latency.video_ms()))));
         let viewport = Arc::new(ViewportSize::default());
         let pool = FramePool::default();
-        let sink = pool.sink(stream as i32, |_| true);
+        let generation = WATCH_GENERATION.fetch_add(1, Ordering::Relaxed);
+        let sink = pool.sink(stream as i32, move |app| {
+            stage_mut(app)
+                .and_then(|stage| stage.watched.get(&stream))
+                .is_some_and(|w| w.generation == generation && !w.failed && !w.terminal)
+        });
         let present = Box::new(move |w: u32, h: u32, fill: &mut dyn FnMut(&mut [u8]) -> bool| sink(w, h, fill));
         let kf = self.keyframe.clone();
         let volume = Arc::new(AtomicU32::new(orbit_audio::volume_bits(self.master * self.own_volume(stream))));
@@ -404,7 +465,7 @@ impl Stage {
             viewport.clone(),
             present,
             Box::new(move || kf(stream)),
-            Arc::new(move |e: PlaybackEvent| post(move |app| on_playback(app, stream, e))),
+            Arc::new(move |e: PlaybackEvent| post(move |app| on_playback(app, stream, generation, e))),
             self.screens.get(&stream).map(|s| s.info.codec).unwrap_or(orbit_core::VideoCodec::H264),
         );
         self.watched.insert(
@@ -419,6 +480,13 @@ impl Stage {
                 stats: PlaybackStats::default(),
                 audio_stats: PlaybackAudioStats::default(),
                 decoder: String::new(),
+                generation,
+                started: Instant::now(),
+                received_frame: false,
+                requested_key: false,
+                retries: 0,
+                failed: false,
+                terminal: false,
             },
         );
         self.order.push(stream as i32);
@@ -427,19 +495,16 @@ impl Stage {
         }
     }
 
-    /// After a GPU reset: every decoder starts again on the new device,
-    /// keeping the layout.
-    pub fn restart_playback(&mut self, gpu: &GpuDevice) {
+    fn retry_playback(&mut self, gpu: &GpuDevice, stream: u32, retries: u8) {
         let (order, focus) = (self.order.clone(), self.focus);
-        let ids: Vec<u32> = self.watched.keys().copied().collect();
-        for id in &ids {
-            self.unwatch(*id as i32);
-        }
-        for id in &ids {
-            self.watch(gpu, *id);
+        self.unwatch(stream as i32);
+        self.watch(gpu, stream);
+        if let Some(w) = self.watched.get_mut(&stream) {
+            w.retries = retries;
         }
         self.order = order;
         self.focus = focus;
+        (self.keyframe)(stream);
     }
 
     pub fn unwatch(&mut self, id: i32) {
@@ -489,12 +554,14 @@ impl Stage {
     /// A screen became available. Returns whether it was put on stage.
     pub fn screen_started(&mut self, gpu: Option<&GpuDevice>, stream: u32, screen: Screen) -> bool {
         let old_codec = self.screens.get(&stream).map(|s| s.info.codec);
+        let old_epoch = self.screens.get(&stream).map(|s| s.info.epoch);
+        let epoch = screen.info.epoch;
         let codec = screen.info.codec;
         let restarted = self.screens.insert(stream, screen).is_some();
         if restarted {
             // Same codec: the decoder resets on the new epoch by itself.
             // Another codec needs another decoder: rebuild the playback.
-            if old_codec != Some(codec)
+            if (old_codec != Some(codec) || self.watched.get(&stream).is_some_and(|w| w.failed || w.terminal))
                 && let Some(gpu) = gpu
                 && self.watched.contains_key(&stream)
             {
@@ -511,6 +578,15 @@ impl Stage {
                     self.order.insert(p.min(self.order.len()), stream as i32);
                 }
                 self.focus = focus;
+            }
+            if old_epoch != Some(epoch) {
+                if let Some(w) = self.watched.get_mut(&stream) {
+                    w.received_frame = false;
+                    w.started = Instant::now();
+                    w.requested_key = false;
+                    w.retries = 0;
+                }
+                self.publish();
             }
             (self.keyframe)(stream);
             return self.watched.contains_key(&stream);
@@ -612,7 +688,13 @@ impl Stage {
                     id: *id,
                     name: self.name_of(*id).into(),
                     frame: prev.map(|t| t.frame.clone()).unwrap_or_default(),
-                    has_frame: prev.is_some_and(|t| t.has_frame),
+                    has_frame: prev.is_some_and(|t| t.has_frame)
+                        && (*id == SELF_TILE
+                            || self
+                                .watched
+                                .get(&(*id as u32))
+                                .is_some_and(|w| w.received_frame && !w.failed && !w.terminal)),
+                    playback_failed: self.watched.get(&(*id as u32)).is_some_and(|w| w.terminal),
                     // Highlighted in the grid (in focus layout size says it).
                     focused: self.layout == Layout::Grid && self.focus == Some(*id) && n > 1,
                     audio: *id >= 0 && self.watched.get(&(*id as u32)).is_some_and(|w| w.audio.is_some()),
@@ -667,6 +749,9 @@ impl Stage {
     }
 
     pub fn set_frame(&mut self, id: i32, frame: Image) {
+        if let Some(w) = self.watched.get_mut(&(id as u32)) {
+            w.received_frame = true;
+        }
         let Some(row) = self.tiles.iter().position(|t| t.id == id) else { return };
         if let Some(mut t) = self.tiles.row_data(row) {
             let old = std::mem::replace(&mut t.frame, frame);
@@ -831,38 +916,93 @@ pub fn stage_mut(app: &mut App) -> Option<&mut Stage> {
     }
 }
 
-fn on_playback(app: &mut App, stream: u32, e: PlaybackEvent) {
+fn on_playback(app: &mut App, stream: u32, generation: u64, e: PlaybackEvent) {
     let Some(stage) = stage_mut(app) else { return };
     let Some(w) = stage.watched.get_mut(&stream) else { return };
+    if w.generation != generation || w.terminal {
+        return;
+    }
     match e {
         PlaybackEvent::Stats(s) => w.stats = s,
         PlaybackEvent::DecoderReady { name } => w.decoder = name,
         PlaybackEvent::Failed(msg) => {
             tracing::warn!(%msg, stream, "video playback failed");
-            // A GPU reset takes every decoder down with it: start them all
-            // again on a new device, same layout (once per reset).
-            static RESTARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-            use std::sync::atomic::Ordering::Relaxed;
-            if RESTARTING.load(Relaxed) {
-                // The other decoders of the same reset: already handled.
-            } else if app.gpu_lost() {
-                RESTARTING.store(true, Relaxed);
-                app.toast(tr!("O driver de vídeo reiniciou. Retomando as telas…"));
-                slint::Timer::single_shot(Duration::from_secs(2), || {
-                    RESTARTING.store(false, Relaxed);
-                    crate::app::with_app(|app| {
-                        let Ok(gpu) = app.gpu() else { return };
-                        if let Some(stage) = stage_mut(app) {
-                            stage.restart_playback(&gpu);
-                            stage.apply();
-                        }
-                        crate::room::refresh(app);
-                    });
-                });
+            w.failed = true;
+            stage.publish();
+        }
+    }
+}
+
+/// Recover only screens with missing first pictures or explicit decoder
+/// failures. A static desktop or minimized tile is not a failure.
+pub fn tick_health(app: &mut App) {
+    let Some(stage) = stage_mut(app) else { return };
+    if stage.suspended {
+        return;
+    }
+    let visible = if stage.pip { stage.pip_tile() } else { None };
+    let mut retry = Vec::new();
+    let mut changed = false;
+    for (&stream, w) in &mut stage.watched {
+        if w.terminal || (visible.is_some() && visible != Some(stream as i32)) {
+            continue;
+        }
+        if !w.received_frame && !w.requested_key && w.started.elapsed() >= Duration::from_secs(3) {
+            (stage.keyframe)(stream);
+            w.requested_key = true;
+        }
+        if w.failed || (!w.received_frame && w.started.elapsed() >= FIRST_FRAME_TIMEOUT) {
+            if w.retries >= MAX_PLAYBACK_RETRIES {
+                w.terminal = true;
+                w.failed = true;
+                changed = true;
+                tracing::warn!(stream, "video playback retry limit reached");
             } else {
-                app.toast(tr!("Falha no decodificador de vídeo. Detalhes em orbit.log."));
+                retry.push((stream, w.retries + 1));
             }
         }
+    }
+    if changed {
+        stage.publish();
+    }
+    if retry.is_empty() {
+        return;
+    }
+    let gpu = app.gpu();
+    let Some(stage) = stage_mut(app) else { return };
+    match gpu {
+        Ok(gpu) => {
+            for (stream, attempts) in retry {
+                tracing::info!(stream, attempts, "retrying video playback");
+                stage.retry_playback(&gpu, stream, attempts);
+            }
+            stage.apply();
+        }
+        Err(_) => {
+            for (stream, attempts) in retry {
+                if let Some(w) = stage.watched.get_mut(&stream) {
+                    w.retries = attempts;
+                    w.failed = true;
+                }
+            }
+        }
+    }
+}
+
+/// The user can retry an exhausted tile without leaving the room.
+pub fn retry_tile(app: &mut App, stream: i32) {
+    if stream < 0 {
+        return;
+    }
+    let gpu = match app.gpu() {
+        Ok(gpu) => gpu,
+        Err(msg) => return app.toast(msg),
+    };
+    if let Some(stage) = stage_mut(app)
+        && stage.watched.contains_key(&(stream as u32))
+    {
+        stage.retry_playback(&gpu, stream as u32, 0);
+        stage.apply();
     }
 }
 
@@ -885,6 +1025,10 @@ pub fn toggle_watch(app: &mut App, id: i32) {
 /// Esc in the room: stop watching everything on the stage; with nothing
 /// on it, leave (closing a room with people in it still asks first).
 pub fn escape(app: &mut App) {
+    if matches!(&app.mode, Mode::Viewer(_)) {
+        app.request(crate::app::Confirm::CloseRoom);
+        return;
+    }
     let Some(stage) = stage_mut(app) else { return };
     if stage.order.is_empty() {
         app.request(crate::app::Confirm::CloseRoom);
@@ -940,10 +1084,10 @@ pub fn tile_resized(app: &mut App, id: i32, w: f32, h: f32) {
 }
 
 /// Friends whose volume is remembered, at most.
-const PEOPLE_VOLUMES: usize = 64;
+const PEOPLE_VOLUMES: usize = orbit_config::PlaybackConfig::MAX_PEOPLE_VOLUMES;
 
 pub fn tile_volume(app: &mut App, id: i32, v: f32) {
-    if id < 0 {
+    if id < 0 || !v.is_finite() {
         return;
     }
     let Some(stage) = stage_mut(app) else { return };

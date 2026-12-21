@@ -2,6 +2,9 @@
 //! screens and (if the host allows it) sharing this participant's screen.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SESSION_GENERATION: AtomicU64 = AtomicU64::new(1);
 use std::time::Duration;
 
 use orbit_core::DisplayName;
@@ -18,6 +21,7 @@ use crate::stage::{self, Stage};
 use crate::{Orbit, Participant, Screen, ScreenCard, forms, text};
 
 pub struct Viewing {
+    generation: u64,
     pub session: ViewerSession,
     commands: ViewerCommandHandle,
     pub share: Share,
@@ -50,6 +54,14 @@ struct Takeover {
 }
 
 impl Viewing {
+    pub fn can_present(&self) -> bool {
+        self.joined_once && self.can_share
+    }
+
+    pub fn is_reconnecting(&self) -> bool {
+        self.reconnecting
+    }
+
     pub fn has_joined(&self) -> bool {
         self.joined_once
     }
@@ -123,11 +135,12 @@ fn start_session(app: &mut App, invite: Invite, name: DisplayName, moved_share: 
         codecs,
     };
     let router = MediaRouter::new();
+    let generation = SESSION_GENERATION.fetch_add(1, Ordering::Relaxed);
     let session = ViewerSession::start(
         app.rt.handle(),
         settings,
         router.clone(),
-        Arc::new(|e: ViewerEvent| post(move |app| on_event(app, e))),
+        Arc::new(move |e: ViewerEvent| post(move |app| on_event(app, generation, e))),
     );
     let commands = session.commands();
     let kf = commands.clone();
@@ -147,6 +160,7 @@ fn start_session(app: &mut App, invite: Invite, name: DisplayName, moved_share: 
     o.set_tiles(ModelRc::from(stage.tiles.clone()));
     o.set_stage_grid(false);
     app.mode = Mode::Viewer(Box::new(Viewing {
+        generation,
         session,
         commands,
         share,
@@ -220,7 +234,10 @@ pub fn refresh(app: &mut App) {
     app.sync_tray();
 }
 
-fn on_event(app: &mut App, e: ViewerEvent) {
+fn on_event(app: &mut App, generation: u64, e: ViewerEvent) {
+    if !viewing(app).is_some_and(|v| v.generation == generation) {
+        return;
+    }
     let gpu = app.gpu().ok();
     let sounds = app.sounds();
     let Some(v) = viewing(app) else { return };
@@ -243,8 +260,17 @@ fn on_event(app: &mut App, e: ViewerEvent) {
             if !v.joined_once {
                 sounds.play(SoundKind::Join);
             }
+            let resumed = v.reconnecting && v.joined_once;
             v.reconnecting = false;
             v.can_share = can_present;
+            if resumed {
+                v.stage.reconnected();
+            }
+            if !can_present && v.share.live() {
+                share::stop(app);
+                refresh(app);
+                return;
+            }
             if !v.joined_once {
                 v.joined_once = true;
                 let resume = std::mem::take(&mut v.resume_share) && can_present;
@@ -282,7 +308,8 @@ fn on_event(app: &mut App, e: ViewerEvent) {
             }
         }
         ViewerEvent::StreamStarted { stream, info } => {
-            if Some(stream) != v.me {
+            let new = !v.stage.screens.contains_key(&stream) && Some(stream) != v.me;
+            if new {
                 sounds.play(SoundKind::Share);
             }
             let name = v.roster.iter().find(|p| p.id == stream).map(|p| p.name.clone()).unwrap_or_default();
@@ -290,6 +317,9 @@ fn on_event(app: &mut App, e: ViewerEvent) {
             v.stage.apply();
             if Some(stream) != v.me {
                 stage::apply_remembered_volume(app, stream, &name);
+            }
+            if new {
+                app.notify_stream_started(&name);
             }
             if !shown {
                 app.toast(tr!("{} começou a compartilhar a tela · veja em Telas", name));

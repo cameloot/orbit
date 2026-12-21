@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Orbit, SourceKind, CaptureSource } from "../state.slint";
 import { Icon, Icons } from "icon.slint";
-import { Button, ButtonKind, IconButton, Notice, Toggle } from "controls.slint";
+import { Button, ButtonKind, IconButton, Notice, Slider, Toggle } from "controls.slint";
 import { InlineField } from "layout.slint";
 
 // Selectable row with a leading icon, title, trailing detail.
@@ -226,6 +226,9 @@ export component SourcePicker inherits VerticalLayout {
         }
     }
 
+    if Orbit.source-tab == 0: Notice {
+        text: @tr("A tela inteira pode incluir notificações. Para mais privacidade, escolha uma janela ou ative Não incomodar.");
+    }
     if (Orbit.source-tab == 0 ? Orbit.screen-sources.length : Orbit.window-sources.length) == 0: Notice {
         text: Orbit.source-tab == 0 ? Orbit.capture-sources-notice : @tr("Nenhuma janela disponível. Janelas minimizadas não podem ser capturadas.");
     }
@@ -346,32 +349,54 @@ component AudioAppRow inherits Rectangle {
 }
 
 export component AudioPicker inherits VerticalLayout {
+    property <bool> mixer-open: false;
     spacing: Theme.space-3;
     InlineField {
         label: Orbit.audio-system ? @tr("Transmitir o som do PC") : @tr("Transmitir áudio do conteúdo");
         helper: Orbit.audio-system
-            ? @tr("Tudo o que toca no dispositivo escolhido. Apps de conversa nunca vão junto.")
-            : @tr("Somente os aplicativos marcados são capturados. Aplicativos de comunicação nunca são incluídos.");
+            ? @tr("Áudio do dispositivo escolhido. O som é bloqueado se um app de conversa reconhecido estiver nesse dispositivo.")
+            : (Orbit.create-audio-automatic ? @tr("O som é compartilhado automaticamente, exceto apps de conversa reconhecidos.") : @tr("Somente os aplicativos selecionados são capturados."));
         Toggle {
             checked <=> Orbit.create-share-audio;
             enabled: Orbit.audio-supported || Orbit.audio-system;
         }
     }
-    if Orbit.create-share-audio && (Orbit.audio-supported || Orbit.audio-system): VerticalLayout {
+    if Orbit.create-share-audio && Orbit.audio-supported && !Orbit.audio-system: InlineField {
+        label: @tr("Selecionar áudio automaticamente");
+        helper: @tr("Chamadas no navegador podem ser incluídas. Desative para escolher os aplicativos.");
+        Toggle { checked <=> Orbit.create-audio-automatic; toggled => { Orbit.refresh-audio-apps(); } }
+    }
+    if Orbit.create-share-audio && Orbit.audio-supported && !Orbit.audio-system && Orbit.create-audio-automatic: Button {
+        text: root.mixer-open ? @tr("Ocultar mixer de áudio") : @tr("Mixer e exclusões de áudio");
+        kind: ButtonKind.secondary;
+        clicked => { root.mixer-open = !root.mixer-open; if root.mixer-open { Orbit.refresh-audio-apps(); } }
+    }
+    if Orbit.create-share-audio && (Orbit.audio-system || (Orbit.audio-supported && (!Orbit.create-audio-automatic || root.mixer-open))): VerticalLayout {
         spacing: 6px;
         SectionTools {
             hint: Orbit.audio-system ? @tr("Dispositivo de saída") : @tr("Aplicativos com áudio agora");
             refresh => { Orbit.refresh-audio-apps(); }
         }
         if Orbit.audio-apps.length == 0 && !Orbit.audio-system: Notice { text: Orbit.audio-notice; }
-        for app[index] in Orbit.audio-apps: AudioAppRow {
-            name: app.name;
-            detail: app.detail;
-            selected: app.selected;
-            blocked: app.blocked;
-            warn: app.warn;
-            active: app.active;
-            toggled => { Orbit.toggle-audio-app(index); }
+        for app[index] in Orbit.audio-apps: VerticalLayout {
+            spacing: 2px;
+            AudioAppRow {
+                name: app.name;
+                detail: app.detail;
+                selected: app.selected;
+                blocked: app.blocked;
+                warn: app.warn;
+                active: app.active;
+                toggled => { Orbit.toggle-audio-app(index); }
+            }
+            if !Orbit.audio-system && app.selected && !app.blocked: HorizontalLayout {
+                padding-left: Theme.space-3;
+                padding-right: Theme.space-3;
+                spacing: Theme.space-2;
+                Text { text: @tr("Volume enviado"); color: Theme.text-muted; font-size: Theme.text-s; vertical-alignment: center; }
+                gain := Slider { value: app.gain; changed(v) => { Orbit.set-audio-app-gain(index, v); } }
+                Text { text: round(gain.value * 100) + "%"; color: Theme.text-muted; font-size: Theme.text-s; vertical-alignment: center; }
+            }
         }
     }
     if !Orbit.audio-supported && (!Orbit.audio-system || Orbit.create-share-audio): Notice { text: Orbit.audio-notice; }

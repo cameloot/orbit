@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use orbit_core::{Demand, DisplayName, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier};
 use orbit_network::{
-    ClientMessage, CloseCode, HostMessage, MAX_INVITE_LEN, PROTOCOL_VERSION, PeerInfo, RejectReason, Subscription,
-    TransportTuning, ViewerReport, decode_audio_datagram, encode_audio_datagram, read_message,
-    read_video_frame_tracked, write_message,
+    ClientMessage, CloseCode, HostMessage, MAX_INVITE_LEN, MAX_STREAMS, PROTOCOL_VERSION, PeerInfo, RejectReason,
+    Subscription, TransportTuning, ViewerReport, decode_audio_datagram, encode_audio_datagram, read_message,
+    read_video_frame_tracked, stream_info_valid, write_message,
 };
 use orbit_security::{AUTH_TAG_LEN, CertPin, EXPORTER_LABEL, Invite, auth_tag};
 use tokio::runtime::Handle;
@@ -21,6 +21,7 @@ use tokio::time::timeout;
 
 use crate::EventSink;
 use crate::link::{LITE_MAX_KBPS, LITE_MIN_KBPS, Link};
+use crate::receive::receive_video_streams;
 use crate::reorder::{Reorder, Step};
 use crate::router::{Delivery, MediaRouter};
 use crate::sender::{Flow, Outgoing, lock_link, run_sender};
@@ -533,7 +534,7 @@ async fn session(
     }
 
     // --- Joined: run media and control until the connection ends. ---
-    let (frames_tx, frames_rx) = mpsc::channel::<Incoming>(512);
+    let (frames_tx, frames_rx) = mpsc::channel::<Incoming>(64);
     let (kf_tx, mut kf_rx) = mpsc::unbounded_channel::<u32>();
     let epochs: Arc<Mutex<HashMap<u32, u32>>> = Arc::new(Mutex::new(HashMap::new()));
 
@@ -622,6 +623,11 @@ async fn session(
         endpoint.close(CloseCode::Normal.varint(), b"");
         return Outcome::Ended(r);
     }
+    // A control stream can finish or be malformed while QUIC itself remains
+    // alive. Close it so the reconnect loop never waits indefinitely.
+    if conn.close_reason().is_none() {
+        conn.close(CloseCode::ProtocolError.varint(), b"control stream ended");
+    }
     let close = conn.closed().await;
     outcome_from_close(&close, true)
 }
@@ -655,7 +661,13 @@ async fn control_reader(
         match read_message::<HostMessage>(&mut recv).await {
             Ok(HostMessage::Roster(r)) => on_event(ViewerEvent::Roster(r)),
             Ok(HostMessage::StreamStarted { stream, info }) => {
-                lock(&epochs).insert(stream, info.epoch);
+                {
+                    let mut live = lock(&epochs);
+                    if !stream_info_valid(&info) || (!live.contains_key(&stream) && live.len() >= MAX_STREAMS) {
+                        return None;
+                    }
+                    live.insert(stream, info.epoch);
+                }
                 on_event(ViewerEvent::StreamStarted { stream, info });
             }
             Ok(HostMessage::StreamStopped { stream }) => {
@@ -664,7 +676,7 @@ async fn control_reader(
             }
             Ok(HostMessage::Demand(new)) => {
                 let new = Demand {
-                    main_kbps: new.main_kbps.map(|k| k.max(LITE_MIN_KBPS)),
+                    main_kbps: new.main_kbps.map(|k| k.clamp(LITE_MIN_KBPS, orbit_core::VideoBitrate::MAX_KBPS)),
                     lite_kbps: new.lite_kbps.map(|k| k.clamp(LITE_MIN_KBPS, LITE_MAX_KBPS)),
                 };
                 let mut d = lock(&uplink.inner.demand);
@@ -711,17 +723,17 @@ async fn control_reader(
 
 enum Incoming {
     Started { stream: u32, epoch: u32, seq: u64 },
-    Failed { stream: u32, seq: u64 },
+    Failed { stream: u32, epoch: u32, seq: u64 },
     Frame(u32, EncodedVideoFrame),
 }
 
 async fn accept_video(conn: quinn::Connection, frames: mpsc::Sender<Incoming>) {
-    while let Ok(stream) = conn.accept_uni().await {
+    receive_video_streams(conn, move |stream| {
         let frames = frames.clone();
-        tokio::spawn(async move {
+        async move {
             let mut started = None;
             let r = read_video_frame_tracked(stream, |stream, _, epoch, seq| {
-                started = Some((stream, seq));
+                started = Some((stream, epoch, seq));
                 let _ = frames.try_send(Incoming::Started { stream, epoch, seq });
             })
             .await;
@@ -731,13 +743,14 @@ async fn accept_video(conn: quinn::Connection, frames: mpsc::Sender<Incoming>) {
                 }
                 Err(e) => {
                     tracing::debug!(error = %e, "video frame discarded");
-                    if let Some((stream, seq)) = started {
-                        let _ = frames.send(Incoming::Failed { stream, seq }).await;
+                    if let Some((stream, epoch, seq)) = started {
+                        let _ = frames.send(Incoming::Failed { stream, epoch, seq }).await;
                     }
                 }
             }
-        });
-    }
+        }
+    })
+    .await;
 }
 
 /// Restores order per screen and hands frames to the router.
@@ -763,8 +776,8 @@ async fn reorder_task(
                         }
                         continue;
                     }
-                    Incoming::Failed { stream, seq } => {
-                        if let Some(r) = order.get_mut(&stream) { r.failed(seq); }
+                    Incoming::Failed { stream, epoch, seq } => {
+                        if let Some(r) = order.get_mut(&stream) { r.failed(epoch, seq); }
                         continue;
                     }
                     Incoming::Frame(stream, f) => {
@@ -801,6 +814,9 @@ fn deliver(router: &MediaRouter, kf: &mpsc::UnboundedSender<u32>, stream: u32, r
                     // Decoder is behind: resync on a keyframe instead of queueing.
                     r.note_decoder_lost_sync();
                     let _ = kf.send(stream);
+                    // Frames later in this batch depend on the dropped frame.
+                    // Dropping the Drain discards them; wait for a new keyframe.
+                    break;
                 }
             },
             Step::NeedKeyframe => {

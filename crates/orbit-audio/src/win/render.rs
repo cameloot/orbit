@@ -215,13 +215,21 @@ impl State {
                 self.decoder = Some(dec);
                 return; // late or duplicate
             }
-            // Conceal missing packets (FEC from this packet for the last one).
-            for i in 0..gap.min(MAX_CONCEAL) {
-                let fec = (i + 1 == gap.min(MAX_CONCEAL)).then_some(&p.data[..]);
-                if let Ok(n) = dec.conceal(fec, &mut self.scratch) {
-                    let pts = p.pts_us - i64::from(gap - i) * 10_000;
-                    self.push_pcm(pts, n);
-                    self.stats.concealed_packets += 1;
+            if gap > MAX_CONCEAL {
+                // A long outage is discontinuous. Rebuffer at the received
+                // packet rather than playing a few samples on a stale clock.
+                self.reset();
+                dec.reset();
+                clock.reset();
+            } else {
+                // FEC can reconstruct only the packet immediately preceding this one.
+                for i in 0..gap {
+                    let fec = (i + 1 == gap).then_some(&p.data[..]);
+                    if let Ok(n) = dec.conceal(fec, &mut self.scratch) {
+                        let pts = p.pts_us.saturating_sub(i64::from(gap - i) * 10_000);
+                        self.push_pcm(pts, n);
+                        self.stats.concealed_packets += 1;
+                    }
                 }
             }
         }

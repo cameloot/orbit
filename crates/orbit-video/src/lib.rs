@@ -6,6 +6,9 @@
 //! skipped, never queued), and only re-encodes an unchanged screen when a
 //! keyframe is needed, so static content costs almost nothing.
 
+#[cfg(any(windows, test))]
+mod pacing;
+
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod encoder;
@@ -22,7 +25,7 @@ pub use encoder::{detect_encoders, encoder_codecs};
 pub use pipeline::VideoPipeline;
 
 use orbit_capture::SourceId;
-use orbit_core::{EncoderPreference, FrameRate, Resolution, VideoBitrate};
+use orbit_core::{EncoderPreference, FrameRate, GpuBudget, Resolution, VideoBitrate};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Vendor {
@@ -67,6 +70,7 @@ impl std::fmt::Debug for PreviewSink {
 
 #[derive(Debug, Clone)]
 pub struct VideoPipelineConfig {
+    pub gpu_budget: GpuBudget,
     pub source: SourceId,
     pub resolution: Resolution,
     pub frame_rate: FrameRate,
@@ -94,6 +98,8 @@ pub struct VideoPipelineConfig {
 /// What the pipeline actually runs with (after capability negotiation).
 #[derive(Debug, Clone)]
 pub struct ActiveVideo {
+    pub compatibility_fallback: bool,
+    pub bitrate_kbps: u32,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -104,6 +110,8 @@ pub struct ActiveVideo {
 /// Real measurements, reported once per second.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct VideoStats {
+    /// Temporary local FPS cap, zero when adaptive pacing is inactive.
+    pub local_fps_limit: u32,
     pub capture_fps: f32,
     pub encode_fps: f32,
     pub encode_latency_ms: f32,
@@ -175,4 +183,49 @@ pub fn fit_within(source: (u32, u32), bounds: (u32, u32)) -> (u32, u32) {
     let w = ((sw as f64 * scale).round() as u32).max(2) & !1;
     let h = ((sh as f64 * scale).round() as u32).max(2) & !1;
     (w, h)
+}
+
+/// Compatibility attempts after the requested mode, without changing saved
+/// preferences or ever increasing the requested resolution/bitrate.
+#[cfg(any(windows, test))]
+pub(crate) fn compatibility_modes(
+    codec: orbit_core::VideoCodec,
+    resolution: Resolution,
+    fps: FrameRate,
+    kbps: u32,
+) -> [(orbit_core::VideoCodec, Resolution, FrameRate, u32); 4] {
+    use orbit_core::VideoCodec::H264;
+    let hd = if resolution == Resolution::Hd720 { Resolution::Hd720 } else { Resolution::FullHd1080 };
+    [
+        (codec, resolution, fps, kbps),
+        (H264, resolution, fps, kbps),
+        (H264, hd, FrameRate::Fps30, kbps.min(12_000)),
+        (H264, Resolution::Hd720, FrameRate::Fps30, kbps.min(8_000)),
+    ]
+}
+
+#[cfg(test)]
+mod compatibility_tests {
+    use super::*;
+    use orbit_core::VideoCodec;
+
+    #[test]
+    fn requested_mode_first_and_recovery_reduces_load() {
+        let modes = compatibility_modes(VideoCodec::Av1, Resolution::Source, FrameRate::Fps60, 35_000);
+        assert_eq!(modes[0], (VideoCodec::Av1, Resolution::Source, FrameRate::Fps60, 35_000));
+        assert_eq!(modes[1].0, VideoCodec::H264);
+        assert_eq!(modes[2], (VideoCodec::H264, Resolution::FullHd1080, FrameRate::Fps30, 12_000));
+        assert_eq!(modes[3], (VideoCodec::H264, Resolution::Hd720, FrameRate::Fps30, 8_000));
+    }
+
+    #[test]
+    fn low_quality_request_is_never_increased() {
+        for (_, resolution, fps, kbps) in
+            compatibility_modes(VideoCodec::H264, Resolution::Hd720, FrameRate::Fps30, 4_000)
+        {
+            assert_eq!(resolution, Resolution::Hd720);
+            assert_eq!(fps, FrameRate::Fps30);
+            assert_eq!(kbps, 4_000);
+        }
+    }
 }

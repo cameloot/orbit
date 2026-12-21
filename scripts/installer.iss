@@ -46,7 +46,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "installer\abo
 
 [Messages]
 ptbr.WelcomeLabel1=Bem-vindo ao Orbit
-ptbr.WelcomeLabel2=Este assistente vai instalar o Orbit {#AppVersion} no seu computador.%n%nCom o Orbit você assiste junto com seus amigos: compartilhe uma tela, janela ou jogo, com o som do aplicativo que escolher, direto de PC para PC.%n%nA instalação é só para o seu usuário e não pede permissão de administrador.
+ptbr.WelcomeLabel2=Este assistente vai instalar o Orbit {#AppVersion} no seu computador.%n%nCom o Orbit você assiste junto com seus amigos: compartilhe uma tela, janela ou jogo, com áudio automático ou dos aplicativos que escolher, direto de PC para PC.%n%nA instalação é só para o seu usuário e não pede permissão de administrador.
 ptbr.InfoBeforeLabel=Conheça o Orbit antes de instalar:
 ptbr.InfoBeforeClickLabel=Quando estiver pronto, clique em Avançar.
 ptbr.FinishedHeadingLabel=Tudo pronto!

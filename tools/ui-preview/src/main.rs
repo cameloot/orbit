@@ -204,6 +204,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     o.set_create_adapter(0);
     o.set_audio_apps(model(vec![
         AudioAppItem {
+            gain: 1.0,
             name: "Google Chrome".into(),
             detail: "".into(),
             selected: true,
@@ -212,6 +213,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             active: true,
         },
         AudioAppItem {
+            gain: 1.0,
             name: "VLC".into(),
             detail: "".into(),
             selected: false,
@@ -220,6 +222,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             active: false,
         },
         AudioAppItem {
+            gain: 1.0,
             name: "Discord".into(),
             detail: "Comunicação · bloqueado".into(),
             selected: false,
@@ -235,6 +238,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     o.set_audio_notice("No Windows 10 não dá para separar o som de cada aplicativo.".into());
     o.set_audio_apps(model(vec![
         AudioAppItem {
+            gain: 1.0,
             name: "Fone (HyperX Cloud)".into(),
             detail: "Discord toca aqui: som fica de fora".into(),
             selected: false,
@@ -243,6 +247,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             active: false,
         },
         AudioAppItem {
+            gain: 1.0,
             name: "Alto-falantes (Realtek)".into(),
             detail: "padrão do Windows".into(),
             selected: true,
@@ -367,6 +372,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         name: n.into(),
         frame: sample_frame(),
         has_frame: true,
+        playback_failed: false,
         focused,
         audio,
         has_audio: !me,

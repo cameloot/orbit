@@ -2,6 +2,9 @@
 //! (main + light on demand) and application audio, feeding the room.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SHARE_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 use orbit_audio::{AudioCapture, AudioCaptureConfig, AudioStats};
 use orbit_capture::SourceId;
@@ -29,7 +32,10 @@ pub struct StreamChoice {
     pub video: VideoChoice,
     pub cursor: bool,
     pub audio: bool,
+    pub automatic_audio: bool,
     pub apps: Vec<String>,
+    pub excluded_apps: Vec<String>,
+    pub app_gains: std::collections::BTreeMap<String, u8>,
     /// Windows 10: output device whose sound is sent (`None`: the default).
     pub device: Option<String>,
     /// Only this part of the screen (monitors only).
@@ -108,6 +114,9 @@ pub struct Share {
     /// Last chosen source and quality (kept between shares).
     pub choice: Option<StreamChoice>,
     epoch: u32,
+    generation: u64,
+    compatibility_codec: bool,
+    recovery_level: u8,
     video: Option<VideoPipeline>,
     audio: Option<AudioCapture>,
     pub active: Option<ActiveVideo>,
@@ -121,6 +130,7 @@ pub struct Share {
     /// Pointer marks on this screen go out in the stream (see `StreamInfo`).
     pub marks_in_stream: bool,
     pub busy: bool,
+    pub paused: bool,
     /// Automatic restarts after GPU resets, to give up on a driver that
     /// keeps crashing.
     reset_restarts: Vec<std::time::Instant>,
@@ -132,6 +142,9 @@ impl Share {
             sink,
             choice: None,
             epoch: 0,
+            generation: SHARE_GENERATION.fetch_add(1, Ordering::Relaxed),
+            compatibility_codec: false,
+            recovery_level: 0,
             video: None,
             audio: None,
             active: None,
@@ -142,12 +155,26 @@ impl Share {
             protected: false,
             exclusive: false,
             busy: false,
+            paused: false,
             reset_restarts: Vec::new(),
         }
     }
 
     pub fn live(&self) -> bool {
         self.video.is_some()
+    }
+
+    /// Host can show an exact subscription count. Guest receives aggregate
+    /// demand only, so never invent a viewer count.
+    pub fn audience(&self) -> String {
+        if !self.live() {
+            return String::new();
+        }
+        match &self.sink {
+            ShareSink::Host(sink) => tr!("{} assistindo", sink.host_screen_watchers()),
+            ShareSink::Guest(sink) if sink.demand() != Demand::NONE => tr!("Há espectadores").into(),
+            ShareSink::Guest(_) => tr!("Sem espectadores").into(),
+        }
     }
 
     pub fn audio_live(&self) -> bool {
@@ -157,6 +184,7 @@ impl Share {
     /// Stops producers first, then (optionally) tells the room. A restart
     /// with new settings skips the announcement: the new start replaces it.
     fn halt(&mut self, announce: bool) {
+        self.generation = SHARE_GENERATION.fetch_add(1, Ordering::Relaxed);
         self.video = None;
         self.audio = None;
         self.active = None;
@@ -191,15 +219,12 @@ impl Share {
         let v = &c.video;
         match &self.active {
             Some(a) => format!(
-                "{} · {} × {} · {} · {} · {} · {}",
+                "{} · {} × {} · {} FPS · {} · {} · {}",
                 c.source_title,
                 a.width,
                 a.height,
-                match v.frame_rate {
-                    FrameRate::Source => tr!("FPS da origem").to_owned(),
-                    _ => format!("{} FPS", a.fps),
-                },
-                text::mbps(v.bitrate.kbps()),
+                a.fps,
+                text::mbps(a.bitrate_kbps),
                 codec_name(a.codec),
                 a.encoder.name
             ),
@@ -214,6 +239,7 @@ impl Share {
                 match v.frame_rate {
                     FrameRate::Fps30 => "30 FPS",
                     FrameRate::Fps60 => "60 FPS",
+                    FrameRate::Fps120 => "120 FPS",
                     FrameRate::Source => tr!("FPS da origem"),
                 },
                 text::mbps(v.bitrate.kbps())
@@ -238,6 +264,9 @@ impl Share {
                 text::mbps(s.bitrate_kbps)
             ),
         ));
+        if s.local_fps_limit > 0 {
+            lines.push((tr!("Limite local de FPS").into(), format!("{} FPS", s.local_fps_limit)));
+        }
         if let Some(c) = &self.choice
             && s.target_kbps < c.video.bitrate.kbps()
         {
@@ -285,10 +314,16 @@ pub fn read_choice(app: &App) -> Result<StreamChoice, String> {
     let video = app.read_video_form(&ui)?;
     let per_app = orbit_audio::process_loopback_supported();
     let audio = o.get_create_share_audio();
-    let apps: Vec<String> =
-        app.lists.audio_selected.iter().filter(|a| !orbit_audio::is_communication_app(a)).cloned().collect();
+    let apps: Vec<String> = app
+        .lists
+        .audio_selected
+        .iter()
+        .filter(|a| !orbit_audio::is_communication_app(a) && !app.lists.audio_excluded.contains(*a))
+        .cloned()
+        .collect();
     // Windows 10 sends the PC's sound instead: no apps to pick.
-    if audio && per_app && apps.is_empty() {
+    let automatic_audio = o.get_create_audio_automatic();
+    if audio && per_app && !automatic_audio && apps.is_empty() {
         return Err(tr!("Marque ao menos um aplicativo de áudio ou desative o áudio do conteúdo.").into());
     }
     let crop = match (&app.lists.crop, source.id) {
@@ -302,7 +337,10 @@ pub fn read_choice(app: &App) -> Result<StreamChoice, String> {
         video,
         cursor: o.get_create_cursor(),
         audio,
+        automatic_audio,
         apps,
+        excluded_apps: app.lists.audio_excluded.iter().cloned().collect(),
+        app_gains: app.lists.audio_gains.clone(),
         device: app.lists.audio_device.clone(),
         crop,
     })
@@ -314,10 +352,14 @@ pub fn remember(app: &mut App, s: &StreamChoice, internet: bool) {
     c.video.frame_rate = s.video.frame_rate;
     c.video.bitrate_kbps = s.video.bitrate;
     c.video.profile = s.video.profile;
+    c.video.gpu_budget = s.video.gpu_budget;
     c.video.text_mode = s.video.text;
     c.video.capture_cursor = s.cursor;
     c.audio.share_audio = s.audio;
+    c.audio.automatic_apps = s.automatic_audio;
     c.audio.apps = s.apps.clone();
+    c.audio.excluded_apps = s.excluded_apps.clone();
+    c.audio.app_gains = s.app_gains.clone();
     c.audio.system_device = s.device.clone();
     c.last_room = Some(orbit_config::LastRoom {
         source_key: s.source_key.clone(),
@@ -343,6 +385,19 @@ fn video_error_message(e: &VideoError) -> String {
 
 /// Starts sharing with the current choice.
 pub fn start(app: &mut App) {
+    if let Some(sh) = share_mut(app) {
+        sh.paused = false;
+        sh.recovery_level = 0;
+        sh.compatibility_codec = false;
+        sh.reset_restarts.clear();
+    }
+    start_inner(app);
+}
+
+fn start_inner(app: &mut App) {
+    if matches!(&app.mode, Mode::Viewer(v) if !v.can_present()) {
+        return app.toast(tr!("O anfitrião desativou o compartilhamento de tela para participantes."));
+    }
     let gpu = match app.gpu() {
         Ok(g) => g,
         Err(m) => return app.toast(m),
@@ -357,8 +412,29 @@ pub fn start(app: &mut App) {
     let viewport = stage_mut(app).map(|s| (s.self_viewport.clone(), s.self_pool.clone()));
     let Some(sh) = share_mut(app) else { return };
     let Some(choice) = sh.choice.clone() else { return };
-    sh.epoch += 1;
-    let codec = codec_pref.pick(encode, sh.sink.room_codecs());
+    sh.epoch = sh.epoch.wrapping_add(1);
+    sh.generation = SHARE_GENERATION.fetch_add(1, Ordering::Relaxed);
+    let generation = sh.generation;
+    let codec = if sh.compatibility_codec || sh.recovery_level > 0 {
+        VideoCodec::H264
+    } else {
+        codec_pref.pick(encode, sh.sink.room_codecs())
+    };
+    let mut video = choice.video;
+    if sh.recovery_level > 0 {
+        video.frame_rate = FrameRate::Fps30;
+        if sh.recovery_level >= 2 {
+            video.resolution = Resolution::Hd720;
+            video.bitrate =
+                orbit_core::VideoBitrate::from_kbps(video.bitrate.kbps().min(8_000)).expect("validated bitrate");
+        } else {
+            if video.resolution == Resolution::Source {
+                video.resolution = Resolution::FullHd1080;
+            }
+            video.bitrate =
+                orbit_core::VideoBitrate::from_kbps(video.bitrate.kbps().min(12_000)).expect("validated bitrate");
+        }
+    }
     let base = orbit_gpu::qpc_100ns();
     let (s1, s2, s3) = (sh.sink.clone(), sh.sink.clone(), sh.sink.clone());
     // A fullscreen game is captured through its monitor (exclusive
@@ -367,11 +443,12 @@ pub fn start(app: &mut App) {
     sh.monitor = matches!(source, orbit_capture::SourceId::Monitor(_));
     let cfg = VideoPipelineConfig {
         source,
-        resolution: choice.video.resolution,
+        resolution: video.resolution,
         // Text mode: 30 frames are plenty for reading and leave each one
         // twice the bits.
-        frame_rate: if choice.video.text { FrameRate::Fps30 } else { choice.video.frame_rate },
-        bitrate: choice.video.bitrate,
+        frame_rate: if video.text { FrameRate::Fps30 } else { video.frame_rate },
+        gpu_budget: video.gpu_budget,
+        bitrate: video.bitrate,
         encoder,
         codec,
         profile: choice.video.profile,
@@ -382,13 +459,22 @@ pub fn start(app: &mut App) {
         // Own-screen tile, fed through recycled buffers; frames that arrive
         // after the share stopped are dropped.
         preview: viewport.filter(|_| preview_on).map(|(viewport, pool)| {
-            (viewport, PreviewSink(pool.sink(SELF_TILE, |app| share_mut(app).is_some_and(|s| s.live()))))
+            (
+                viewport,
+                PreviewSink(pool.sink(SELF_TILE, move |app| {
+                    share_mut(app).is_some_and(|s| s.live() && s.generation == generation)
+                })),
+            )
         }),
-        preview_fps: choice.video.frame_rate.fixed().unwrap_or(60).min(60),
+        preview_fps: if video.gpu_budget == orbit_core::GpuBudget::Light {
+            15
+        } else {
+            video.frame_rate.fixed().unwrap_or(60).min(60)
+        },
         // A window redirected to its monitor (exclusive fullscreen) is never cropped.
         crop: choice.crop.filter(|_| matches!(choice.source, orbit_capture::SourceId::Monitor(_))),
     };
-    let events = Arc::new(move |e: PipelineEvent| post(move |app| on_video_event(app, e)));
+    let events = Arc::new(move |e: PipelineEvent| post(move |app| on_video_event(app, generation, e)));
     let pipeline = VideoPipeline::start(
         gpu,
         cfg,
@@ -401,30 +487,43 @@ pub fn start(app: &mut App) {
         Ok(p) => p,
         Err(e) => {
             tracing::warn!(error = %e, "video pipeline failed to start");
+            sh.sink.announce(None);
             let msg = video_error_message(&e);
+            if let Some(stage) = stage_mut(app) {
+                stage.show_self(false, true);
+                stage.clear_self_frame();
+                stage.apply();
+            }
             app.toast(msg);
             return crate::room::refresh(app);
         }
     };
     let active = pipeline.active.clone();
+    sh.compatibility_codec |= active.codec != codec;
     sh.video = Some(pipeline);
     sh.active = Some(active.clone());
 
     let mut audio_note = None;
     let system = !orbit_audio::process_loopback_supported();
-    if choice.audio && (system || !choice.apps.is_empty()) {
+    if choice.audio && (system || choice.automatic_audio || !choice.apps.is_empty()) {
         let sink = sh.sink.clone();
         let acfg = AudioCaptureConfig {
             system,
+            automatic_apps: choice.automatic_audio,
             apps: choice.apps.clone(),
+            excluded_apps: choice.excluded_apps.clone(),
+            app_gains: choice.app_gains.clone(),
             device: choice.device.clone(),
             bitrate_kbps: audio_kbps,
             epoch: sh.epoch,
             clock_base_100ns: base,
         };
-        let on_stats = Arc::new(|s: AudioStats| {
+        let on_stats = Arc::new(move |s: AudioStats| {
             post(move |app| {
                 let Some(sh) = share_mut(app) else { return };
+                if sh.generation != generation || !sh.live() {
+                    return;
+                }
                 let was = sh.audio_stats.blocked;
                 sh.audio_stats = s;
                 // A banner, not a toast: it stays until the sound is back.
@@ -438,10 +537,9 @@ pub fn start(app: &mut App) {
         });
         match AudioCapture::start(acfg, Box::new(move |p| sink.send_audio(&p)), on_stats) {
             Ok(a) => {
-                if a.sources == 0 && !system {
-                    audio_note = Some(tr!(
-                        "Nenhum aplicativo de áudio selecionado está aberto; o som entra assim que ele começar a tocar."
-                    ));
+                if a.sources == 0 && !system && !choice.automatic_audio {
+                    audio_note =
+                        Some(tr!("O áudio dos aplicativos selecionados entra assim que eles estiverem disponíveis."));
                 }
                 sh.audio = Some(a);
             }
@@ -458,7 +556,7 @@ pub fn start(app: &mut App) {
         width: active.width,
         height: active.height,
         fps: active.fps,
-        kbps: choice.video.bitrate.kbps(),
+        kbps: active.bitrate_kbps,
         profile: choice.video.profile,
         audio: sh.audio.is_some().then_some(AudioFormat::CONTENT),
         marks_in_stream: sh.marks_in_stream,
@@ -469,8 +567,10 @@ pub fn start(app: &mut App) {
         stage.show_self(true, true);
         stage.apply();
     }
+    let compatible = active.compatibility_fallback || video != choice.video;
     let note = match (audio_note, whole_monitor) {
         (Some(n), _) => n,
+        (None, _) if compatible => tr!("Compartilhando em modo de compatibilidade para maior estabilidade."),
         (None, true) => tr!("Jogo em tela cheia: compartilhando o monitor onde ele está."),
         (None, false) => tr!("Compartilhando sua tela."),
     };
@@ -486,18 +586,24 @@ pub fn codecs_changed(app: &mut App) {
     let encode = app.codec_caps().encode;
     let Some(sh) = share_mut(app) else { return };
     let Some(active) = &sh.active else { return };
-    let want = pref.pick(encode, sh.sink.room_codecs());
+    let want = if sh.compatibility_codec || sh.recovery_level > 0 {
+        VideoCodec::H264
+    } else {
+        pref.pick(encode, sh.sink.room_codecs())
+    };
     if want == active.codec {
         return;
     }
     tracing::info!(?want, "switching share codec for the room");
     sh.halt(false);
-    start(app);
+    start_inner(app);
 }
 
 pub fn stop(app: &mut App) {
     let Some(sh) = share_mut(app) else { return };
+    sh.paused = false;
     if !sh.live() {
+        sh.generation = SHARE_GENERATION.fetch_add(1, Ordering::Relaxed);
         return;
     }
     let blocked = sh.audio_stats.blocked;
@@ -511,6 +617,25 @@ pub fn stop(app: &mut App) {
         stage.apply();
     }
     crate::room::refresh(app);
+}
+
+/// Privacy-friendly pause releases both capture devices. Resume starts a
+/// fresh epoch using the same choice; remote viewers see the share end and reappear.
+pub fn toggle_pause(app: &mut App) {
+    let Some(sh) = share_mut(app) else { return };
+    if sh.busy {
+        return;
+    }
+    if sh.live() {
+        stop(app);
+        if let Some(sh) = share_mut(app) {
+            sh.paused = true;
+        }
+        app.toast(tr!("Transmissão pausada. Nenhuma imagem ou som está sendo enviado."));
+        crate::room::refresh(app);
+    } else if sh.paused && sh.choice.is_some() {
+        start(app);
+    }
 }
 
 pub fn toggle(app: &mut App) {
@@ -538,8 +663,11 @@ pub fn apply_pointing(app: &mut App) {
     }
 }
 
-fn on_video_event(app: &mut App, e: PipelineEvent) {
+fn on_video_event(app: &mut App, generation: u64, e: PipelineEvent) {
     let Some(sh) = share_mut(app) else { return };
+    if sh.generation != generation || !sh.live() {
+        return;
+    }
     match e {
         PipelineEvent::Stats(s) => sh.video_stats = s,
         PipelineEvent::ProtectedContentSuspected(b) => {
@@ -554,33 +682,34 @@ fn on_video_event(app: &mut App, e: PipelineEvent) {
             tracing::warn!(%msg, "video pipeline failed");
             let reset = app.gpu_lost();
             stop(app);
-            // A driver timeout recovery (common with any GPU under load)
-            // kills the device: share again on a new one, a few times at most.
-            let retry = reset
-                && share_mut(app).is_some_and(|s| {
-                    s.reset_restarts.retain(|t| t.elapsed() < RESET_WINDOW);
-                    let ok = s.choice.is_some() && s.reset_restarts.len() < MAX_RESET_RESTARTS;
-                    if ok {
-                        s.reset_restarts.push(std::time::Instant::now());
-                    }
-                    ok
-                });
-            if retry {
-                app.toast(tr!("O driver de vídeo reiniciou. Retomando o compartilhamento…"));
-                slint::Timer::single_shot(RESET_RESTART_DELAY, || {
-                    crate::app::with_app(|app| {
-                        if share_mut(app).is_some_and(|s| !s.live() && !s.busy && s.choice.is_some()) {
-                            tracing::info!("sharing again after a GPU reset");
-                            start(app);
-                        }
-                    });
-                });
-            } else if reset {
-                app.toast(tr!("O driver de vídeo reiniciou várias vezes e o compartilhamento parou. Veja a Ajuda: “O jogo ou o PC inteiro trava”."));
+            // Retry any capture/encoder failure, not only a driver reset.
+            // Each retry lowers the workload; no endless restart loop.
+            let retry_token = share_mut(app).and_then(|s| {
+                s.reset_restarts.retain(|t| t.elapsed() < RESET_WINDOW);
+                if s.choice.is_none() || s.recovery_level >= 2 || s.reset_restarts.len() >= MAX_RESET_RESTARTS {
+                    return None;
+                }
+                s.recovery_level += 1;
+                s.compatibility_codec = true;
+                s.reset_restarts.push(std::time::Instant::now());
+                Some(s.generation)
+            });
+            if let Some(token) = retry_token {
+                app.toast(tr!("Falha de vídeo. Retomando em modo de compatibilidade…"));
+                slint::Timer::single_shot(
+                    if reset { RESET_RESTART_DELAY } else { std::time::Duration::from_secs(1) },
+                    move || {
+                        crate::app::with_app(|app| {
+                            if share_mut(app)
+                                .is_some_and(|s| s.generation == token && !s.live() && !s.busy && s.choice.is_some())
+                            {
+                                start_inner(app);
+                            }
+                        });
+                    },
+                );
             } else {
-                app.toast(tr!(
-                    "O compartilhamento parou por um erro de captura ou codificação. Detalhes em orbit.log."
-                ));
+                app.toast(tr!("O compartilhamento parou após tentativas de recuperação. Detalhes em orbit.log."));
             }
         }
     }
@@ -590,8 +719,8 @@ fn on_video_event(app: &mut App, e: PipelineEvent) {
 pub fn open_settings(app: &mut App) {
     let ui = app.ui();
     let choice = share_mut(app).and_then(|s| s.choice.clone());
-    let (video, cursor, audio, apps, source) = match &choice {
-        Some(s) => (s.video, s.cursor, s.audio, s.apps.clone(), Some(s.source)),
+    let (video, cursor, audio, automatic, apps, source) = match &choice {
+        Some(s) => (s.video, s.cursor, s.audio, s.automatic_audio, s.apps.clone(), Some(s.source)),
         None => {
             let c = &app.config;
             let last = c
@@ -602,6 +731,7 @@ pub fn open_settings(app: &mut App) {
                 crate::forms::video_from_config(c),
                 c.video.capture_cursor,
                 c.audio.share_audio,
+                c.audio.automatic_apps,
                 c.audio.apps.clone(),
                 last,
             )
@@ -609,6 +739,14 @@ pub fn open_settings(app: &mut App) {
     };
     app.load_stream_form(&ui, video, cursor, audio);
     app.lists.audio_selected = apps.iter().map(|a| a.to_lowercase()).collect();
+    app.lists.audio_excluded = choice
+        .as_ref()
+        .map_or(&app.config.audio.excluded_apps, |s| &s.excluded_apps)
+        .iter()
+        .map(|a| a.to_ascii_lowercase())
+        .collect();
+    app.lists.audio_gains = choice.as_ref().map_or(&app.config.audio.app_gains, |s| &s.app_gains).clone();
+    ui.global::<Orbit>().set_create_audio_automatic(automatic);
     app.lists.crop = match &choice {
         Some(s) => s.crop.map(|c| (s.source_key.clone(), c)),
         None => app.config.last_room.as_ref().and_then(|l| l.crop.map(|c| (l.source_key.clone(), c))),
@@ -617,6 +755,7 @@ pub fn open_settings(app: &mut App) {
     crate::region::source_changed(app);
     app.lists.refresh_audio(&ui);
     let o = ui.global::<Orbit>();
+    o.set_create_audio_automatic(automatic);
     o.set_create_error("".into());
     o.set_stream_settings_open(true);
 }

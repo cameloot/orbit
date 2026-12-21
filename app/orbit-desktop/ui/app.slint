@@ -286,7 +286,7 @@ export component AppWindow inherits Window {
     nav := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape && Orbit.screen != Screen.home && Orbit.screen != Screen.room) {
-                if (!Orbit.create-busy && !Orbit.join-busy) { Orbit.navigate(Screen.home); }
+                if (!Orbit.create-busy) { Orbit.navigate(Screen.home); }
                 return accept;
             }
             if (e.text == Key.Return) {

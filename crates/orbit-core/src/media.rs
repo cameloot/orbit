@@ -118,7 +118,7 @@ impl Demand {
     pub fn differs(self, other: Demand) -> bool {
         fn far(a: Option<u32>, b: Option<u32>) -> bool {
             match (a, b) {
-                (Some(a), Some(b)) => a.abs_diff(b) * 100 / a.max(1) >= 5,
+                (Some(a), Some(b)) => u64::from(a.abs_diff(b)) * 100 / u64::from(a.max(1)) >= 5,
                 (a, b) => a.is_some() != b.is_some(),
             }
         }
@@ -168,4 +168,18 @@ pub struct EncodedAudioPacket {
     pub seq: u32,
     pub pts_us: i64,
     pub data: Bytes,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demand_difference_handles_extreme_values() {
+        let low = Demand { main_kbps: Some(2000), lite_kbps: None };
+        let high = Demand { main_kbps: Some(u32::MAX), lite_kbps: None };
+        assert!(low.differs(high));
+        assert!(!high.differs(high));
+        assert!(low.differs(Demand::NONE));
+    }
 }

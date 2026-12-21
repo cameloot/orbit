@@ -55,7 +55,10 @@ pub fn on_startup(app: &mut App) {
     let dir = downloads_dir(app);
     let check = app.config.startup.check_updates;
     let Some(key) = update::public_key(KEY) else { return };
-    std::thread::Builder::new()
+    if check {
+        app.orbit_set(|o| o.set_update_check(1));
+    }
+    if std::thread::Builder::new()
         .name("orbit-update".into())
         .spawn(move || {
             if let Some(dir) = &dir {
@@ -66,7 +69,11 @@ pub fn on_startup(app: &mut App) {
                 post(move |app| found_update(app, found, false));
             }
         })
-        .ok();
+        .is_err()
+        && check
+    {
+        app.orbit_set(|o| o.set_update_check(0));
+    }
 }
 
 /// "Procurar atualizações" on the home screen: the same check, on demand
@@ -76,17 +83,20 @@ pub fn check_now(app: &mut App) {
         app.orbit_set(|o| o.set_update_check(3));
         return;
     };
-    if app.update.is_some() {
+    if app.update.is_some() || app.ui.upgrade().is_some_and(|ui| ui.global::<Orbit>().get_update_check() == 1) {
         return;
     }
     app.orbit_set(|o| o.set_update_check(1));
-    std::thread::Builder::new()
+    if std::thread::Builder::new()
         .name("orbit-update".into())
         .spawn(move || {
             let found = latest(&key);
             post(move |app| found_update(app, found, true));
         })
-        .ok();
+        .is_err()
+    {
+        app.orbit_set(|o| o.set_update_check(3));
+    }
 }
 
 /// What the latest release offers: `Ok(Some)` when it is newer.
@@ -113,9 +123,12 @@ fn latest(key: &[u8; 32]) -> Result<Option<update::UpdateInfo>, ()> {
 }
 
 fn found_update(app: &mut App, found: Result<Option<update::UpdateInfo>, ()>, manual: bool) {
+    if app.update.is_some() {
+        return;
+    }
+    app.orbit_set(|o| o.set_update_check(0));
     match found {
         Ok(Some(info)) => {
-            app.orbit_set(|o| o.set_update_check(0));
             app.update = Some(Pending { info, file: None });
             publish(app, State::Available, 0.0);
         }
@@ -139,6 +152,9 @@ fn found_update(app: &mut App, found: Result<Option<update::UpdateInfo>, ()>, ma
 
 /// "Atualizar": downloads, verifies and installs (Orbit closes and reopens).
 pub fn update_now(app: &mut App) {
+    if app.ui.upgrade().is_some_and(|ui| ui.global::<Orbit>().get_update_state() == State::Downloading as i32) {
+        return;
+    }
     let Some(p) = app.update.as_ref() else { return };
     if let Some(file) = p.file.clone() {
         install(app, file);
@@ -150,7 +166,7 @@ pub fn update_now(app: &mut App) {
         return;
     };
     publish(app, State::Downloading, 0.0);
-    std::thread::Builder::new()
+    if std::thread::Builder::new()
         .name("orbit-update".into())
         .spawn(move || {
             let url = format!("{REPO}/releases/download/v{}/{}", info.version, info.file);
@@ -192,7 +208,10 @@ pub fn update_now(app: &mut App) {
                 }
             });
         })
-        .ok();
+        .is_err()
+    {
+        publish(app, State::Failed, 0.0);
+    }
 }
 
 pub fn open_notes(app: &App) {
@@ -202,6 +221,11 @@ pub fn open_notes(app: &App) {
 }
 
 pub fn dismiss(app: &mut App) {
+    if app.ui.upgrade().is_some_and(|ui| ui.global::<Orbit>().get_update_state() == State::Downloading as i32) {
+        return;
+    }
+    // Clearing the pending update lets a manual check find it again later.
+    app.update = None;
     publish(app, State::None, 0.0);
 }
 

@@ -29,6 +29,8 @@ const DECODE_AHEAD_US: i64 = 40_000;
 /// Compressed frames waiting for their presentation time (~4 s at 60 fps).
 /// They are cheap to hold; this is what absorbs the audio-sync delay.
 const MAX_PENDING: usize = 240;
+/// Byte limit in addition to the count limit: large IDRs can be expensive.
+const MAX_PENDING_BYTES: usize = 32 * 1024 * 1024;
 /// Frames are shown up to this early (half a 60 Hz frame).
 const EARLY_TOLERANCE_US: i64 = 8_000;
 /// Beyond this distance from the clock, the timeline is considered broken.
@@ -83,6 +85,8 @@ impl VideoPlayback {
                     readback: None,
                     queue: VecDeque::new(),
                     pending: VecDeque::new(),
+                    pending_bytes: 0,
+                    waiting_for_keyframe: true,
                     clock,
                     viewport,
                     present,
@@ -105,7 +109,15 @@ impl VideoPlayback {
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            let until = Instant::now() + Duration::from_millis(150);
+            while !t.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            } else {
+                tracing::warn!("decoder teardown still waiting on driver; worker detached");
+            }
         }
     }
 }
@@ -124,6 +136,8 @@ struct Player {
     readback: Option<Readback>,
     queue: VecDeque<DecodedFrame>,
     pending: VecDeque<EncodedVideoFrame>,
+    pending_bytes: usize,
+    waiting_for_keyframe: bool,
     clock: Arc<PlayoutClock>,
     viewport: Arc<ViewportSize>,
     present: Present,
@@ -168,34 +182,34 @@ impl Player {
                 let due = match (self.pending.front(), self.clock.now_us()) {
                     (None, _) => false,
                     (Some(_), None) => true,
-                    (Some(f), Some(now)) => f.pts_us <= now + DECODE_AHEAD_US || self.pending.len() > MAX_PENDING,
+                    (Some(f), Some(now)) => {
+                        f.pts_us <= now.saturating_add(DECODE_AHEAD_US) || self.pending.len() > MAX_PENDING
+                    }
                 };
                 if !due {
                     break;
                 }
                 let f = self.pending.pop_front().expect("checked above");
+                self.pending_bytes -= f.data.len();
                 if !self.ensure_decoder() {
                     return;
                 }
                 let t0 = Instant::now();
-                let r = self.decoder.as_mut().expect("created above").decode(&f.data, f.pts_us * 10, &mut decoded);
+                let r = self.decoder.as_mut().expect("created above").decode(
+                    &f.data,
+                    f.pts_us.saturating_mul(10),
+                    &mut decoded,
+                );
                 stats.2 += t0.elapsed().as_secs_f32() * 1000.0;
                 if let Err(e) = r {
                     tracing::debug!(error = %e, "decode error; requesting keyframe");
-                    if let Some(d) = self.decoder.as_mut() {
-                        d.flush();
-                    }
+                    self.discard_decode_queue();
+                    decoded.clear();
                     (self.request_keyframe)();
+                    break;
                 }
                 stats.0 += decoded.len() as u32;
                 self.queue.extend(decoded.drain(..));
-            }
-            if self.pending.len() > MAX_PENDING * 2 {
-                // Clock stuck far behind (should not happen): resynchronize.
-                tracing::warn!(pending = self.pending.len(), "video backlog; resynchronizing");
-                self.pending.clear();
-                self.clock.reset();
-                (self.request_keyframe)();
             }
 
             // 3. Present what is due, skipping frames already superseded.
@@ -265,16 +279,46 @@ impl Player {
         }
     }
 
-    fn accept(&mut self, f: EncodedVideoFrame) {
-        if self.epoch != Some(f.epoch) {
-            self.epoch = Some(f.epoch);
-            self.queue.clear();
-            self.pending.clear();
-            if let Some(d) = self.decoder.as_mut() {
-                d.flush();
-            }
-            self.clock.reset();
+    fn discard_decode_queue(&mut self) {
+        self.queue.clear();
+        self.pending.clear();
+        self.pending_bytes = 0;
+        self.waiting_for_keyframe = true;
+        if let Some(d) = self.decoder.as_mut() {
+            d.flush();
         }
+    }
+
+    fn accept(&mut self, f: EncodedVideoFrame) {
+        let new_epoch = self.epoch != Some(f.epoch);
+        if new_epoch || (f.keyframe && f.discontinuity) {
+            self.epoch = Some(f.epoch);
+            self.discard_decode_queue();
+            // A repair keyframe in the same broadcast must stay synchronized
+            // with its existing audio clock.
+            if new_epoch {
+                self.clock.reset();
+                if !f.keyframe {
+                    (self.request_keyframe)();
+                }
+            }
+        }
+        if f.data.len() > MAX_PENDING_BYTES
+            || self.pending.len() >= MAX_PENDING * 2
+            || self.pending_bytes + f.data.len() > MAX_PENDING_BYTES
+        {
+            tracing::warn!(pending = self.pending.len(), bytes = self.pending_bytes, "video backlog; resynchronizing");
+            self.discard_decode_queue();
+            if !f.keyframe || f.data.len() > MAX_PENDING_BYTES {
+                (self.request_keyframe)();
+                return;
+            }
+        }
+        if self.waiting_for_keyframe && !f.keyframe {
+            return;
+        }
+        self.waiting_for_keyframe = false;
+        self.pending_bytes += f.data.len();
         self.pending.push_back(f);
     }
 
@@ -312,12 +356,12 @@ impl Player {
         };
         let mut due_in = i64::MAX;
         if let Some(f) = self.queue.front() {
-            due_in = due_in.min(f.pts_100ns / 10 - EARLY_TOLERANCE_US - now);
+            due_in = due_in.min((f.pts_100ns / 10).saturating_sub(EARLY_TOLERANCE_US).saturating_sub(now));
         }
         if self.queue.len() < MAX_DECODED
             && let Some(f) = self.pending.front()
         {
-            due_in = due_in.min(f.pts_us - DECODE_AHEAD_US - now);
+            due_in = due_in.min(f.pts_us.saturating_sub(DECODE_AHEAD_US).saturating_sub(now));
         }
         if due_in == i64::MAX {
             return Duration::from_millis(20);
@@ -329,7 +373,7 @@ impl Player {
         let mut late = 0;
         let Some(front_pts) = self.queue.front().map(|f| f.pts_100ns / 10) else { return (0, 0) };
         let now = match self.clock.now_us() {
-            Some(n) if (front_pts - n).abs() < DISCONTINUITY_US => n,
+            Some(n) if front_pts.abs_diff(n) < DISCONTINUITY_US as u64 => n,
             _ => {
                 if self.clock.audio_active() {
                     // Audio leads; drop video that is hopelessly behind or wait.
@@ -347,7 +391,7 @@ impl Player {
         };
         let mut chosen = None;
         while let Some(f) = self.queue.front() {
-            if f.pts_100ns / 10 > now + EARLY_TOLERANCE_US {
+            if f.pts_100ns / 10 > now.saturating_add(EARLY_TOLERANCE_US) {
                 break;
             }
             if let Some(prev) = chosen.replace(self.queue.pop_front().expect("front exists")) {

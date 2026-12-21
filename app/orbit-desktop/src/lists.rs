@@ -26,6 +26,8 @@ pub struct Lists {
     audio_running: BTreeSet<String>,
     /// Lower-case executable stems selected for audio capture.
     pub audio_selected: BTreeSet<String>,
+    pub audio_excluded: BTreeSet<String>,
+    pub audio_gains: std::collections::BTreeMap<String, u8>,
     /// Windows 10: output devices offered for the PC's sound.
     devices: Vec<orbit_audio::OutputDevice>,
     /// Chosen device id; `None` follows Windows' default.
@@ -142,7 +144,7 @@ impl Lists {
         self.audio_running = rows.iter().map(|a| a.exe.to_lowercase()).collect();
         // Remembered apps that are not running right now stay selectable;
         // capture starts automatically when they begin playing.
-        for exe in &self.audio_selected {
+        for exe in self.audio_selected.iter().chain(&self.audio_excluded).chain(self.audio_gains.keys()) {
             if !rows.iter().any(|r| r.exe.eq_ignore_ascii_case(exe)) && !orbit_audio::is_communication_app(exe) {
                 rows.push(AudioApp { exe: exe.clone(), display_name: exe.clone(), active: false, blocked: false });
             }
@@ -154,6 +156,7 @@ impl Lists {
 
     fn publish_audio(&self, ui: &AppWindow) {
         let running = &self.audio_running;
+        let automatic = ui.global::<Orbit>().get_create_audio_automatic();
         let items: Vec<AudioAppItem> = self
             .audio_rows
             .iter()
@@ -168,7 +171,10 @@ impl Lists {
                     } else {
                         "".into()
                     },
-                    selected: !a.blocked && self.audio_selected.contains(&key),
+                    selected: !a.blocked
+                        && !self.audio_excluded.contains(&key)
+                        && (automatic || self.audio_selected.contains(&key)),
+                    gain: f32::from(self.audio_gains.get(&key).copied().unwrap_or(100)) / 100.0,
                     blocked: a.blocked,
                     warn: false,
                     active: a.active,
@@ -193,6 +199,7 @@ impl Lists {
                     (None, false) => "".into(),
                 },
                 selected: chosen.map_or(d.default, |id| *id == d.id),
+                gain: 1.0,
                 blocked: false,
                 warn: d.talk.is_some(),
                 active: false,
@@ -213,9 +220,50 @@ impl Lists {
             return;
         }
         let key = row.exe.to_lowercase();
-        if !self.audio_selected.remove(&key) {
+        if !valid_audio_rule(&key) {
+            return;
+        }
+        if ui.global::<Orbit>().get_create_audio_automatic() {
+            if !self.audio_excluded.remove(&key)
+                && self.audio_excluded.len() < orbit_config::AudioConfig::MAX_AUDIO_RULES
+            {
+                self.audio_excluded.insert(key);
+            }
+        } else if self.audio_excluded.remove(&key) {
+            if self.audio_selected.len() < orbit_config::AudioConfig::MAX_APPS {
+                self.audio_selected.insert(key);
+            }
+        } else if !self.audio_selected.remove(&key) && self.audio_selected.len() < orbit_config::AudioConfig::MAX_APPS {
             self.audio_selected.insert(key);
         }
         self.publish_audio(ui);
     }
+
+    pub fn set_audio_gain(&mut self, index: i32, value: f32) {
+        if !value.is_finite() || !orbit_audio::process_loopback_supported() {
+            return;
+        }
+        let Some(row) = usize::try_from(index).ok().and_then(|i| self.audio_rows.get(i)) else {
+            return;
+        };
+        if row.blocked {
+            return;
+        }
+        let key = row.exe.to_lowercase();
+        if !valid_audio_rule(&key) {
+            return;
+        }
+        let value = (value.clamp(0.0, 1.0) * 100.0).round() as u8;
+        if value == 100 {
+            self.audio_gains.remove(&key);
+        } else if self.audio_gains.contains_key(&key)
+            || self.audio_gains.len() < orbit_config::AudioConfig::MAX_AUDIO_RULES
+        {
+            self.audio_gains.insert(key, value);
+        }
+    }
+}
+
+fn valid_audio_rule(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_alphanumeric() || "._- ".contains(c))
 }

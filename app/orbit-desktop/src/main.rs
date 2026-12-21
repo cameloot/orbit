@@ -16,6 +16,8 @@ mod clipboard;
 #[cfg(windows)]
 mod devmode;
 #[cfg(windows)]
+mod favorites;
+#[cfg(windows)]
 mod fixed_room;
 #[cfg(windows)]
 mod floating;

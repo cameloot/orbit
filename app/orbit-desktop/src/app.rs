@@ -191,6 +191,8 @@ impl App {
         if lost {
             tracing::warn!("GPU device lost (driver reset); a new one will be created");
             self.gpu = None;
+            self.codecs = None;
+            self.encoders = None;
         }
         lost
     }
@@ -331,6 +333,8 @@ impl App {
 
     /// Ends hosting/viewing and returns to the home screen.
     pub fn go_home(&mut self) {
+        self.pending_confirm = None;
+        self.orbit_set(|o| o.set_confirm_open(false));
         self.set_compact(false);
         self.set_fullscreen(false);
         // Replacing the mode drops the old one: pipelines, sessions and the
@@ -400,6 +404,10 @@ impl App {
                 crate::system::Awake::System
             });
         }
+        #[cfg(windows)]
+        if !matches!(&self.mode, Mode::Viewer(v) if v.is_reconnecting()) {
+            crate::stage::tick_health(self);
+        }
         match &self.mode {
             Mode::Idle => {}
             #[cfg(windows)]
@@ -412,6 +420,28 @@ impl App {
     /// Asks for confirmation when hosting with viewers connected; otherwise
     /// performs the action immediately.
     pub fn request(&mut self, action: Confirm) {
+        if self.pending_confirm.is_some() {
+            return;
+        }
+        #[cfg(windows)]
+        if matches!(&self.mode, Mode::Viewer(v) if v.has_joined()) {
+            if self.config.ui.skip_leave_confirmation {
+                return self.perform(action);
+            }
+            let (title, label) = match action {
+                Confirm::CloseRoom => (tr!("Sair da sala?"), tr!("Sair da sala")),
+                Confirm::ExitApp => (tr!("Fechar o Orbit?"), tr!("Sair e fechar")),
+            };
+            self.pending_confirm = Some(action);
+            self.orbit_set(|o| {
+                o.set_confirm_title(title.into());
+                o.set_confirm_action(label.into());
+                o.set_confirm_alt("".into());
+                o.set_confirm_text(tr!("Você sairá da sala e suas transmissões serão interrompidas. A sala continuará aberta para os outros participantes.").into());
+                o.set_confirm_open(true);
+            });
+            return;
+        }
         #[cfg(windows)]
         let viewers = crate::host::viewer_count(self);
         #[cfg(not(windows))]
@@ -526,7 +556,11 @@ impl App {
                     self.config.video.capture_cursor,
                     self.config.audio.share_audio,
                 );
+                o.set_create_audio_automatic(self.config.audio.automatic_apps);
                 self.lists.audio_selected = self.config.audio.apps.iter().map(|a| a.to_lowercase()).collect();
+                self.lists.audio_excluded =
+                    self.config.audio.excluded_apps.iter().map(|a| a.to_ascii_lowercase()).collect();
+                self.lists.audio_gains = self.config.audio.app_gains.clone();
                 self.lists.audio_device = self.config.audio.system_device.clone();
                 self.lists.crop =
                     self.config.last_room.as_ref().and_then(|l| l.crop.map(|c| (l.source_key.clone(), c)));
@@ -549,6 +583,9 @@ impl App {
                     SharedString::new()
                 });
                 o.set_join_invite(pasted.unwrap_or_default().into());
+                o.set_favorite_label("".into());
+                #[cfg(windows)]
+                crate::favorites::refresh(self);
             }
             Screen::Settings => {
                 self.load_settings(&o);
@@ -563,6 +600,19 @@ impl App {
     }
 
     /// Re-enumerates capture sources and fills their thumbnails in the background.
+    #[cfg(windows)]
+    pub fn notify_stream_started(&self, name: &str) {
+        if !self.config.ui.notifications {
+            return;
+        }
+        let ui = self.ui();
+        let w = ui.window();
+        // Don't overlay notifications over a fullscreen game.
+        if (!w.is_visible() || w.is_minimized()) && !crate::shell::covered(&ui) {
+            crate::shell::notify("Orbit", &tr!("{} começou a compartilhar a tela.", name));
+        }
+    }
+
     pub fn refresh_sources(&mut self, keep: Option<orbit_capture::SourceId>) {
         let ui = self.ui();
         self.lists.refresh_sources(&ui, keep);
@@ -571,15 +621,23 @@ impl App {
             let Ok(gpu) = self.gpu() else { return };
             let gen_ref = self.lists.thumb_gen.clone();
             let generation = gen_ref.load(std::sync::atomic::Ordering::Relaxed);
-            let ids: Vec<(usize, orbit_capture::SourceId)> =
+            let sharing = crate::share::share_mut(self).is_some_and(|s| s.live());
+            let mut ids: Vec<(usize, orbit_capture::SourceId)> =
                 self.lists.sources.iter().enumerate().map(|(i, s)| (i, s.id)).collect();
+            // The selected source and monitors get their thumbnail first.
+            ids.sort_by_key(|(_, id)| (Some(*id) != keep, !matches!(id, orbit_capture::SourceId::Monitor(_))));
+            // Avoid starting dozens of extra captures while a game is streaming.
+            if sharing {
+                ids.truncate(12);
+            }
+            let size = if sharing { (320, 180) } else { (480, 270) };
             let _ = std::thread::Builder::new().name("orbit-thumbnails".into()).spawn(move || {
                 orbit_capture::init_thread();
                 for (i, id) in ids {
                     if gen_ref.load(std::sync::atomic::Ordering::Relaxed) != generation {
                         return; // a newer refresh started
                     }
-                    if let Ok((w, h, rgba)) = orbit_capture::snapshot(&gpu, id, (480, 270)) {
+                    if let Ok((w, h, rgba)) = orbit_capture::snapshot(&gpu, id, size) {
                         let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h);
                         post(move |app| app.lists.set_thumb(generation, i, slint::Image::from_rgba8(buf)));
                     }
@@ -590,12 +648,14 @@ impl App {
 
     pub fn load_stream_form(&self, ui: &AppWindow, video: forms::VideoChoice, cursor: bool, audio: bool) {
         let o = ui.global::<Orbit>();
+        o.set_preset_status("".into());
         let v = forms::video_to_form(video);
         o.set_create_resolution(v.resolution);
         o.set_create_fps(v.fps);
         o.set_create_bitrate(v.bitrate);
         o.set_create_custom_mbps(v.custom_mbps.into());
         o.set_create_profile(v.profile);
+        o.set_create_gpu_budget(v.gpu_budget);
         o.set_create_cursor(cursor);
         o.set_create_share_audio(audio);
     }
@@ -608,18 +668,73 @@ impl App {
             bitrate: o.get_create_bitrate(),
             custom_mbps: o.get_create_custom_mbps().to_string(),
             profile: o.get_create_profile(),
+            gpu_budget: o.get_create_gpu_budget(),
         })
     }
 
+    fn video_preset(&mut self, index: i32, settings: bool, save: bool) {
+        let Ok(i) = usize::try_from(index) else {
+            return;
+        };
+        if i >= self.config.video_presets.len() {
+            return;
+        }
+        let ui = self.ui();
+        let o = ui.global::<Orbit>();
+        if save {
+            let value = if settings {
+                forms::video_from_form(&VideoForm {
+                    resolution: o.get_set_resolution(),
+                    fps: o.get_set_fps(),
+                    bitrate: o.get_set_bitrate(),
+                    custom_mbps: o.get_set_custom_mbps().to_string(),
+                    profile: o.get_set_profile(),
+                    gpu_budget: o.get_set_gpu_budget(),
+                })
+            } else {
+                self.read_video_form(&ui)
+            };
+            match value {
+                Ok(video) => {
+                    forms::write_video_settings(&mut self.config.video_presets[i], video);
+                    self.persist();
+                    o.set_preset_status(tr!("Perfil salvo.").into());
+                }
+                Err(message) => o.set_preset_status(message.into()),
+            }
+        } else {
+            let v = forms::video_to_form(forms::video_from_settings(&self.config.video_presets[i]));
+            if settings {
+                o.set_set_resolution(v.resolution);
+                o.set_set_fps(v.fps);
+                o.set_set_bitrate(v.bitrate);
+                o.set_set_custom_mbps(v.custom_mbps.into());
+                o.set_set_profile(v.profile);
+                o.set_set_gpu_budget(v.gpu_budget);
+            } else {
+                o.set_create_resolution(v.resolution);
+                o.set_create_fps(v.fps);
+                o.set_create_bitrate(v.bitrate);
+                o.set_create_custom_mbps(v.custom_mbps.into());
+                o.set_create_profile(v.profile);
+                o.set_create_gpu_budget(v.gpu_budget);
+            }
+            o.set_preset_status(tr!("Perfil carregado. Confira os ajustes e aplique.").into());
+        }
+    }
+
     fn load_settings(&mut self, o: &Orbit<'_>) {
+        o.set_preset_status("".into());
         let f = forms::settings_to_form(&self.config);
         o.set_set_resolution(f.video.resolution);
         o.set_set_fps(f.video.fps);
         o.set_set_bitrate(f.video.bitrate);
         o.set_set_custom_mbps(f.video.custom_mbps.into());
         o.set_set_profile(f.video.profile);
+        o.set_set_gpu_budget(f.video.gpu_budget);
         o.set_set_encoder(f.encoder);
         o.set_set_share_audio(f.share_audio);
+        o.set_set_audio_automatic(f.automatic_audio);
         o.set_set_audio_bitrate(f.audio_bitrate);
         o.set_set_port(f.port.into());
         o.set_set_max_viewers(f.max_viewers.into());
@@ -629,8 +744,10 @@ impl App {
         o.set_set_developer(f.developer);
         o.set_set_preview(f.preview);
         o.set_set_latency(f.latency);
+        o.set_room_latency(f.latency);
         o.set_set_codec(f.codec);
         o.set_set_close_to_tray(f.close_to_tray);
+        o.set_set_skip_leave_confirmation(f.skip_leave_confirmation);
         o.set_set_internet_option(f.internet_option);
         #[cfg(windows)]
         o.set_fixed_room_saved(crate::fixed_room::exists(self));
@@ -675,9 +792,11 @@ impl App {
                 bitrate: o.get_set_bitrate(),
                 custom_mbps: o.get_set_custom_mbps().to_string(),
                 profile: o.get_set_profile(),
+                gpu_budget: o.get_set_gpu_budget(),
             },
             encoder: o.get_set_encoder(),
             share_audio: o.get_set_share_audio(),
+            automatic_audio: o.get_set_audio_automatic(),
             audio_bitrate: o.get_set_audio_bitrate(),
             port: o.get_set_port().to_string(),
             max_viewers: o.get_set_max_viewers().to_string(),
@@ -689,6 +808,7 @@ impl App {
             latency: o.get_set_latency(),
             codec: o.get_set_codec(),
             close_to_tray: o.get_set_close_to_tray(),
+            skip_leave_confirmation: o.get_set_skip_leave_confirmation(),
             internet_option: o.get_set_internet_option(),
             balance: o.get_set_balance(),
             keep_awake: o.get_set_keep_awake(),
@@ -706,11 +826,22 @@ impl App {
                 match store.save(&c) {
                     Ok(()) => {
                         self.config = c;
+                        o.set_room_latency(
+                            orbit_config::LatencyMode::ALL
+                                .iter()
+                                .position(|l| *l == self.config.playback.latency)
+                                .unwrap_or(1) as i32,
+                        );
                         #[cfg(windows)]
                         {
                             let balance = self.config.playback.balance;
+                            let latency = self.config.playback.latency;
+                            let gpu = self.gpu().ok();
                             if let Some(stage) = crate::stage::stage_mut(self) {
                                 stage.set_balance(balance);
+                                if let Some(gpu) = gpu {
+                                    stage.set_latency(&gpu, latency);
+                                }
                             }
                             crate::share::apply_pointing(self);
                             crate::devmode::apply(self);
@@ -782,6 +913,7 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
     o.set_volume(config.playback.volume);
     o.set_panel_visible(config.ui.side_panel);
     o.set_diagnostics_visible(config.diagnostics.show_overlay);
+    o.set_room_latency(forms::index_of(&orbit_config::LatencyMode::ALL, &config.playback.latency));
     if let Some(w) = config.ui.window
         && w.width >= 640
         && w.height >= 400
@@ -1595,6 +1727,8 @@ fn wire(o: &Orbit<'_>) {
         let ui = app.ui();
         app.lists.toggle_audio(&ui, index);
     });
+    on!(o, on_set_audio_app_gain, |app, index, value| app.lists.set_audio_gain(index, value));
+    on!(o, on_video_preset, |app, index, settings, save| app.video_preset(index, settings, save));
     on!(o, on_save_settings, |app| app.save_settings());
     on!(o, on_set_theme, |app, i| app.set_theme(i));
     on!(o, on_set_custom_accent, |app, hex| app.set_custom_accent(&hex));
@@ -1714,6 +1848,9 @@ fn wire(o: &Orbit<'_>) {
     });
     o.on_room_key(|text| with_app(|app| app.room_key(&text)).unwrap_or(false));
     on!(o, on_volume_changed, |app, v| {
+        if !v.is_finite() {
+            return;
+        }
         let v = v.clamp(0.0, 1.0);
         app.config.playback.volume = v;
         #[cfg(windows)]
@@ -1764,10 +1901,27 @@ fn wire(o: &Orbit<'_>) {
     {
         on!(o, on_create_room, |app| crate::host::create(app));
         on!(o, on_regenerate_invite, |app| crate::host::regenerate_invite(app));
+        on!(o, on_save_favorite_room, |app| crate::favorites::save(app));
+        on!(o, on_select_favorite_room, |app, index| crate::favorites::select(app, index));
+        on!(o, on_remove_favorite_room, |app, index| crate::favorites::remove(app, index));
         on!(o, on_toggle_share, |app| crate::share::toggle(app));
+        on!(o, on_toggle_share_pause, |app| crate::share::toggle_pause(app));
+        on!(o, on_room_latency_changed, |app, index| {
+            if let Some(latency) =
+                usize::try_from(index).ok().and_then(|i| orbit_config::LatencyMode::ALL.get(i)).copied()
+                && let Ok(gpu) = app.gpu()
+                && let Some(stage) = crate::stage::stage_mut(app)
+            {
+                stage.set_latency(&gpu, latency);
+                app.config.playback.latency = latency;
+                app.persist();
+                app.toast(tr!("Modo de reprodução alterado."));
+            }
+        });
         on!(o, on_open_stream_settings, |app| crate::share::open_settings(app));
         on!(o, on_apply_stream_settings, |app| crate::share::apply_settings(app));
         on!(o, on_toggle_watch, |app, id| crate::stage::toggle_watch(app, id));
+        on!(o, on_retry_tile, |app, id| crate::stage::retry_tile(app, id));
         on!(o, on_tile_volume, |app, id, v| crate::stage::tile_volume(app, id, v));
         on!(o, on_tile_mute, |app, id| crate::stage::tile_mute(app, id));
         on!(o, on_zoom_tile, |app, id| crate::stage::zoom_tile(app, id));

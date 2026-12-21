@@ -56,11 +56,11 @@ pub fn forget(app: &App) {
     }
 }
 
-fn protect(plain: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn protect(plain: &[u8]) -> Option<Vec<u8>> {
     crypt(plain, true)
 }
 
-fn unprotect(sealed: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn unprotect(sealed: &[u8]) -> Option<Vec<u8>> {
     crypt(sealed, false)
 }
 

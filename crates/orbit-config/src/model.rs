@@ -1,7 +1,8 @@
 use std::net::IpAddr;
 
 use orbit_core::{
-    AudioBitrate, CodecPreference, DisplayName, EncoderPreference, FrameRate, Resolution, StreamProfile, VideoBitrate,
+    AudioBitrate, CodecPreference, DisplayName, EncoderPreference, FrameRate, GpuBudget, Resolution, StreamProfile,
+    VideoBitrate,
 };
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +15,8 @@ pub struct AppConfig {
     pub schema_version: u32,
     pub profile: ProfileConfig,
     pub video: VideoConfig,
+    /// Explicit reusable quality settings, independent of visited rooms.
+    pub video_presets: [VideoConfig; 3],
     pub audio: AudioConfig,
     pub network: NetworkConfig,
     pub playback: PlaybackConfig,
@@ -58,6 +61,24 @@ impl Default for StartupConfig {
 impl AppConfig {
     pub const SCHEMA_VERSION: u32 = 1;
 
+    /// Repair individual cosmetic/remembered preferences without resetting
+    /// unrelated network, video and profile settings in otherwise valid files.
+    pub(crate) fn normalize_preferences(&mut self) {
+        if !UiConfig::ZOOMS.contains(&self.ui.zoom) {
+            self.ui.zoom = UiConfig::default().zoom;
+        }
+        if !UiConfig::LANGUAGES.contains(&self.ui.language.as_str()) {
+            self.ui.language = UiConfig::default().language;
+        }
+        self.ui.sound_level = self.ui.sound_level.min(2);
+        self.playback.people_volume.retain(|name, volume| {
+            DisplayName::parse(name).is_ok() && volume.is_finite() && (0.0..=1.0).contains(volume)
+        });
+        while self.playback.people_volume.len() > PlaybackConfig::MAX_PEOPLE_VOLUMES {
+            let _ = self.playback.people_volume.pop_last();
+        }
+    }
+
     pub fn validate(&self) -> Result<(), ValidationError> {
         if self.schema_version != Self::SCHEMA_VERSION {
             return Err(ValidationError::UnsupportedSchema(self.schema_version));
@@ -75,6 +96,7 @@ impl Default for AppConfig {
             schema_version: Self::SCHEMA_VERSION,
             profile: ProfileConfig::default(),
             video: VideoConfig::default(),
+            video_presets: default_video_presets(),
             audio: AudioConfig::default(),
             network: NetworkConfig::default(),
             playback: PlaybackConfig::default(),
@@ -106,6 +128,7 @@ pub struct VideoConfig {
     /// Text mode: sharp text first (full resolution, at most 30 fps, the
     /// picture refined once the screen stops changing).
     pub text_mode: bool,
+    pub gpu_budget: GpuBudget,
     pub capture_cursor: bool,
 }
 
@@ -119,9 +142,31 @@ impl Default for VideoConfig {
             codec: CodecPreference::default(),
             profile: StreamProfile::default(),
             text_mode: false,
+            gpu_budget: GpuBudget::Adaptive,
             capture_cursor: true,
         }
     }
+}
+
+fn default_video_presets() -> [VideoConfig; 3] {
+    [
+        VideoConfig { profile: StreamProfile::Quality, ..VideoConfig::default() },
+        VideoConfig {
+            resolution: Resolution::Source,
+            frame_rate: FrameRate::Fps30,
+            bitrate_kbps: VideoBitrate::PRESETS[2],
+            profile: StreamProfile::Quality,
+            ..VideoConfig::default()
+        },
+        VideoConfig {
+            resolution: Resolution::FullHd1080,
+            frame_rate: FrameRate::Fps30,
+            bitrate_kbps: VideoBitrate::PRESETS[0],
+            text_mode: true,
+            profile: StreamProfile::Quality,
+            ..VideoConfig::default()
+        },
+    ]
 }
 
 /// Shared-content audio. There is intentionally no microphone setting.
@@ -130,10 +175,16 @@ impl Default for VideoConfig {
 pub struct AudioConfig {
     /// Whether content audio is transmitted at all.
     pub share_audio: bool,
+    /// Discover render sessions automatically, excluding communication apps.
+    pub automatic_apps: bool,
     pub bitrate_kbps: AudioBitrate,
     /// Executable names (e.g. "chrome") whose audio is shared. Remembered
     /// between rooms; communication apps are refused by the audio layer.
     pub apps: Vec<String>,
+    /// User exclusions apply to automatic and manual capture.
+    pub excluded_apps: Vec<String>,
+    /// Per-application mix, 0..=100 percent.
+    pub app_gains: std::collections::BTreeMap<String, u8>,
     /// Windows 10: endpoint id of the output device whose sound is sent;
     /// `None` follows Windows' default device.
     pub system_device: Option<String>,
@@ -141,12 +192,16 @@ pub struct AudioConfig {
 
 impl AudioConfig {
     pub const MAX_APPS: usize = 16;
+    pub const MAX_AUDIO_RULES: usize = 64;
 
     fn validate(&self) -> Result<(), ValidationError> {
         let ok = self.apps.len() <= Self::MAX_APPS
-            && self.apps.iter().all(|a| {
+            && self.excluded_apps.len() <= Self::MAX_AUDIO_RULES
+            && self.app_gains.len() <= Self::MAX_AUDIO_RULES
+            && self.apps.iter().chain(&self.excluded_apps).chain(self.app_gains.keys()).all(|a| {
                 !a.is_empty() && a.len() <= 64 && a.chars().all(|c| c.is_alphanumeric() || "._- ".contains(c))
             })
+            && self.app_gains.values().all(|gain| *gain <= 100)
             && self.system_device.as_ref().is_none_or(|d| d.len() <= 512);
         if ok { Ok(()) } else { Err(ValidationError::AudioApps) }
     }
@@ -154,7 +209,15 @@ impl AudioConfig {
 
 impl Default for AudioConfig {
     fn default() -> Self {
-        Self { share_audio: true, bitrate_kbps: AudioBitrate::default(), apps: Vec::new(), system_device: None }
+        Self {
+            share_audio: true,
+            automatic_apps: true,
+            bitrate_kbps: AudioBitrate::default(),
+            apps: Vec::new(),
+            excluded_apps: Vec::new(),
+            app_gains: Default::default(),
+            system_device: None,
+        }
     }
 }
 
@@ -270,10 +333,11 @@ pub enum LatencyMode {
     #[default]
     Balanced,
     Stable,
+    UltraLow,
 }
 
 impl LatencyMode {
-    pub const ALL: [LatencyMode; 3] = [Self::Low, Self::Balanced, Self::Stable];
+    pub const ALL: [LatencyMode; 4] = [Self::Low, Self::Balanced, Self::Stable, Self::UltraLow];
 
     /// Audio jitter-buffer target in milliseconds.
     pub fn audio_ms(self) -> u32 {
@@ -281,6 +345,7 @@ impl LatencyMode {
             Self::Low => 40,
             Self::Balanced => 100,
             Self::Stable => 200,
+            Self::UltraLow => 20,
         }
     }
 
@@ -290,11 +355,14 @@ impl LatencyMode {
             Self::Low => 30,
             Self::Balanced => 80,
             Self::Stable => 180,
+            Self::UltraLow => 12,
         }
     }
 }
 
 impl PlaybackConfig {
+    pub const MAX_PEOPLE_VOLUMES: usize = 64;
+
     fn validate(&self) -> Result<(), ValidationError> {
         if self.volume.is_finite() && (0.0..=1.0).contains(&self.volume) {
             Ok(())
@@ -346,6 +414,8 @@ pub struct UiConfig {
     pub follow_system_contrast: bool,
     /// Closing the window during a room keeps it running in the tray.
     pub close_to_tray: bool,
+    /// Guests may opt out of the leave-room confirmation.
+    pub skip_leave_confirmation: bool,
     pub shortcuts: Shortcuts,
     /// Interface size, percent of the system scale (90-125).
     pub zoom: u16,
@@ -385,6 +455,7 @@ impl Default for UiConfig {
             custom_light: false,
             follow_system_contrast: true,
             close_to_tray: true,
+            skip_leave_confirmation: false,
             shortcuts: Shortcuts::default(),
             zoom: 100,
             corners: Corners::default(),
@@ -463,10 +534,25 @@ pub enum ThemeChoice {
     Custom,
     /// Pure black and white with a yellow accent, for low vision.
     HighContrast,
+    NeonDistrict,
+    Forest,
+    Graphite,
+    Arctic,
 }
 
 impl ThemeChoice {
-    pub const ALL: [ThemeChoice; 6] = [Self::Dark, Self::Rose, Self::Blue, Self::Red, Self::Custom, Self::HighContrast];
+    pub const ALL: [ThemeChoice; 10] = [
+        Self::Dark,
+        Self::Rose,
+        Self::Blue,
+        Self::Red,
+        Self::Custom,
+        Self::HighContrast,
+        Self::NeonDistrict,
+        Self::Forest,
+        Self::Graphite,
+        Self::Arctic,
+    ];
 }
 
 /// Keyboard shortcuts. Room keys are single key names ("F", "F11",
@@ -540,4 +626,40 @@ pub enum ValidationError {
     Volume,
     #[error("invalid audio application list")]
     AudioApps,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quality_of_life_preferences_default_and_persist() {
+        let mut config: AppConfig = toml::from_str("[audio]\nshare_audio = true\n[ui]\nclose_to_tray = true").unwrap();
+        assert!(config.audio.automatic_apps);
+        assert!(!config.ui.skip_leave_confirmation);
+        config.audio.automatic_apps = false;
+        config.ui.skip_leave_confirmation = true;
+        let restored: AppConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert!(!restored.audio.automatic_apps);
+        assert!(restored.ui.skip_leave_confirmation);
+    }
+
+    #[test]
+    fn normalize_repairs_only_invalid_preferences() {
+        let mut config = AppConfig::default();
+        config.network.port = 12345;
+        config.ui.zoom = 0;
+        config.ui.language = "unknown".into();
+        config.ui.sound_level = 255;
+        config.playback.people_volume.insert("Alice".into(), 0.5);
+        config.playback.people_volume.insert("Bob".into(), f32::NAN);
+        config.playback.people_volume.insert("Carol".into(), 2.0);
+        config.normalize_preferences();
+        assert_eq!(config.network.port, 12345);
+        assert_eq!(config.ui.zoom, 100);
+        assert_eq!(config.ui.language, "auto");
+        assert_eq!(config.ui.sound_level, 2);
+        assert_eq!(config.playback.people_volume.len(), 1);
+        assert_eq!(config.playback.people_volume["Alice"], 0.5);
+    }
 }

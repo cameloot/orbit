@@ -149,7 +149,9 @@ impl H264Decoder {
                 if t.GetGUID(&MF_MT_SUBTYPE).ok() != Some(MFVideoFormat_NV12) {
                     continue;
                 }
-                self.transform.SetOutputType(0, &t, 0)?;
+                if self.transform.SetOutputType(0, &t, 0).is_err() {
+                    continue;
+                }
                 let fs = t.GetUINT64(&MF_MT_FRAME_SIZE).unwrap_or(0);
                 let (mut w, mut h) = ((fs >> 32) as u32, fs as u32);
                 let mut area = MFVideoArea::default();

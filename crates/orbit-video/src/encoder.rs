@@ -15,11 +15,20 @@ use crate::mf::{av1_obus, has_nal, sample_bytes, set_bt709, string_attr, video_t
 use crate::{EncoderInfo, Vendor, VideoError};
 
 fn vendor_of(id: &str) -> Vendor {
-    match id.to_ascii_uppercase().as_str() {
-        "VEN_10DE" => Vendor::Nvidia,
-        "VEN_1002" | "VEN_1022" => Vendor::Amd,
-        "VEN_8086" => Vendor::Intel,
-        _ => Vendor::Other,
+    let id = id.to_ascii_uppercase();
+    if id.contains("VEN_10DE") || id.contains("NVIDIA") || id.contains("NVENC") {
+        Vendor::Nvidia
+    } else if id.contains("VEN_1002")
+        || id.contains("VEN_1022")
+        || id.contains("AMD")
+        || id.contains("AMF")
+        || id.contains("ADVANCED MICRO DEVICES")
+    {
+        Vendor::Amd
+    } else if id.contains("VEN_8086") || id.contains("INTEL") || id.contains("QUICK SYNC") {
+        Vendor::Intel
+    } else {
+        Vendor::Other
     }
 }
 
@@ -60,6 +69,7 @@ fn enumerate(codec: VideoCodec) -> windows::core::Result<Vec<Candidate>> {
                 let vendor = string_attr(&a, &MFT_ENUM_HARDWARE_VENDOR_ID_Attribute)
                     .map(|v| vendor_of(&v))
                     .unwrap_or(Vendor::Other);
+                let vendor = if vendor == Vendor::Other { vendor_of(&name) } else { vendor };
                 let luid = a.GetUINT64(&MFT_ENUM_ADAPTER_LUID).ok();
                 out.push(Candidate { info: EncoderInfo { name, vendor, hardware: true }, activate: a, luid });
             }
@@ -102,6 +112,8 @@ pub struct EncodedPacket {
 #[derive(Debug, Clone, Copy)]
 pub struct RateControl {
     pub kbps: u32,
+    /// Media Foundation quality/speed hint (0 fast .. 100 quality).
+    pub quality: u32,
     /// CBR buffer: how long a burst (a keyframe, a detailed scene) may
     /// borrow bits before the rate is enforced.
     pub vbv_ms: u32,
@@ -114,7 +126,7 @@ impl RateControl {
     /// Keyframes every 10 s: each one is a bitrate spike that weak links
     /// feel as a hitch, and joins/loss already force one on demand.
     pub fn standard(kbps: u32) -> Self {
-        Self { kbps, vbv_ms: 500, gop_secs: 10 }
+        Self { kbps, quality: 100, vbv_ms: 500, gop_secs: 10 }
     }
 
     fn buffer_bits(&self, kbps: u32) -> u32 {
@@ -166,7 +178,16 @@ impl H264Encoder {
     ) -> Result<Self, VideoError> {
         let mut candidates = enumerate(codec)?;
         // Same GPU as our D3D device first, then the user's vendor preference.
-        candidates.sort_by_key(|c| (c.luid.is_some_and(|l| l != gpu.adapter_luid), !c.info.matches(preference)));
+        candidates.sort_by_key(|c| {
+            (
+                match c.luid {
+                    Some(l) if l == gpu.adapter_luid => 0,
+                    None => 1,
+                    _ => 2,
+                },
+                !c.info.matches(preference),
+            )
+        });
         let mut last_err = VideoError::NoEncoder;
         for c in candidates {
             match Self::open(gpu, c, width, height, fps, rate, codec) {
@@ -229,7 +250,7 @@ impl H264Encoder {
             // Low-latency mode is left OFF on purpose: on AMF it switches to the
             // ultra-low-latency usage, which caps bits per frame and visibly
             // hurts quality. Without B-frames the added delay is ~1 frame.
-            set(&codec, &CODECAPI_AVEncCommonQualityVsSpeed, VARIANT::from(100u32));
+            set(&codec, &CODECAPI_AVEncCommonQualityVsSpeed, VARIANT::from(rate.quality.min(100)));
 
             let out_type = video_type(&subtype(vcodec), width, height, fps)?;
             out_type.SetUINT32(&MF_MT_AVG_BITRATE, bps)?;
@@ -239,7 +260,13 @@ impl H264Encoder {
                 VideoCodec::Av1 => eAVEncAV1VProfile_Main_420_8.0 as u32,
             };
             out_type.SetUINT32(&MF_MT_MPEG2_PROFILE, profile)?;
-            transform.SetOutputType(output_id, &out_type, 0)?;
+            if transform.SetOutputType(output_id, &out_type, 0).is_err() {
+                // Some drivers refuse explicit profile negotiation but accept
+                // a hardware-selected profile for the same format.
+                let fallback = video_type(&subtype(vcodec), width, height, fps)?;
+                fallback.SetUINT32(&MF_MT_AVG_BITRATE, bps)?;
+                transform.SetOutputType(output_id, &fallback, 0)?;
+            }
 
             let mut in_set = false;
             let mut i = 0;
@@ -250,9 +277,10 @@ impl H264Encoder {
                     t.SetUINT64(&MF_MT_FRAME_RATE, crate::mf::pack(fps, 1))?;
                     t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
                     set_bt709(&t)?;
-                    transform.SetInputType(input_id, &t, 0)?;
-                    in_set = true;
-                    break;
+                    if transform.SetInputType(input_id, &t, 0).is_ok() {
+                        in_set = true;
+                        break;
+                    }
                 }
             }
             if !in_set {
@@ -316,7 +344,7 @@ impl H264Encoder {
             let kind = unsafe { ev.GetType()? };
             let kind = MF_EVENT_TYPE(kind as i32);
             if kind == METransformNeedInput {
-                self.need_input += 1;
+                self.need_input = self.need_input.saturating_add(1);
             } else if kind == METransformHaveOutput {
                 self.drain_one(out)?;
             }
@@ -335,13 +363,17 @@ impl H264Encoder {
     }
 
     pub fn can_accept(&self) -> bool {
-        self.need_input > 0
+        self.need_input > 0 && self.submitted.len() < 3
+    }
+
+    pub fn has_inflight(&self) -> bool {
+        !self.submitted.is_empty()
     }
 
     /// Submits one NV12 surface. The surface must not be modified until the
     /// encoder has produced the corresponding packet (the pipeline uses a ring).
     pub fn submit(&mut self, surface: &ID3D11Texture2D, pts_100ns: i64, keyframe: bool) -> Result<(), VideoError> {
-        if self.need_input == 0 {
+        if !self.can_accept() {
             return Err(VideoError::Api("encoder not ready for input".into()));
         }
         // SAFETY: the DXGI buffer references `surface`, which the caller keeps
@@ -403,18 +435,21 @@ impl H264Encoder {
             }
             let Some(sample) = sample else { return Ok(()) };
             let mut data = sample_bytes(&sample)?;
-            let keyframe = sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0;
+            let keyframe = sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0
+                || match self.vcodec {
+                    VideoCodec::H264 => has_nal(&data, 5, false),
+                    VideoCodec::Hevc => (16..=21).any(|t| has_nal(&data, t, true)),
+                    VideoCodec::Av1 => false,
+                };
             let pts = sample.GetSampleTime().unwrap_or(0);
-            if keyframe {
-                self.ensure_headers(&mut data);
-            }
+            self.ensure_headers(&mut data, keyframe);
             let latency_ms = match self.submitted.iter().position(|(p, _)| *p == pts) {
                 Some(i) => {
                     let (_, t) = self.submitted[i];
                     self.submitted.drain(..=i);
                     t.elapsed().as_secs_f32() * 1000.0
                 }
-                None => 0.0,
+                None => self.submitted.pop_front().map_or(0.0, |(_, t)| t.elapsed().as_secs_f32() * 1000.0),
             };
             out.push(EncodedPacket { data, keyframe, pts_100ns: pts, latency_ms });
         }
@@ -426,23 +461,42 @@ impl H264Encoder {
     /// Parameter sets must precede each keyframe so a viewer can start
     /// there. Some encoders only report them in the media type, or only on
     /// the first keyframe: those are remembered and put back.
-    fn ensure_headers(&mut self, data: &mut Vec<u8>) {
+    fn ensure_headers(&mut self, data: &mut Vec<u8>, keyframe: bool) {
         match self.vcodec {
             VideoCodec::Av1 => {
                 // Sequence header OBU (type 1), after the temporal delimiter (2).
                 if let Some(r) = av1_obus(data, 1).first() {
                     self.sequence_header = data[r.clone()].to_vec();
-                } else if !self.sequence_header.is_empty() {
+                } else if keyframe && !self.sequence_header.is_empty() {
                     let at = av1_obus(data, 2).first().filter(|r| r.start == 0).map_or(0, |r| r.end);
                     data.splice(at..at, self.sequence_header.iter().copied());
                 }
             }
             codec => {
-                // SPS (H.264 type 7) / VPS (HEVC type 32).
                 let hevc = codec == VideoCodec::Hevc;
-                let param = if hevc { 32 } else { 7 };
-                if !self.sequence_header.is_empty() && !has_nal(data, param, hevc) {
-                    data.splice(0..0, self.sequence_header.iter().copied());
+                let params: &[u8] = if hevc { &[32, 33, 34] } else { &[7, 8] };
+                // Keep each individual parameter independently: drivers may
+                // emit headers only once, or in separate output samples.
+                // Use only Annex B NALs, never prepend an opaque config blob.
+                let mut cache = Vec::new();
+                let mut missing = false;
+                for &kind in params {
+                    if let Some(unit) = crate::mf::annexb_nal(data, kind, hevc) {
+                        cache.extend_from_slice(unit);
+                    } else if let Some(unit) = crate::mf::annexb_nal(&self.sequence_header, kind, hevc) {
+                        cache.extend_from_slice(unit);
+                        if keyframe {
+                            missing = true;
+                        }
+                    }
+                }
+                if missing {
+                    // Prepend the ordered full set, not only a missing PPS
+                    // before its SPS (which some decoders reject).
+                    data.splice(0..0, cache.iter().copied());
+                }
+                if !cache.is_empty() {
+                    self.sequence_header = cache;
                 }
             }
         }
