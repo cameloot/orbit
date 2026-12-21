@@ -40,6 +40,7 @@ export struct Participant {
     is-self: bool,
     // Sharing a screen right now.
     presenting: bool,
+    contact-addable: bool,
     // -1 unknown, 0 good, 1 fair, 2 poor
     health: int,
     detail: string,
@@ -136,6 +137,8 @@ export struct ConnectRow { index: int, name: string, detail: string }
 
 export global Orbit {
     in-out property <bool> connect-intro;
+    in property <bool> brand-intro;
+    callback brand-intro-done();
     in property <bool> connect-enabled;
     in property <bool> connect-ready;
     in property <[string]> connect-adapters;
@@ -294,6 +297,12 @@ export global Orbit {
     // Room
     in property <RoomStatus> room;
     in property <[Participant]> participants;
+    in property <bool> contact-request-incoming;
+    in property <bool> contact-request-busy;
+    in property <string> contact-request-name;
+    in property <int> contact-request-id: -1;
+    callback request-contact(int);
+    callback answer-contact(bool);
     in property <[Tile]> tiles;
     in property <[ScreenCard]> screens;
     in-out property <bool> stage-grid;

@@ -5,14 +5,19 @@
 //! closures that run on the UI thread.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use orbit_config::{AppConfig, ConfigStore, Corners, UiConfig, UiFont};
+#[cfg(windows)]
+use slint::Model;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::forms::{self, SettingsForm, VideoForm};
 use crate::lists::Lists;
 use crate::{AppWindow, Orbit, Screen};
+
+const BRAND_WELCOME_REVISION: u8 = 1;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -105,6 +110,7 @@ pub struct App {
     pub config: AppConfig,
     pub lists: Lists,
     pub mode: Mode,
+    participants: Rc<VecModel<crate::Participant>>,
     #[cfg(windows)]
     pub(crate) connect: crate::connect::State,
     fullscreen: bool,
@@ -146,6 +152,22 @@ impl App {
     pub fn orbit_set(&self, f: impl FnOnce(&Orbit)) {
         if let Some(ui) = self.ui.upgrade() {
             f(&ui.global::<Orbit>());
+        }
+    }
+
+    /// Keep the repeater and its hover/focus state alive when only stats change.
+    #[cfg(windows)]
+    pub fn publish_participants(&self, rows: Vec<crate::Participant>) {
+        if self.participants.row_count() == rows.len()
+            && rows.iter().enumerate().all(|(i, r)| self.participants.row_data(i).is_some_and(|old| old.id == r.id))
+        {
+            for (i, row) in rows.into_iter().enumerate() {
+                if self.participants.row_data(i).as_ref() != Some(&row) {
+                    self.participants.set_row_data(i, row);
+                }
+            }
+        } else {
+            self.participants.set_vec(rows);
         }
     }
 
@@ -369,8 +391,8 @@ impl App {
         #[cfg(windows)]
         crate::system::keep_awake(crate::system::Awake::No);
         self.persist();
+        self.participants.clear();
         self.orbit_set(|o| {
-            o.set_participants(ModelRc::default());
             o.set_tiles(ModelRc::default());
             o.set_screens(ModelRc::default());
             o.set_idle_screens(ModelRc::default());
@@ -946,6 +968,9 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
     let o = ui.global::<Orbit>();
     o.set_ui_language(UiConfig::LANGUAGES.iter().position(|l| *l == config.ui.language).unwrap_or(0) as i32);
     o.set_version(orbit_core::APP_VERSION.into());
+    o.set_brand_intro(config.ui.welcome_revision < BRAND_WELCOME_REVISION);
+    let participants = Rc::new(VecModel::from(Vec::<crate::Participant>::new()));
+    o.set_participants(ModelRc::from(participants.clone()));
     o.set_config_path(store.as_ref().map(|s| s.path().display().to_string()).unwrap_or_default().into());
     o.set_volume(config.playback.volume);
     o.set_panel_visible(config.ui.side_panel);
@@ -969,6 +994,7 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
             config,
             lists: Lists::default(),
             mode: Mode::Idle,
+            participants,
             #[cfg(windows)]
             connect: crate::connect::State::default(),
             fullscreen: false,
@@ -997,6 +1023,13 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
         });
     });
     wire(&o);
+    o.on_brand_intro_done(|| {
+        with_app(|app| {
+            app.config.ui.welcome_revision = BRAND_WELCOME_REVISION;
+            app.persist();
+            app.orbit_set(|o| o.set_brand_intro(false));
+        });
+    });
     with_app(|app| {
         #[cfg(windows)]
         crate::devmode::apply(app);
@@ -2150,6 +2183,8 @@ fn wire(o: &Orbit<'_>) {
         on!(o, on_connect_set_dnd, |app, enabled| crate::connect::set_dnd(app, enabled));
         on!(o, on_connect_preview_popup, |app| crate::connect::preview_popup(app));
         on!(o, on_connect_test_contact, |app, index| crate::connect::test_contact(app, index));
+        on!(o, on_request_contact, |app, id| crate::connect::request_contact(app, id));
+        on!(o, on_answer_contact, |app, accept| crate::connect::answer_contact(app, accept));
         on!(o, on_connect_preview_sound, |app| {
             crate::sounds::play(SoundKind::Invite, usize::from(app.config.ui.sound_level));
         });
@@ -2196,7 +2231,9 @@ fn wire(o: &Orbit<'_>) {
             let orbit = ui.global::<Orbit>();
             // Both the room FocusScope and the window fallback use this
             // same priority, so the focused control cannot change ESC.
-            if orbit.get_stream_settings_open() {
+            if orbit.get_contact_request_incoming() {
+                crate::connect::answer_contact(app, false);
+            } else if orbit.get_stream_settings_open() {
                 orbit.set_stream_settings_open(false);
             } else if app.fullscreen {
                 app.set_fullscreen(false);

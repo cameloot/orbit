@@ -18,12 +18,16 @@ const DEADLINE: Duration = Duration::from_secs(3);
 const MAX_REQUEST: usize = 257;
 const PROBE: u8 = 0;
 const INVITE: u8 = 1;
+const PAIR_REQUEST: u8 = 2;
+const PAIR_ACCEPT: u8 = 3;
+const PAIR_DECLINE: u8 = 4;
 const MAX_INFLIGHT: usize = 4;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PrivateScope {
     pub local: Ipv4Addr,
     prefix: u8,
+    vpn: bool,
 }
 
 impl PrivateScope {
@@ -38,7 +42,11 @@ impl PrivateScope {
         if !(8..=31).contains(&prefix) {
             return None;
         }
-        Some(Self { local, prefix })
+        Some(Self { local, prefix, vpn: adapter.kind == crate::AdapterKind::PrivateVpn })
+    }
+
+    pub fn is_vpn(self) -> bool {
+        self.vpn
     }
 
     pub fn allows(self, remote: Ipv4Addr) -> bool {
@@ -63,6 +71,75 @@ pub struct ReceivedInvite {
     pub invite: String,
 }
 
+/// Pairing is intentionally separate from invitation permission. A room
+/// route may request/answer a contact exchange, but cannot invite until saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairAction {
+    Request,
+    Accept,
+    Decline,
+}
+
+impl PairAction {
+    fn wire(self) -> u8 {
+        match self {
+            Self::Request => PAIR_REQUEST,
+            Self::Accept => PAIR_ACCEPT,
+            Self::Decline => PAIR_DECLINE,
+        }
+    }
+    fn parse(value: u8) -> Option<Self> {
+        match value {
+            PAIR_REQUEST => Some(Self::Request),
+            PAIR_ACCEPT => Some(Self::Accept),
+            PAIR_DECLINE => Some(Self::Decline),
+            _ => None,
+        }
+    }
+}
+
+pub struct ReceivedPair {
+    pub from: ContactCode,
+    pub action: PairAction,
+    pub token: [u8; 16],
+    pub reply: tokio::sync::oneshot::Sender<bool>,
+}
+
+#[derive(Default)]
+struct Routes {
+    contacts: Vec<ContactCode>,
+    pairing: Vec<ContactCode>,
+}
+
+impl Routes {
+    fn permits(known: &[ContactCode], address: Ipv4Addr, fingerprint: Fingerprint) -> Option<ContactCode> {
+        known.iter().find(|c| c.address == address && c.fingerprint.matches(&fingerprint)).copied()
+    }
+
+    fn new(scope: PrivateScope, contacts: Vec<ContactCode>, pairing: Vec<ContactCode>) -> Self {
+        Self {
+            contacts: contacts.into_iter().filter(|c| scope.allows(c.address)).take(MAX_CONTACTS).collect(),
+            pairing: pairing.into_iter().filter(|c| scope.is_vpn() && scope.allows(c.address)).take(8).collect(),
+        }
+    }
+}
+
+fn server_config(identity: &HostIdentity, routes: &Routes) -> Result<quinn::ServerConfig, String> {
+    let tls = orbit_security::connect_server_config(
+        identity,
+        routes.contacts.iter().chain(&routes.pairing).map(|c| c.fingerprint).collect(),
+    )
+    .map_err(|e| e.to_string())?;
+    let crypto = QuicServerConfig::try_from(tls).map_err(|e| e.to_string())?;
+    let mut server = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+    server.transport_config(transport());
+    server.migration(false);
+    server.max_incoming(16);
+    server.incoming_buffer_size(8192);
+    server.incoming_buffer_size_total(128 * 1024);
+    Ok(server)
+}
+
 #[derive(Clone)]
 pub struct ConnectClient {
     endpoint: quinn::Endpoint,
@@ -74,6 +151,7 @@ pub struct ConnectService {
     client: ConnectClient,
     accept_task: tokio::task::JoinHandle<()>,
     available: Arc<AtomicBool>,
+    routes: Arc<Mutex<Routes>>,
 }
 
 impl Drop for ConnectService {
@@ -98,27 +176,23 @@ fn transport() -> Arc<quinn::TransportConfig> {
 }
 
 impl ConnectService {
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         rt: &tokio::runtime::Handle,
         scope: PrivateScope,
         identity: Arc<HostIdentity>,
         contacts: Vec<ContactCode>,
+        pairing: Vec<ContactCode>,
         available: bool,
         on_invite: Arc<dyn Fn(ReceivedInvite) + Send + Sync>,
+        on_pair: Arc<dyn Fn(ReceivedPair) + Send + Sync>,
     ) -> Result<Self, String> {
-        let contacts: Vec<_> = contacts.into_iter().filter(|c| scope.allows(c.address)).take(MAX_CONTACTS).collect();
-        if contacts.is_empty() {
-            return Err("no contacts on selected network".into());
+        let routes = Routes::new(scope, contacts, pairing);
+        if routes.contacts.is_empty() && routes.pairing.is_empty() {
+            return Err("no contacts or authorized room peers".into());
         }
-        let tls = orbit_security::connect_server_config(&identity, contacts.iter().map(|c| c.fingerprint).collect())
-            .map_err(|e| e.to_string())?;
-        let crypto = QuicServerConfig::try_from(tls).map_err(|e| e.to_string())?;
-        let mut server = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-        server.transport_config(transport());
-        server.migration(false);
-        server.max_incoming(16);
-        server.incoming_buffer_size(8192);
-        server.incoming_buffer_size_total(128 * 1024);
+        let server = server_config(&identity, &routes)?;
+        let routes = Arc::new(Mutex::new(routes));
         let addr = SocketAddr::from((scope.local, CONNECT_PORT));
         let _enter = rt.enter();
         // Only this adapter; never wildcard or public-port mapping.
@@ -127,8 +201,25 @@ impl ConnectService {
             quinn::Endpoint::new(quinn::EndpointConfig::default(), Some(server), socket, Arc::new(quinn::TokioRuntime))
                 .map_err(|e| e.to_string())?;
         let available = Arc::new(AtomicBool::new(available));
-        let accept_task = rt.spawn(accept_loop(endpoint.clone(), scope, contacts, available.clone(), on_invite));
-        Ok(Self { client: ConnectClient { endpoint, identity, scope }, accept_task, available })
+        let accept_task =
+            rt.spawn(accept_loop(endpoint.clone(), scope, routes.clone(), available.clone(), on_invite, on_pair));
+        Ok(Self { client: ConnectClient { endpoint, identity, scope }, accept_task, available, routes })
+    }
+
+    /// Replace temporary room routes (and saved routes) without another
+    /// listener, socket, task, or interrupting an in-progress authenticated reply.
+    /// The fresh TLS config is used on future handshakes only, and every RPC
+    /// also checks current routes after its handshake.
+    pub fn set_routes(&self, contacts: Vec<ContactCode>, pairing: Vec<ContactCode>) -> Result<(), String> {
+        let updated = Routes::new(self.client.scope, contacts, pairing);
+        let mut routes = self.routes.lock().map_err(|_| "routes unavailable".to_owned())?;
+        if routes.contacts == updated.contacts && routes.pairing == updated.pairing {
+            return Ok(());
+        }
+        let server = server_config(&self.client.identity, &updated)?;
+        *routes = updated;
+        self.client.endpoint.set_server_config(Some(server));
+        Ok(())
     }
 
     pub fn client(&self) -> ConnectClient {
@@ -155,6 +246,16 @@ impl ConnectClient {
         let result = self.request(contact, &request).await;
         request.fill(0);
         result
+    }
+
+    pub async fn send_pair(&self, contact: ContactCode, action: PairAction, token: [u8; 16]) -> bool {
+        if !self.scope.is_vpn() {
+            return false;
+        }
+        let mut message = [0u8; 17];
+        message[0] = action.wire();
+        message[1..].copy_from_slice(&token);
+        self.request(contact, &message).await
     }
 
     async fn request(&self, contact: ContactCode, request: &[u8]) -> bool {
@@ -199,11 +300,11 @@ fn local_invite(value: &str, address: Ipv4Addr) -> Option<String> {
 async fn accept_loop(
     endpoint: quinn::Endpoint,
     scope: PrivateScope,
-    contacts: Vec<ContactCode>,
+    routes: Arc<Mutex<Routes>>,
     available: Arc<AtomicBool>,
     on_invite: Arc<dyn Fn(ReceivedInvite) + Send + Sync>,
+    on_pair: Arc<dyn Fn(ReceivedPair) + Send + Sync>,
 ) {
-    let contacts = Arc::new(contacts);
     let gate = Arc::new(tokio::sync::Semaphore::new(MAX_INFLIGHT));
     let limiter = Arc::new(Mutex::new(AdmissionLimiter::new()));
     let last_invites = Arc::new(Mutex::new(Vec::<(Fingerprint, Instant)>::new()));
@@ -213,7 +314,9 @@ async fn accept_loop(
             incoming.refuse();
             continue;
         };
-        if !scope.allows(address) || !contacts.iter().any(|c| c.address == address) {
+        if !scope.allows(address)
+            || !routes.lock().is_ok_and(|r| r.contacts.iter().chain(&r.pairing).any(|c| c.address == address))
+        {
             incoming.refuse();
             continue;
         }
@@ -234,8 +337,14 @@ async fn accept_loop(
             incoming.refuse();
             continue;
         }
-        let (contacts, available, on_invite, last_invites, limiter) =
-            (contacts.clone(), available.clone(), on_invite.clone(), last_invites.clone(), limiter.clone());
+        let (routes, available, on_invite, on_pair, last_invites, limiter) = (
+            routes.clone(),
+            available.clone(),
+            on_invite.clone(),
+            on_pair.clone(),
+            last_invites.clone(),
+            limiter.clone(),
+        );
         tokio::spawn(async move {
             let _permit = permit;
             let result = tokio::time::timeout(DEADLINE, async {
@@ -244,15 +353,24 @@ async fn accept_loop(
                 // the full identity/address pair again before any operation.
                 let peer = conn.peer_identity()?.downcast::<Vec<rustls::pki_types::CertificateDer<'static>>>().ok()?;
                 let fingerprint = Fingerprint::of(peer.first()?.as_ref());
-                if !contacts.iter().any(|c| c.address == address && c.fingerprint.matches(&fingerprint)) {
+                let (mut send, mut recv) = conn.accept_bi().await.ok()?;
+                let mut request = recv.read_to_end(MAX_REQUEST).await.ok()?;
+                // Re-check the current route AFTER TLS, including removals
+                // or room departure while a connection was being established.
+                let (known, pair) = {
+                    let r = routes.lock().ok()?;
+                    (
+                        Routes::permits(&r.contacts, address, fingerprint),
+                        Routes::permits(&r.pairing, address, fingerprint),
+                    )
+                };
+                if known.is_none() && pair.is_none() {
                     conn.close(1u32.into(), b"unauthorized");
                     return None;
                 }
-                let (mut send, mut recv) = conn.accept_bi().await.ok()?;
-                let mut request = recv.read_to_end(MAX_REQUEST).await.ok()?;
                 let answer = match request.split_first() {
-                    Some((&PROBE, [])) => available.load(Ordering::Relaxed),
-                    Some((&INVITE, value)) if available.load(Ordering::Relaxed) => {
+                    Some((&PROBE, [])) => known.is_some() && available.load(Ordering::Relaxed),
+                    Some((&INVITE, value)) if known.is_some() && available.load(Ordering::Relaxed) => {
                         let value = std::str::from_utf8(value).ok().and_then(|s| local_invite(s, address));
                         let allow_invite = value.is_some()
                             && last_invites.lock().is_ok_and(|mut last| {
@@ -271,6 +389,17 @@ async fn accept_loop(
                         {
                             on_invite(ReceivedInvite { from: fingerprint, invite });
                             true
+                        } else {
+                            false
+                        }
+                    }
+                    Some((&kind, value)) => {
+                        if let (Some(from), Some(action), Ok(token)) = (pair, PairAction::parse(kind), value.try_into())
+                        {
+                            let (reply, answer) = tokio::sync::oneshot::channel();
+                            on_pair(ReceivedPair { from, action, token, reply });
+                            // Never holds the route lock while waiting for the UI.
+                            answer.await.unwrap_or(false)
                         } else {
                             false
                         }
@@ -302,15 +431,34 @@ mod tests {
 
     #[test]
     fn scope_never_widens_to_internet_or_broadcast() {
-        let scope = PrivateScope { local: Ipv4Addr::new(26, 12, 8, 2), prefix: 8 };
+        let scope = PrivateScope { local: Ipv4Addr::new(26, 12, 8, 2), prefix: 8, vpn: true };
         assert!(scope.allows(Ipv4Addr::new(26, 8, 9, 10)));
         assert!(!scope.allows(Ipv4Addr::new(27, 8, 9, 10)));
         assert!(!scope.allows(Ipv4Addr::new(26, 255, 255, 255)));
         assert!(!scope.allows(scope.local));
-        let lan = PrivateScope { local: Ipv4Addr::new(192, 168, 1, 10), prefix: 24 };
+        let lan = PrivateScope { local: Ipv4Addr::new(192, 168, 1, 10), prefix: 24, vpn: false };
         assert!(lan.allows(Ipv4Addr::new(192, 168, 1, 20)));
         assert!(!lan.allows(Ipv4Addr::new(192, 168, 2, 20)));
         assert!(!lan.allows(Ipv4Addr::new(8, 8, 8, 8)));
+    }
+
+    #[test]
+    fn room_routes_are_vpn_only_and_never_invitation_permissions() {
+        let remote = ContactCode { fingerprint: Fingerprint([7; 32]), address: Ipv4Addr::new(26, 8, 9, 10) };
+        let outside = ContactCode { address: Ipv4Addr::new(27, 8, 9, 10), ..remote };
+        let scope = PrivateScope { local: Ipv4Addr::new(26, 12, 8, 2), prefix: 8, vpn: true };
+        let routes = Routes::new(scope, Vec::new(), vec![remote, outside]);
+        assert_eq!(routes.pairing, vec![remote]);
+        assert!(Routes::permits(&routes.contacts, remote.address, remote.fingerprint).is_none());
+        assert_eq!(Routes::permits(&routes.pairing, remote.address, remote.fingerprint), Some(remote));
+        assert!(Routes::permits(&routes.pairing, remote.address, Fingerprint([8; 32])).is_none());
+        let lan = PrivateScope { vpn: false, ..scope };
+        assert!(Routes::new(lan, vec![remote], vec![remote]).pairing.is_empty());
+        for action in [PairAction::Request, PairAction::Accept, PairAction::Decline] {
+            assert_eq!(PairAction::parse(action.wire()), Some(action));
+        }
+        assert_eq!(PairAction::parse(INVITE), None);
+        assert_eq!(PairAction::parse(PROBE), None);
     }
 
     #[test]

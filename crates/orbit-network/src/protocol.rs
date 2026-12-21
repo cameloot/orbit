@@ -54,6 +54,8 @@ pub enum ClientMessage {
     },
     /// The presenter lets others point at their screen, or stops it.
     AllowPointing(bool),
+    /// Optional ALPN-negotiated feature; never send to a legacy peer.
+    ContactPresence(Option<String>),
 }
 
 /// One screen a participant wants to receive.
@@ -153,6 +155,9 @@ pub enum HostMessage {
         stream: u32,
         allowed: bool,
     },
+    /// Only opted-in peers on the room's private VPN. Public identity
+    /// and route (not a secret), used to pin a separate direct TLS exchange.
+    ContactPeers(Vec<ContactPeer>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,6 +170,12 @@ pub enum RejectReason {
     UnsupportedVersion,
     /// The host declined (or did not answer) a join that needed approval.
     Denied,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactPeer {
+    pub participant_id: u32,
+    pub code: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

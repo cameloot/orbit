@@ -10,7 +10,7 @@ import { JoinRoomScreen } from "screens/join-room.slint";
 import { RoomScreen } from "screens/room.slint";
 import { SettingsScreen } from "screens/settings.slint";
 import { RegionDialog } from "widgets/region.slint";
-import { ConnectIntro, ConnectPanel, ConnectIncoming } from "widgets/connect.slint";
+import { ConnectIntro, ConnectPanel, ConnectIncoming, ContactPairIncoming, OrbitWelcome } from "widgets/connect.slint";
 
 export { Theme, Orbit, Screen, CaptureSource, Participant, RoomStatus, SourceKind, AdapterItem, AudioAppItem, DiagLine, Tile, ScreenCard, ShortcutRow, Swatch, ConnectRow }
 
@@ -280,7 +280,7 @@ export component AppWindow inherits Window {
 
     property <Screen> current: Orbit.screen;
     property <bool> modal-open: Orbit.confirm-open || Orbit.region-open || Orbit.help-open
-        || Orbit.connect-incoming || Orbit.connect-panel || Orbit.stream-settings-open
+        || Orbit.brand-intro || Orbit.contact-request-incoming || Orbit.connect-incoming || Orbit.connect-panel || Orbit.stream-settings-open
         || (Orbit.connect-intro && (Orbit.screen == Screen.home || Orbit.screen == Screen.settings))
         || (Orbit.screen == Screen.home && (Orbit.firewall-prompt || Orbit.startup-prompt));
     changed current => {
@@ -301,6 +301,8 @@ export component AppWindow inherits Window {
                 if (Orbit.confirm-open) { Orbit.confirm-dismissed(); return accept; }
                 if (Orbit.region-open) { Orbit.region-cancel(); return accept; }
                 if (Orbit.help-open) { Orbit.help-open = false; return accept; }
+                if (Orbit.brand-intro) { Orbit.brand-intro-done(); return accept; }
+                if (Orbit.contact-request-incoming) { Orbit.answer-contact(false); return accept; }
                 if (Orbit.connect-incoming) { Orbit.connect-answer(false); return accept; }
                 if (Orbit.connect-panel) { Orbit.connect-close-panel(); return accept; }
                 if (Orbit.screen == Screen.home && Orbit.firewall-prompt) { Orbit.firewall-answer(false); return accept; }
@@ -396,7 +398,7 @@ export component AppWindow inherits Window {
             dismissed => { Orbit.startup-decline(); }
         }
 
-        if Orbit.connect-intro && (Orbit.screen == Screen.home || Orbit.screen == Screen.settings) && !Orbit.firewall-prompt && !Orbit.startup-prompt: ConnectIntro {
+        if !Orbit.brand-intro && Orbit.connect-intro && (Orbit.screen == Screen.home || Orbit.screen == Screen.settings) && !Orbit.firewall-prompt && !Orbit.startup-prompt: ConnectIntro {
             width: parent.width;
             height: parent.height;
             init => { self.focus(); }
@@ -407,6 +409,16 @@ export component AppWindow inherits Window {
             init => { self.focus(); }
         }
         if Orbit.connect-incoming: ConnectIncoming {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+        }
+        if Orbit.contact-request-incoming && Orbit.screen == Screen.room: ContactPairIncoming {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+        }
+        if Orbit.brand-intro: OrbitWelcome {
             width: parent.width;
             height: parent.height;
             init => { self.focus(); }

@@ -43,7 +43,8 @@ contacts through a trusted channel; it is not a password. Updating a
 contact's address with the same fingerprint preserves its identity.
 
 The selected listener uses UDP 47896. The receiver accepts only on-link
-addresses explicitly saved for approved contacts. Mutual TLS 1.3 proves
+addresses explicitly saved for approved contacts or temporarily authorized
+for an in-room VPN contact request (0.27.1). Mutual TLS 1.3 proves
 possession of the corresponding certificates' keys, without 0-RTT or
 resumption. On-demand availability checks and invites travel over that
 encrypted private connection. An accepted direct invitation contains the
@@ -72,3 +73,23 @@ check uses the same mutually authenticated encrypted private-network probe
 as the invitation picker. It makes no external requests. Orbit Check detects
 local capture sources and available hardware encoder names without starting
 or sending a video stream. Copied theme codes carry only visual settings.
+
+
+### Quick contact exchange (0.27.1)
+
+When Connect is enabled and both people select the same supported VPN, a
+participant can request a contact while sharing a room. An optional TLS
+protocol extension (older clients do not receive it) allows the room host
+to relay participants' volunteered public contact fingerprints and VPN
+addresses to the opted-in VPN participants in that room. The host checks
+the address against the actual private room connection; public and ordinary
+LAN room participants do not receive these contact capabilities. A request
+and its answer use a separate direct, mutually pinned TLS 1.3 exchange with
+a random, short-lived token. Only the two participants handle the consent;
+temporary routes cannot send room invitations. The request expires after
+45 seconds and is revoked on leaving, reconnecting, disabling Connect or
+changing its scope. After explicit acceptance, each side saves the other
+contact using existing DPAPI-protected storage. Existing local aliases
+are preserved. No account, subnet scan, external directory or additional
+router mapping is used. The room host is trusted to relay the association
+between the displayed participant and their offered public identity.

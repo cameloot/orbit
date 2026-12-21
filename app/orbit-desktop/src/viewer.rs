@@ -188,6 +188,7 @@ fn upload_adapted(v: &Viewing) -> bool {
 }
 
 pub fn refresh(app: &mut App) {
+    let addable = crate::connect::addable(app);
     let Some(v) = viewing(app) else { return };
     let (level, status) = if v.reconnecting {
         (1, "Reconectando…".to_owned())
@@ -214,16 +215,15 @@ pub fn refresh(app: &mut App) {
             is_host: p.is_host,
             is_self: Some(p.id) == me,
             presenting: p.presenting,
+            contact_addable: addable.contains(&p.id),
             health: -1,
             detail: "".into(),
         })
         .collect();
     let screens = crate::room::screen_cards(&v.share, &v.stage);
+    app.publish_participants(rows);
     app.orbit_set(|o| {
         o.set_room(status);
-        if !crate::app::same(&o.get_participants(), &rows) {
-            o.set_participants(ModelRc::new(VecModel::from(rows)));
-        }
         let idle: Vec<ScreenCard> = screens.iter().filter(|c| !c.watching).cloned().collect();
         if !crate::app::same(&o.get_idle_screens(), &idle) {
             o.set_idle_screens(ModelRc::new(VecModel::from(idle)));
@@ -239,10 +239,23 @@ fn on_event(app: &mut App, generation: u64, e: ViewerEvent) {
     if !viewing(app).is_some_and(|v| v.generation == generation) {
         return;
     }
+    if let ViewerEvent::ContactPeers { peers, remote } = e {
+        if crate::connect::local_pair_route(app).is_some_and(|(_, scope)| scope.allows(remote)) {
+            crate::connect::room_peers(app, peers);
+        } else {
+            crate::connect::clear_pairing(app);
+        }
+        return;
+    }
+    if matches!(&e, ViewerEvent::Connecting { .. }) {
+        crate::connect::clear_pairing(app);
+    }
+    let own_contact = crate::connect::local_pair_route(app);
     let gpu = app.gpu().ok();
     let sounds = app.sounds();
     let Some(v) = viewing(app) else { return };
     match e {
+        ViewerEvent::ContactPeers { .. } => unreachable!("handled above"),
         ViewerEvent::Connecting { attempt } => {
             if v.joined_once && attempt > 0 {
                 v.reconnecting = true;
@@ -256,6 +269,7 @@ fn on_event(app: &mut App, generation: u64, e: ViewerEvent) {
             return;
         }
         ViewerEvent::Joined { participant_id, can_present, .. } => {
+            v.session.set_contact_presence(own_contact);
             v.me = Some(participant_id);
             v.roster_known = false;
             if !v.joined_once {

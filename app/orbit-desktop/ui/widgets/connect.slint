@@ -18,12 +18,12 @@ component OrbitalMark inherits Rectangle {
     property <angle> moon-phase: root.start-angle - (root.clock / root.moon-period) * 360deg * root.direction;
     width: size;
     height: size;
-    opacity: 0.46;
+    opacity: 1.0;
     Rectangle {
         width: root.size * 0.86;
         height: self.width;
         border-radius: self.width / 2;
-        border-color: root.tint;
+        border-color: Theme.border-strong;
         border-width: max(1px, root.size * 0.015);
     }
     Rectangle {
@@ -42,6 +42,95 @@ component OrbitalMark inherits Rectangle {
     }
 }
 
+// Only instantiated until this revision of the brand welcome is acknowledged.
+export component OrbitWelcome inherits Rectangle {
+    background: Theme.bg;
+    forward-focus: keys;
+    clip: true;
+    property <bool> moving: Theme.motion && !Orbit.confirm-open && !Orbit.help-open && !Orbit.region-open;
+    property <duration> clock: root.moving ? animation-tick() : 0ms;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Escape) {
+                if (!e.repeat) { Orbit.brand-intro-done(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    art := Rectangle {
+        property <length> diameter: min(640px, min(root.width - 32px, max(200px, root.height - 152px) * 1.52));
+        width: self.diameter;
+        height: self.diameter * 0.65625;
+        x: (root.width - self.width) / 2;
+        y: max(6px, (root.height - self.height - 132px) / 2);
+        Path {
+            width: parent.width; height: parent.height;
+            viewbox-width: 640; viewbox-height: 420;
+            fill: transparent; stroke: Theme.border; stroke-width: 1.5px;
+            commands: "M 544.269 329.246 C 515.229 383.861 391.279 374.748 267.419 308.890 C 143.559 243.033 66.692 145.370 95.731 90.754 C 124.771 36.139 248.721 45.252 372.581 111.110 C 496.441 176.967 573.308 274.630 544.269 329.246 Z";
+        }
+        Path {
+            width: parent.width; height: parent.height;
+            viewbox-width: 640; viewbox-height: 420;
+            fill: transparent; stroke: Theme.border; stroke-width: 1.5px;
+            commands: "M 544.269 90.754 C 573.308 145.370 496.441 243.033 372.581 308.890 C 248.721 374.748 124.771 383.861 95.731 329.246 C 66.692 274.630 143.559 176.967 267.419 111.110 C 391.279 45.252 515.229 36.139 544.269 90.754 Z";
+        }
+        Path {
+            width: parent.width; height: parent.height;
+            viewbox-width: 640; viewbox-height: 420;
+            fill: transparent; stroke: Theme.border; stroke-width: 1.5px;
+            commands: "M 470.000 210.000 C 470.000 303.888 402.843 380.000 320.000 380.000 C 237.157 380.000 170.000 303.888 170.000 210.000 C 170.000 116.112 237.157 40.000 320.000 40.000 C 402.843 40.000 470.000 116.112 470.000 210.000 Z";
+        }
+        OrbitLogo { size: art.width * 0.25; spinning: root.moving; }
+        for mark in [
+            { rx: 254, ry: 112, tilt: 28deg, start: 183deg, period: 36s, moon: 7s, dir: 1.0, tint: Theme.accent, scale: 0.105 },
+            { rx: 254, ry: 112, tilt: 28deg, start: 11deg, period: 36s, moon: 5s, dir: 1.0, tint: #72a5e9, scale: 0.112 },
+            { rx: 254, ry: 112, tilt: -28deg, start: 331deg, period: 42s, moon: 9s, dir: -1.0, tint: #ad91e8, scale: 0.102 },
+            { rx: 254, ry: 112, tilt: -28deg, start: 139deg, period: 42s, moon: 11s, dir: -1.0, tint: #68c6b1, scale: 0.10 },
+            { rx: 150, ry: 170, tilt: 0deg, start: 270deg, period: 30s, moon: 6s, dir: 1.0, tint: #e7a16b, scale: 0.102 }
+        ]: OrbitalMark {
+            size: art.width * mark.scale;
+            tint: mark.tint;
+            clock: root.clock;
+            period: mark.period;
+            moon-period: mark.moon;
+            start-angle: mark.start;
+            direction: mark.dir * Theme.logo-speed * (Theme.logo-reverse ? -1 : 1);
+            x: art.width * (320 + mark.rx * cos(self.travel-phase) * cos(mark.tilt) - mark.ry * sin(self.travel-phase) * sin(mark.tilt)) / 640 - self.width / 2;
+            y: art.height * (210 + mark.rx * cos(self.travel-phase) * sin(mark.tilt) + mark.ry * sin(self.travel-phase) * cos(mark.tilt)) / 420 - self.height / 2;
+        }
+    }
+    VerticalLayout {
+        x: 12px;
+        y: art.y + art.height + 4px;
+        width: root.width - 24px;
+        height: 124px;
+        spacing: 7px;
+        alignment: center;
+        Text {
+            text: @tr("Seus amigos. Na mesma órbita.");
+            font-size: Theme.text-xxl;
+            font-weight: 700;
+            color: Theme.text;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Compartilhe sua tela. Assista juntos. Sem complicações.");
+            color: Theme.text-muted;
+            font-size: Theme.text-m;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Button { text: @tr("Continuar"); kind: ButtonKind.primary; clicked => { Orbit.brand-intro-done(); } }
+        }
+    }
+}
+
 component Paragraph inherits Text {
     font-size: Theme.text-m;
     color: Theme.text-muted;
@@ -52,42 +141,12 @@ export component ConnectIntro inherits Rectangle {
     forward-focus: keys;
     background: Theme.bg;
     clip: true;
-    property <bool> motion-paused: false;
-    property <bool> animate-intro: Theme.motion && !root.motion-paused && !Orbit.connect-incoming && !Orbit.help-open && !Orbit.confirm-open;
-    property <duration> clock: root.animate-intro ? animation-tick() : 0ms;
     TouchArea { }
     keys := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) { if (!e.repeat) { Orbit.connect-intro-answer(false); } return accept; }
             return reject;
         }
-    }
-
-    // Multiple sizes, colors, angular speeds and directions. The animation
-    // clock is no longer subscribed once the presentation is dismissed.
-    for mark in [
-        { cx: 0.07, cy: 0.12, rx: 0.035, ry: 0.07, size: 142px, tint: #64b5b0, period: 31s, moon: 7s, angle: 16deg, dir: 1.0 },
-        { cx: 0.18, cy: 0.26, rx: 0.035, ry: 0.08, size: 49px, tint: #d478a7, period: 23s, moon: 5s, angle: 88deg, dir: -1.0 },
-        { cx: 0.50, cy: 0.50, rx: 0.40, ry: 0.43, size: 27px, tint: #b0bccd, period: 37s, moon: 9s, angle: 152deg, dir: 1.0 },
-        { cx: 0.73, cy: 0.09, rx: 0.035, ry: 0.046, size: 66px, tint: #a18bdb, period: 30s, moon: 8s, angle: 40deg, dir: -1.0 },
-        { cx: 0.91, cy: 0.24, rx: 0.04, ry: 0.08, size: 83px, tint: #4b9bc8, period: 35s, moon: 6s, angle: 215deg, dir: 1.0 },
-        { cx: 0.50, cy: 0.50, rx: 0.45, ry: 0.38, size: 38px, tint: #d882aa, period: 21s, moon: 4s, angle: 95deg, dir: -1.0 },
-        { cx: 0.84, cy: 0.65, rx: 0.045, ry: 0.065, size: 62px, tint: #4aa99e, period: 27s, moon: 11s, angle: 12deg, dir: 1.0 },
-        { cx: 0.95, cy: 0.89, rx: 0.05, ry: 0.05, size: 144px, tint: #9586de, period: 39s, moon: 9s, angle: 287deg, dir: -1.0 },
-        { cx: 0.07, cy: 0.51, rx: 0.032, ry: 0.085, size: 59px, tint: #de955c, period: 25s, moon: 5s, angle: 325deg, dir: 1.0 },
-        { cx: 0.16, cy: 0.81, rx: 0.04, ry: 0.06, size: 96px, tint: #c76972, period: 32s, moon: 7s, angle: 200deg, dir: -1.0 },
-        { cx: 0.50, cy: 0.50, rx: 0.38, ry: 0.44, size: 30px, tint: #65a9cb, period: 24s, moon: 4s, angle: 76deg, dir: 1.0 },
-        { cx: 0.50, cy: 0.50, rx: 0.46, ry: 0.43, size: 35px, tint: #7ab77b, period: 28s, moon: 6s, angle: 160deg, dir: -1.0 }
-    ]: OrbitalMark {
-        size: mark.size;
-        tint: mark.tint;
-        clock: root.clock;
-        period: mark.period;
-        moon-period: mark.moon;
-        start-angle: mark.angle;
-        direction: mark.dir;
-        x: root.width * mark.cx + cos(self.travel-phase) * root.width * mark.rx - self.width / 2;
-        y: root.height * mark.cy + sin(self.travel-phase) * root.height * mark.ry - self.height / 2;
     }
 
     // Scrollable presentation for small windows, no blocking startup timer.
@@ -105,7 +164,7 @@ export component ConnectIntro inherits Rectangle {
                     spacing: Theme.space-3;
                     HorizontalLayout {
                         alignment: center;
-                        OrbitLogo { size: 94px; spinning: root.animate-intro; }
+                        OrbitLogo { size: 64px; spinning: false; }
                     }
                     Text {
                         text: "ORBIT CONNECT";
@@ -113,17 +172,6 @@ export component ConnectIntro inherits Rectangle {
                         font-size: Theme.text-xxl;
                         font-weight: 600;
                         letter-spacing: 3px;
-                        horizontal-alignment: center;
-                    }
-                    Text {
-                        text: @tr("Seus amigos. Na mesma órbita.");
-                        font-size: Theme.text-l;
-                        color: Theme.text;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                    Paragraph {
-                        text: @tr("Compartilhe sua tela com quem importa. Agora, seus convites encontram o caminho até eles.");
                         horizontal-alignment: center;
                     }
                     Rectangle {
@@ -136,8 +184,8 @@ export component ConnectIntro inherits Rectangle {
                             padding: Theme.space-4;
                             spacing: Theme.space-3;
                             for item in [
-                                { icon: Icons.user, title: @tr("Troquem seus códigos"), detail: @tr("Em Configurações › Orbit Connect, copie seu código completo. Cada pessoa salva o código da outra em Contatos.") },
-                                { icon: Icons.network, title: @tr("Na mesma órbita"), detail: @tr("Escolham a mesma rede local ou VPN, como Radmin. Abra uma sala e use Convidar contatos para ver quem está disponível.") },
+                                { icon: Icons.user, title: @tr("Adicionem-se aos contatos"), detail: @tr("Na mesma sala e VPN, clique no + ao lado da pessoa ou solicite contato com o botão direito. Fora da sala, troquem seus códigos nas configurações.") },
+                                { icon: Icons.network, title: @tr("Mesma rede privada"), detail: @tr("Escolham a mesma rede local ou VPN, como Radmin. Abra uma sala e use Convidar contatos para ver quem está disponível.") },
                                 { icon: Icons.lock, title: @tr("Só quem você autoriza"), detail: @tr("A identidade é verificada dos dois lados. Convites criptografados, sem entrada automática e sem descoberta pública.") }
                             ]: HorizontalLayout {
                                 spacing: Theme.space-3;
@@ -164,15 +212,7 @@ export component ConnectIntro inherits Rectangle {
                         Button { text: @tr("Agora não"); clicked => { Orbit.connect-intro-answer(false); } }
                         Button { text: @tr("Configurar agora"); kind: ButtonKind.primary; clicked => { Orbit.connect-intro-answer(true); } }
                     }
-                    if Theme.motion: HorizontalLayout {
-                        alignment: center;
-                        Button {
-                            text: root.motion-paused ? @tr("Ativar animação") : @tr("Pausar animação");
-                            kind: ButtonKind.ghost;
-                            icon: root.motion-paused ? Icons.play-share : Icons.pause-share;
-                            clicked => { root.motion-paused = !root.motion-paused; }
-                        }
-                    }
+
                 }
             }
         }
@@ -421,7 +461,7 @@ export component ConnectContactsSettings inherits VerticalLayout {
     Section {
         title: @tr("CONTATOS AUTORIZADOS");
         first: true;
-        Paragraph { text: @tr("Cadastre pessoas conhecidas. As duas precisam salvar o código completo uma da outra para trocar convites."); }
+        Paragraph { text: @tr("Cadastre pessoas conhecidas. Na mesma sala e VPN, use o + ou o botão direito para adicionar um contato com a autorização dele. Fora da sala, troquem seus códigos completos."); }
         if Orbit.connect-contacts.length == 0: Paragraph { text: @tr("Nenhum contato cadastrado."); }
         for contact in Orbit.connect-contacts: Rectangle {
             height: root.remove-index == contact.index ? 92px : 50px;
@@ -613,13 +653,12 @@ export component ConnectIncoming inherits Rectangle {
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border-strong;
-        border-radius: Theme.radius-l;
+        border-radius: 0px;
         body := VerticalLayout {
             padding: Theme.space-5;
             spacing: Theme.space-3;
             HorizontalLayout {
                 spacing: Theme.space-3;
-                OrbitLogo { size: 36px; spinning: false; }
                 Text {
                     text: @tr("Convite do Orbit Connect");
                     font-size: Theme.text-l;
@@ -632,16 +671,22 @@ export component ConnectIncoming inherits Rectangle {
             Rectangle {
                 height: sender.preferred-height;
                 background: Theme.surface-raised;
-                border-radius: Theme.radius-m;
+                border-radius: 0px;
                 sender := VerticalLayout {
                     padding: Theme.space-3;
                     spacing: Theme.space-1;
-                    Text {
-                        text: Orbit.connect-sender;
-                        font-size: Theme.text-xl;
-                        font-weight: 700;
-                        color: Theme.text;
-                        overflow: elide;
+                    HorizontalLayout {
+                        spacing: Theme.space-2;
+                        OrbitLogo { size: 34px; spinning: false; }
+                        Text {
+                            text: Orbit.connect-sender;
+                            font-size: Theme.text-xl;
+                            font-weight: 700;
+                            color: Theme.text;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
                     }
                     Text {
                         text: @tr("Convidou você para uma sala.");
@@ -655,8 +700,8 @@ export component ConnectIncoming inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
                 spacing: Theme.space-2;
-                Button { text: @tr("Recusar"); clicked => { Orbit.connect-answer(false); } }
-                Button { text: @tr("Aceitar"); kind: ButtonKind.primary; clicked => { Orbit.connect-answer(true); } }
+                Button { border-radius: 0px; text: @tr("Recusar"); clicked => { Orbit.connect-answer(false); } }
+                Button { border-radius: 0px; text: @tr("Aceitar"); kind: ButtonKind.primary; clicked => { Orbit.connect-answer(true); } }
             }
             Text {
                 text: @tr("Enter para aceitar · Esc para recusar");
@@ -673,6 +718,43 @@ export component ConnectIncoming inherits Rectangle {
                 font-size: Theme.text-s;
                 horizontal-alignment: right;
                 wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component ContactPairIncoming inherits Rectangle {
+    background: #000000a6;
+    forward-focus: keys;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { if (!e.repeat) { Orbit.answer-contact(false); } return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        width: min(432px, root.width - 32px);
+        height: body.preferred-height;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        body := VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-3;
+            Text { text: @tr("Solicitação de contato"); font-size: Theme.text-l; font-weight: 600; color: Theme.text-muted; }
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                OrbitLogo { size: 36px; spinning: false; }
+                Text { text: Orbit.contact-request-name; font-size: Theme.text-xl; font-weight: 700; color: Theme.text; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            }
+            Paragraph { text: @tr("Quer adicionar você aos contatos do Orbit. Ao aceitar, ambos serão adicionados e poderão se convidar na mesma rede privada."); }
+            Paragraph { text: @tr("Identidade verificada na VPN. A solicitação expira em 45 segundos."); }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.space-2;
+                Button { border-radius: 0px; text: @tr("Recusar"); clicked => { Orbit.answer-contact(false); } }
+                Button { border-radius: 0px; text: @tr("Aceitar"); kind: ButtonKind.primary; clicked => { Orbit.answer-contact(true); } }
             }
         }
     }

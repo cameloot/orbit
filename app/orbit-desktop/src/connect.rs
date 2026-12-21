@@ -5,12 +5,13 @@ use crate::{
     app::{App, Mode, post},
 };
 use orbit_network::{
-    NetAdapter,
-    connect::{ConnectService, PrivateScope, ReceivedInvite},
+    ContactPeer, NetAdapter,
+    connect::{ConnectService, PairAction, PrivateScope, ReceivedInvite, ReceivedPair},
 };
 use orbit_security::{ContactCode, HostIdentity, MAX_CONTACTS, SavedRoom};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{
+    collections::BTreeMap,
     io::Read,
     path::{Path, PathBuf},
     sync::Arc,
@@ -18,6 +19,22 @@ use std::{
 };
 
 const MAX_SEALED: u64 = 128 * 1024;
+const PAIR_TIMEOUT: Duration = Duration::from_secs(45);
+
+#[derive(Clone)]
+struct PairPending {
+    id: u32,
+    code: ContactCode,
+    name: String,
+    token: [u8; 16],
+    at: Instant,
+}
+
+impl PairPending {
+    fn matches(&self, code: ContactCode, token: [u8; 16]) -> bool {
+        self.code == code && self.token == token && self.at.elapsed() < PAIR_TIMEOUT
+    }
+}
 
 #[derive(Clone)]
 struct Contact {
@@ -42,6 +59,7 @@ pub struct State {
     identity: Option<Arc<HostIdentity>>,
     contacts: Vec<Contact>,
     adapters: Vec<NetAdapter>,
+    scopes: Vec<PrivateScope>,
     service: Option<ConnectService>,
     service_generation: u64,
     probe_generation: u64,
@@ -51,6 +69,11 @@ pub struct State {
     found: Vec<usize>,
     pending: Option<(ReceivedInvite, Instant)>,
     invite_serial: u64,
+    room_peers: BTreeMap<u32, ContactCode>,
+    incoming_pair: Option<PairPending>,
+    outgoing_pair: Option<PairPending>,
+    answering_pair: bool,
+    pair_recent: Vec<(ContactCode, Instant)>,
 }
 
 fn path(app: &App, file: &str) -> Option<PathBuf> {
@@ -160,7 +183,7 @@ fn selected(app: &App) -> Option<(usize, PrivateScope)> {
     let config = &app.config.connect;
     app.connect.adapters.iter().enumerate().find_map(|(i, a)| {
         if a.name == config.adapter_name && Some(a.ip) == config.bind_address.map(std::net::IpAddr::V4) {
-            PrivateScope::for_adapter(a).map(|scope| (i, scope))
+            app.connect.scopes.get(i).copied().map(|scope| (i, scope))
         } else {
             None
         }
@@ -246,7 +269,9 @@ pub fn show(app: &mut App) {
 
 pub fn hide(app: &mut App) {
     app.connect.shown = false;
+    clear_pairing(app);
     stop(app);
+    sync_presence(app);
     app.orbit_set(|o| o.set_connect_incoming(false));
 }
 
@@ -254,6 +279,7 @@ fn stop(app: &mut App) {
     close_panel(app);
     app.connect.service_generation = app.connect.service_generation.wrapping_add(1);
     app.connect.service = None;
+    cancel_pair_requests(app);
     if let Some(task) = app.connect.test_task.take() {
         task.abort();
     }
@@ -274,18 +300,23 @@ pub fn open_settings(app: &mut App) {
 }
 
 pub fn refresh(app: &mut App) {
-    app.connect.adapters = orbit_network::list_adapters()
+    clear_pairing(app);
+    // Enumerate and validate adapters only on an explicit refresh, not on the
+    // 1 Hz participant/status tick.
+    (app.connect.adapters, app.connect.scopes) = orbit_network::list_adapters()
         .into_iter()
-        .filter(|a| PrivateScope::for_adapter(a).is_some())
+        .filter_map(|a| PrivateScope::for_adapter(&a).map(|scope| (a, scope)))
         .take(16)
-        .collect();
+        .unzip();
     if load(app).is_err() {
         stop(app);
         publish(app);
         status(app, tr!("Não foi possível abrir a identidade protegida do Orbit Connect."));
+        sync_presence(app);
         return;
     }
     restart(app);
+    resync_presence(app);
 }
 
 fn restart(app: &mut App) {
@@ -299,8 +330,8 @@ fn restart(app: &mut App) {
         status(app, tr!("Escolha sua rede privada ou local."));
         return;
     };
-    if app.connect.contacts.is_empty() {
-        status(app, tr!("Cadastre um contato com o código completo."));
+    if app.connect.contacts.is_empty() && app.connect.room_peers.is_empty() {
+        status(app, tr!("Adicione contatos pelo código ou pela mesma sala e VPN."));
         return;
     }
     if !app.connect.shown {
@@ -312,19 +343,23 @@ fn restart(app: &mut App) {
     }
     let Some(identity) = app.connect.identity.clone() else { return };
     let contacts: Vec<_> = app.connect.contacts.iter().map(|c| c.code).collect();
-    if !contacts.iter().any(|c| scope.allows(c.address)) {
+    let pairing: Vec<_> = app.connect.room_peers.values().copied().collect();
+    if !contacts.iter().chain(&pairing).any(|c| scope.allows(c.address)) {
         status(app, tr!("Nenhum contato está na rede selecionada. Atualize o código se o endereço mudou."));
         return;
     }
     let generation = app.connect.service_generation;
     let callback = Arc::new(move |invite| post(move |app| receive(app, generation, invite)));
+    let pair_callback = Arc::new(move |event| post(move |app| receive_pair(app, generation, event)));
     match ConnectService::start(
         app.rt.handle(),
         scope,
         identity,
         contacts,
+        pairing,
         matches!(app.mode, Mode::Idle) && !app.config.connect.do_not_disturb,
         callback,
+        pair_callback,
     ) {
         Ok(service) => {
             app.connect.service = Some(service);
@@ -353,6 +388,9 @@ pub fn yield_room_port(app: &mut App) {
 /// Called on every room transition. A queued UI invite cannot survive
 /// entry into a room, including a join in progress or a reconnect.
 pub fn availability(app: &mut App) {
+    if matches!(&app.mode, Mode::Idle) {
+        clear_pairing(app);
+    }
     if !matches!(&app.mode, Mode::Idle) || app.config.connect.do_not_disturb {
         crate::shell::dismiss_invite();
         clear_pending(app);
@@ -370,9 +408,345 @@ pub fn availability(app: &mut App) {
 /// Do not advertise availability or play/queue invitations in this mode.
 pub fn set_dnd(app: &mut App, enabled: bool) {
     app.config.connect.do_not_disturb = enabled;
+    if enabled {
+        clear_pairing(app);
+    }
     availability(app);
+    resync_presence(app);
     app.persist();
     publish_preferences(app);
+}
+
+// ---- Room-assisted *direct* mutually pinned contact exchange ----
+
+pub fn local_pair_code(app: &App) -> Option<ContactCode> {
+    if !app.connect.shown
+        || !app.config.connect.enabled
+        || app.config.connect.do_not_disturb
+        || conflicts_with_room_port(app)
+    {
+        return None;
+    }
+    let (_, scope) = selected(app)?;
+    if !scope.is_vpn() {
+        return None;
+    }
+    let identity = app.connect.identity.as_ref()?;
+    Some(ContactCode { fingerprint: identity.fingerprint, address: scope.local })
+}
+
+pub fn local_pair_route(app: &App) -> Option<(ContactCode, PrivateScope)> {
+    Some((local_pair_code(app)?, selected(app)?.1))
+}
+
+fn sync_presence(app: &mut App) {
+    let code = local_pair_code(app);
+    let route = local_pair_route(app);
+    match &mut app.mode {
+        Mode::Host(h) => h.sync_contact_presence(code),
+        Mode::Viewer(v) => v.session.set_contact_presence(route),
+        Mode::Idle => {}
+    }
+}
+
+fn resync_presence(app: &mut App) {
+    sync_presence(app);
+    if matches!(app.mode, Mode::Viewer(_)) && local_pair_route(app).is_some() {
+        slint::Timer::single_shot(Duration::from_millis(2100), || {
+            crate::app::with_app(|app| {
+                if matches!(app.mode, Mode::Viewer(_)) && local_pair_route(app).is_some() {
+                    sync_presence(app);
+                }
+            });
+        });
+    }
+}
+
+fn peer_name(app: &App, id: u32) -> Option<String> {
+    let roster = match &app.mode {
+        Mode::Host(h) => &h.roster,
+        Mode::Viewer(v) if v.me.is_some() => &v.roster,
+        _ => return None,
+    };
+    roster.iter().find(|p| p.id == id).map(|p| p.name.clone())
+}
+
+/// Visible '+' means eligible, not yet saved, and direct TLS listener ready.
+/// No allocation unless a small roster actually needs refreshing.
+pub fn addable(app: &App) -> Vec<u32> {
+    if local_pair_code(app).is_none() || app.connect.service.is_none() || app.connect.contacts.len() >= MAX_CONTACTS {
+        return Vec::new();
+    }
+    app.connect
+        .room_peers
+        .iter()
+        .filter(|(_, code)| !app.connect.contacts.iter().any(|c| c.code.fingerprint.matches(&code.fingerprint)))
+        .map(|(&id, _)| id)
+        .collect()
+}
+
+fn update_pair_routes(app: &mut App) {
+    let contacts: Vec<_> = app.connect.contacts.iter().map(|c| c.code).collect();
+    let pairing: Vec<_> = app.connect.room_peers.values().copied().collect();
+    if let Some(service) = &app.connect.service {
+        // Updating the TLS allowlist also revokes the ephemeral room routes.
+        if service.set_routes(contacts, pairing).is_err() {
+            stop(app);
+        }
+    } else if !pairing.is_empty() {
+        restart(app);
+    }
+}
+
+fn publish_pair_state(app: &App) {
+    app.orbit_set(|o| {
+        o.set_contact_request_incoming(app.connect.incoming_pair.is_some() && !app.connect.answering_pair);
+        o.set_contact_request_name(
+            app.connect.incoming_pair.as_ref().map_or(SharedString::new(), |p| p.name.as_str().into()),
+        );
+        o.set_contact_request_id(app.connect.outgoing_pair.as_ref().map_or(-1, |p| p.id as i32));
+        o.set_contact_request_busy(app.connect.incoming_pair.is_some() || app.connect.outgoing_pair.is_some());
+    });
+}
+
+fn cancel_pair_requests(app: &mut App) {
+    app.connect.incoming_pair = None;
+    app.connect.outgoing_pair = None;
+    app.connect.answering_pair = false;
+    publish_pair_state(app);
+}
+
+/// Leaving a room or reconnecting clears all capabilities and pending consent.
+pub fn clear_pairing(app: &mut App) {
+    let had = !app.connect.room_peers.is_empty();
+    app.connect.room_peers.clear();
+    app.connect.pair_recent.clear();
+    cancel_pair_requests(app);
+    if had {
+        if app.connect.contacts.is_empty() {
+            stop(app);
+        } else {
+            update_pair_routes(app);
+        }
+        crate::room::refresh(app);
+    }
+}
+
+/// Route data originates in the authenticated room connection. Verify it
+/// again against our selected VPN and live roster; direct TLS is still
+/// required before either side can persist a contact.
+pub fn room_peers(app: &mut App, peers: Vec<ContactPeer>) {
+    let Some(own) = local_pair_code(app) else {
+        clear_pairing(app);
+        return;
+    };
+    let Some((_, scope)) = selected(app) else {
+        clear_pairing(app);
+        return;
+    };
+    let mut next = BTreeMap::new();
+    for peer in peers.into_iter().take(9) {
+        let Some(code) = ContactCode::decode(&peer.code) else { continue };
+        if !scope.allows(code.address)
+            || code.fingerprint.matches(&own.fingerprint)
+            || peer_name(app, peer.participant_id).is_none()
+            || next.values().any(|c: &ContactCode| c.fingerprint.matches(&code.fingerprint))
+        {
+            continue;
+        }
+        next.insert(peer.participant_id, code);
+    }
+    if next == app.connect.room_peers {
+        return;
+    }
+    app.connect.room_peers = next;
+    if app.connect.incoming_pair.as_ref().is_some_and(|p| app.connect.room_peers.get(&p.id) != Some(&p.code))
+        || app.connect.outgoing_pair.as_ref().is_some_and(|p| app.connect.room_peers.get(&p.id) != Some(&p.code))
+    {
+        cancel_pair_requests(app);
+    }
+    if app.connect.room_peers.is_empty() && app.connect.contacts.is_empty() {
+        stop(app);
+    } else {
+        update_pair_routes(app);
+    }
+    crate::room::refresh(app);
+}
+
+fn expire_pair(app: &mut App, token: [u8; 16], from: ContactCode) {
+    if app
+        .connect
+        .outgoing_pair
+        .as_ref()
+        .is_some_and(|p| p.token == token && p.code == from && p.at.elapsed() >= PAIR_TIMEOUT)
+    {
+        app.connect.outgoing_pair = None;
+        app.toast(tr!("A solicitação de contato expirou."));
+    }
+    if app
+        .connect
+        .incoming_pair
+        .as_ref()
+        .is_some_and(|p| p.token == token && p.code == from && p.at.elapsed() >= PAIR_TIMEOUT)
+    {
+        app.connect.incoming_pair = None;
+        app.connect.answering_pair = false;
+    }
+    publish_pair_state(app);
+}
+
+fn pair_deadline(token: [u8; 16], code: ContactCode) {
+    slint::Timer::single_shot(PAIR_TIMEOUT, move || {
+        crate::app::with_app(|app| expire_pair(app, token, code));
+    });
+}
+
+pub fn request_contact(app: &mut App, id: i32) {
+    let Ok(id) = u32::try_from(id) else { return };
+    if !addable(app).contains(&id) || app.connect.outgoing_pair.is_some() || app.connect.incoming_pair.is_some() {
+        return;
+    }
+    let Some(code) = app.connect.room_peers.get(&id).copied() else { return };
+    let Some(name) = peer_name(app, id) else { return };
+    let Some(service) = &app.connect.service else { return };
+    let Ok(token) = orbit_security::SessionToken::generate() else { return };
+    let token = token.0;
+    let client = service.client();
+    app.connect.outgoing_pair = Some(PairPending { id, code, name, token, at: Instant::now() });
+    publish_pair_state(app);
+    pair_deadline(token, code);
+    drop(app.rt.spawn(async move {
+        let ok = client.send_pair(code, PairAction::Request, token).await;
+        post(move |app| {
+            if !app.connect.outgoing_pair.as_ref().is_some_and(|p| p.matches(code, token)) {
+                return;
+            }
+            if ok {
+                app.toast(tr!("Solicitação de contato enviada."));
+            } else {
+                app.connect.outgoing_pair = None;
+                publish_pair_state(app);
+                app.toast(tr!("Não foi possível solicitar o contato. Confira a VPN e o firewall."));
+            }
+        });
+    }));
+}
+
+/// Persist with the existing DPAPI storage. Do not overwrite an existing
+/// local alias; a new route is only saved after explicit mutual consent.
+fn save_pair(app: &mut App, p: &PairPending) -> bool {
+    if local_pair_code(app).is_none()
+        || app.connect.room_peers.get(&p.id) != Some(&p.code)
+        || peer_name(app, p.id).is_none()
+    {
+        return false;
+    }
+    let mut contacts = app.connect.contacts.clone();
+    if let Some(existing) = contacts.iter_mut().find(|c| c.code.fingerprint.matches(&p.code.fingerprint)) {
+        existing.code = p.code;
+    } else {
+        if contacts.len() >= MAX_CONTACTS || !valid_label(&p.name) {
+            return false;
+        }
+        contacts.push(Contact { label: p.name.clone(), code: p.code });
+    }
+    if save_contacts(app, &contacts).is_err() {
+        return false;
+    }
+    app.connect.contacts = contacts;
+    publish(app);
+    update_pair_routes(app);
+    crate::room::refresh(app);
+    true
+}
+
+fn receive_pair(app: &mut App, generation: u64, event: ReceivedPair) {
+    let ReceivedPair { from, action, token, reply } = event;
+    if reply.is_closed() {
+        return;
+    }
+    let accepted = if generation != app.connect.service_generation || local_pair_code(app).is_none() || token == [0; 16]
+    {
+        false
+    } else if let Some((&id, _)) = app.connect.room_peers.iter().find(|(_, code)| **code == from) {
+        match action {
+            PairAction::Request => {
+                // Per-peer cooldown, one visible offer, bounded by the room.
+                app.connect.pair_recent.retain(|(_, t)| t.elapsed() < Duration::from_secs(15));
+                if app.connect.outgoing_pair.is_some()
+                    || app.connect.incoming_pair.is_some()
+                    || app.connect.contacts.len() >= MAX_CONTACTS
+                    || app.connect.pair_recent.iter().any(|(c, _)| c.fingerprint.matches(&from.fingerprint))
+                    || app.connect.pair_recent.len() >= 8
+                {
+                    false
+                } else if let Some(name) = peer_name(app, id) {
+                    app.connect.pair_recent.push((from, Instant::now()));
+                    app.connect.incoming_pair = Some(PairPending { id, code: from, name, token, at: Instant::now() });
+                    publish_pair_state(app);
+                    pair_deadline(token, from);
+                    true
+                } else {
+                    false
+                }
+            }
+            PairAction::Accept | PairAction::Decline => {
+                if app.connect.outgoing_pair.as_ref().is_some_and(|p| p.matches(from, token)) {
+                    let p = app.connect.outgoing_pair.take().expect("checked");
+                    publish_pair_state(app);
+                    if action == PairAction::Decline {
+                        app.toast(tr!("Solicitação de contato recusada."));
+                        true
+                    } else if save_pair(app, &p) {
+                        app.toast(tr!("{} adicionado aos contatos.", p.name));
+                        true
+                    } else {
+                        app.toast(tr!("Não foi possível salvar o contato."));
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
+        }
+    } else {
+        false
+    };
+    let _ = reply.send(accepted);
+}
+
+pub fn answer_contact(app: &mut App, accept: bool) {
+    if app.connect.answering_pair {
+        return;
+    }
+    let Some(p) = app.connect.incoming_pair.clone().filter(|p| p.at.elapsed() < PAIR_TIMEOUT) else { return };
+    let Some(service) = &app.connect.service else {
+        cancel_pair_requests(app);
+        return;
+    };
+    let client = service.client();
+    app.connect.answering_pair = true;
+    publish_pair_state(app);
+    drop(app.rt.spawn(async move {
+        let action = if accept { PairAction::Accept } else { PairAction::Decline };
+        let ok = client.send_pair(p.code, action, p.token).await;
+        post(move |app| {
+            if !app.connect.incoming_pair.as_ref().is_some_and(|current| current.matches(p.code, p.token)) {
+                return;
+            }
+            app.connect.answering_pair = false;
+            app.connect.incoming_pair = None;
+            publish_pair_state(app);
+            if !accept {
+                return;
+            }
+            if ok && save_pair(app, &p) {
+                app.toast(tr!("{} adicionado aos contatos.", p.name));
+            } else {
+                app.toast(tr!("Não foi possível confirmar o contato. Tente novamente."));
+            }
+        });
+    }));
 }
 
 /// Preview is intentionally inert: never registers keys, never joins a room.
@@ -453,7 +827,9 @@ pub fn enable(app: &mut App, enabled: bool) {
     if enabled {
         refresh(app);
     } else {
+        clear_pairing(app);
         stop(app);
+        sync_presence(app);
         publish(app);
         status(app, tr!("Orbit Connect desativado."));
     }
@@ -462,10 +838,13 @@ pub fn enable(app: &mut App, enabled: bool) {
 pub fn select_adapter(app: &mut App, index: i32) {
     let Some(adapter) = usize::try_from(index).ok().and_then(|i| app.connect.adapters.get(i)) else { return };
     let IpAddr::V4(ip) = adapter.ip else { return };
-    app.config.connect.adapter_name = adapter.name.clone();
+    let name = adapter.name.clone();
+    clear_pairing(app);
+    app.config.connect.adapter_name = name;
     app.config.connect.bind_address = Some(ip);
     app.persist();
     restart(app);
+    resync_presence(app);
 }
 
 use std::net::IpAddr;
@@ -809,6 +1188,20 @@ pub fn answer(app: &mut App, accept: bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn contact_consent_is_bound_to_peer_nonce_and_expiry() {
+        let code = ContactCode {
+            fingerprint: orbit_security::Fingerprint([3; 32]),
+            address: std::net::Ipv4Addr::new(26, 1, 2, 3),
+        };
+        let mut p = PairPending { id: 1, code, name: "Peer".into(), token: [7; 16], at: Instant::now() };
+        assert!(p.matches(code, [7; 16]));
+        assert!(!p.matches(code, [8; 16]));
+        assert!(!p.matches(ContactCode { address: std::net::Ipv4Addr::new(26, 1, 2, 4), ..code }, [7; 16]));
+        p.at -= PAIR_TIMEOUT;
+        assert!(!p.matches(code, [7; 16]));
+    }
+
     use super::*;
     #[test]
     fn contact_edit_keeps_the_pinned_identity() {

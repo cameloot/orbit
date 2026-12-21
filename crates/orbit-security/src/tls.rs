@@ -9,6 +9,8 @@ use crate::{CertPin, HostIdentity};
 
 /// QUIC application protocol identifier.
 pub const ALPN: &[u8] = b"orbit/1";
+/// Optional extension, negotiated before the unchanged v12 room messages.
+pub const CONTACT_ALPN: &[u8] = b"orbit/1+contacts";
 
 #[derive(Debug, thiserror::Error)]
 #[error("TLS configuration error: {0}")]
@@ -25,7 +27,7 @@ pub fn server_config(identity: &HostIdentity) -> Result<rustls::ServerConfig, Tl
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_no_client_auth()
         .with_single_cert(vec![identity.cert.clone()], identity.private_key())?;
-    cfg.alpn_protocols = vec![ALPN.to_vec()];
+    cfg.alpn_protocols = vec![CONTACT_ALPN.to_vec(), ALPN.to_vec()];
     cfg.max_early_data_size = 0; // QUIC 0-RTT disabled
     cfg.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
     Ok(cfg)
@@ -40,7 +42,7 @@ pub fn client_config(pinned: CertPin) -> Result<rustls::ClientConfig, TlsError> 
         .dangerous() // Custom verifier: pinning replaces WebPKI, signatures still verified.
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
-    cfg.alpn_protocols = vec![ALPN.to_vec()];
+    cfg.alpn_protocols = vec![CONTACT_ALPN.to_vec(), ALPN.to_vec()];
     cfg.enable_early_data = false;
     cfg.resumption = rustls::client::Resumption::disabled();
     Ok(cfg)

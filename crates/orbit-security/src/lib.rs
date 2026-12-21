@@ -26,7 +26,7 @@ pub use invite::{
     DEFAULT_PORT as DEFAULT_INVITE_PORT, INVITE_PREFIX, Invite, InviteError, MAX_ADDRS as MAX_INVITE_ADDRS,
 };
 pub use rate::AdmissionLimiter;
-pub use tls::{ALPN, TlsError, client_config, server_config, server_name};
+pub use tls::{ALPN, CONTACT_ALPN, TlsError, client_config, server_config, server_name};
 
 #[derive(Debug, thiserror::Error)]
 #[error("secure random number generator failure")]

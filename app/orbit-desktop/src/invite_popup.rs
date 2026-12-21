@@ -384,8 +384,8 @@ fn create_popup(request: &Request, main: HWND, bits: u8) -> Option<Popup> {
         if request.private {
             let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         }
-        use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
-        let pref = DWMWCP_ROUND;
+        use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute};
+        let pref = DWMWCP_DONOTROUND;
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -438,7 +438,25 @@ fn paint(p: &Popup, dc: HDC) {
         fill(rect(edge, edge, p.px(4), p.height - edge), p.palette.accent);
         fill(rect(pad, p.px(15), pad + p.px(8), p.px(23)), p.palette.accent);
         text(&p.header, 0, p.palette.muted, rect(pad + p.px(15), p.px(8), p.width - pad, p.px(30)), false);
-        text(&p.sender, 1, p.palette.text, rect(pad, p.px(29), p.width - pad, p.px(58)), false);
+        // Static brand mark using the existing GDI surface.
+        let disc = |cx: i32, cy: i32, r: i32, color: COLORREF| {
+            let brush = CreateSolidBrush(color);
+            if !brush.is_invalid() {
+                let old_brush = SelectObject(dc, brush.into());
+                let old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+                let _ = Ellipse(dc, cx - r, cy - r, cx + r, cy + r);
+                SelectObject(dc, old_pen);
+                SelectObject(dc, old_brush);
+                let _ = DeleteObject(brush.into());
+            }
+        };
+        let cx = pad + p.px(14);
+        let cy = p.px(43);
+        disc(cx, cy, p.px(12), p.palette.muted);
+        disc(cx, cy, p.px(10), p.palette.surface);
+        disc(cx, cy, p.px(5), p.palette.accent);
+        disc(cx - p.px(9), cy - p.px(8), p.px(3), p.palette.accent);
+        text(&p.sender, 1, p.palette.text, rect(pad + p.px(34), p.px(29), p.width - pad, p.px(58)), false);
         text(&p.subtitle, 0, p.palette.muted, rect(pad, p.px(58), p.width - pad, p.px(78)), false);
         for (i, r) in p.buttons().into_iter().enumerate() {
             let primary = i == 0;

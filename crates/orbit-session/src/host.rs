@@ -18,13 +18,14 @@ use bytes::Bytes;
 use orbit_core::{CodecSet, Demand, DisplayName, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier};
 use orbit_network::internet::{self, AccessStatus, RouterAccess};
 use orbit_network::{
-    ClientMessage, CloseCode, HostMessage, MAX_INVITE_LEN, MAX_STREAMS, MAX_SUBSCRIPTIONS, PROTOCOL_VERSION, PeerInfo,
-    RejectReason, Subscription, TransportTuning, ViewerReport, decode_audio_datagram, encode_audio_datagram,
-    read_message, read_video_frame_tracked, restamp_audio_datagram, stream_info_valid, write_message,
+    ClientMessage, CloseCode, ContactPeer, HostMessage, MAX_INVITE_LEN, MAX_STREAMS, MAX_SUBSCRIPTIONS,
+    PROTOCOL_VERSION, PeerInfo, RejectReason, Subscription, TransportTuning, ViewerReport, decode_audio_datagram,
+    encode_audio_datagram, read_message, read_video_frame_tracked, restamp_audio_datagram, stream_info_valid,
+    write_message,
 };
 use orbit_security::{
-    AUTH_TAG_LEN, AdmissionLimiter, EXPORTER_LABEL, HostIdentity, Invite, RoomId, RoomSecret, SavedRoom, SessionToken,
-    verify_auth_tag,
+    AUTH_TAG_LEN, AdmissionLimiter, ContactCode, EXPORTER_LABEL, HostIdentity, Invite, RoomId, RoomSecret, SavedRoom,
+    SessionToken, verify_auth_tag,
 };
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -154,6 +155,10 @@ pub struct ViewerStat {
 #[derive(Debug, Clone)]
 pub enum HostEvent {
     Roster(Vec<PeerInfo>),
+    ContactPeers {
+        room: RoomId,
+        peers: Vec<ContactPeer>,
+    },
     Joined {
         id: u32,
         name: String,
@@ -261,6 +266,9 @@ struct Viewer {
     presenting: bool,
     present_at: Option<Instant>,
     point_at: Option<Instant>,
+    contact_at: Option<Instant>,
+    contact_capable: bool,
+    contact_code: Option<ContactCode>,
     /// Decodes in hardware besides H.264.
     codecs: CodecSet,
     dropped_total: Arc<AtomicUsize>,
@@ -299,6 +307,8 @@ struct HostState {
     allow_presenting: bool,
     admissions_locked: bool,
     single_use_invites: bool,
+    contact_scope: Option<orbit_network::connect::PrivateScope>,
+    host_contact: Option<ContactCode>,
     /// Last announced room-wide decode capability.
     room_codecs: CodecSet,
     closed: bool,
@@ -352,6 +362,29 @@ impl Shared {
             presenting: w.presenting,
         }));
         v
+    }
+
+    /// Called only when contact presence changes or a participant leaves.
+    /// Never broadcast persistent contact identities to public or legacy peers.
+    fn broadcast_contact_peers(&self, st: &HostState) {
+        let mut peers = Vec::new();
+        if let Some(code) = st.host_contact {
+            peers.push(ContactPeer { participant_id: HOST_ID, code: code.encode() });
+        }
+        for (&id, v) in &st.viewers {
+            if let Some(code) = v.contact_code {
+                peers.push(ContactPeer { participant_id: id, code: code.encode() });
+            }
+        }
+        for v in st.viewers.values().filter(|v| v.contact_capable) {
+            let list = if v.contact_code.is_some() { peers.clone() } else { Vec::new() };
+            let _ = v.control.try_send(HostMessage::ContactPeers(list));
+        }
+        if st.host_contact.is_some() {
+            (self.on_event)(HostEvent::ContactPeers { room: self.room_id, peers });
+        } else {
+            (self.on_event)(HostEvent::ContactPeers { room: self.room_id, peers: Vec::new() });
+        }
     }
 
     fn broadcast_roster(&self, st: &HostState) {
@@ -731,6 +764,8 @@ impl HostRoom {
                 allow_presenting,
                 admissions_locked: false,
                 single_use_invites: false,
+                contact_scope: None,
+                host_contact: None,
                 room_codecs: host_codecs,
                 closed: false,
                 addrs,
@@ -814,6 +849,25 @@ impl HostRoom {
         }
     }
 
+    pub fn room_id(&self) -> RoomId {
+        self.shared.room_id
+    }
+
+    /// The desktop supplies an actual VPN adapter scope, never wildcard.
+    /// A host need not enable Connect to relay presence for opted-in guests.
+    pub fn set_contact_scope(&self, scope: Option<orbit_network::connect::PrivateScope>, own: Option<ContactCode>) {
+        let mut st = self.shared.lock();
+        let scope = scope.filter(|s| s.is_vpn() && IpAddr::V4(s.local) == self.shared.local_addr.ip());
+        st.contact_scope = scope;
+        st.host_contact = own.filter(|c| scope.is_some_and(|s| s.local == c.address));
+        for v in st.viewers.values_mut() {
+            if !scope.is_some_and(|s| v.contact_code.is_some_and(|c| s.allows(c.address))) {
+                v.contact_code = None;
+            }
+        }
+        self.shared.broadcast_contact_peers(&st);
+    }
+
     /// Admission policy applies under the same lock as credential validation.
     /// Existing session tokens still resume normally, even after rotation.
     pub fn admission_policy(&self) -> (bool, bool, bool) {
@@ -870,6 +924,7 @@ impl HostRoom {
         let name = v.name.to_string();
         self.shared.end_stream(&mut st, id);
         self.shared.broadcast_roster(&st);
+        self.shared.broadcast_contact_peers(&st);
         self.shared.update_codecs(&mut st);
         drop(st);
         (self.shared.on_event)(HostEvent::Left { id, name, reason: LeaveReason::Removed });
@@ -1443,7 +1498,7 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
     // Decide admission under the lock; perform I/O after releasing it.
     let decision = {
         let mut st = shared.lock();
-        decide(&shared, &mut st, &exporter, &auth, resume, ip, name.clone(), codecs, &conn)
+        decide(&shared, &mut st, &exporter, &auth, resume, ip, name.clone(), codecs, &conn, public)
     };
     let admitted = match decision {
         Err(reason) => {
@@ -1474,6 +1529,9 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
         let _ = admitted.control_tx_clone.try_send(HostMessage::RoomCodecs { codecs: st.room_codecs });
         // Roster first, so screens arrive with their presenter's name known.
         shared.broadcast_roster(&st);
+        if admitted.resumed {
+            shared.broadcast_contact_peers(&st);
+        }
         for (stream, s) in &st.streams {
             if *stream != id {
                 let _ =
@@ -1514,6 +1572,7 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
         }
         shared.end_stream(&mut st, id);
         shared.broadcast_roster(&st);
+        shared.broadcast_contact_peers(&st);
         shared.update_all_demands(&mut st);
         shared.update_codecs(&mut st);
         drop(st);
@@ -1592,6 +1651,7 @@ fn decide(
     name: DisplayName,
     codecs: CodecSet,
     conn: &quinn::Connection,
+    public: bool,
 ) -> Result<Admitted, RejectReason> {
     let (epoch, resumed_id) = validate(st, exporter, auth, resume)?;
     if resumed_id.is_none() && st.viewers.len() >= usize::from(shared.settings.max_viewers) {
@@ -1648,6 +1708,9 @@ fn decide(
             presenting: false,
             present_at: None,
             point_at: None,
+            contact_at: None,
+            contact_capable: !public && orbit_network::contact_extension(conn),
+            contact_code: None,
             codecs,
             dropped_total: dropped.clone(),
             report: None,
@@ -1789,6 +1852,40 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
                 }
                 v.point_at = Some(Instant::now());
                 shared.point(&st, stream, id, x, y);
+            }
+            Ok(ClientMessage::ContactPresence(raw)) => {
+                let mut st = shared.lock();
+                let scope = st.contact_scope;
+                let host_contact = st.host_contact;
+                let Some(v) = st.viewers.get(&id) else { continue };
+                if !v.contact_capable || v.conn.stable_id() != conn.stable_id() || conn.remote_address().ip() != v.ip {
+                    continue;
+                }
+                if raw.is_none() && v.contact_code.is_none() {
+                    continue;
+                }
+                if raw.is_some() && v.contact_at.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+                    continue;
+                }
+                // Check the route against the transport's observed address.
+                // Do not let one participant impersonate another's code.
+                let code = raw
+                    .as_deref()
+                    .filter(|s| s.len() <= 96)
+                    .and_then(ContactCode::decode)
+                    .filter(|c| IpAddr::V4(c.address) == v.ip && scope.is_some_and(|s| s.allows(c.address)))
+                    .filter(|c| {
+                        !host_contact.is_some_and(|h| h.fingerprint.matches(&c.fingerprint))
+                            && !st.viewers.iter().any(|(&other, p)| {
+                                other != id && p.contact_code.is_some_and(|x| x.fingerprint.matches(&c.fingerprint))
+                            })
+                    });
+                let Some(v) = st.viewers.get_mut(&id) else { continue };
+                if raw.is_some() {
+                    v.contact_at = Some(Instant::now());
+                }
+                v.contact_code = code;
+                shared.broadcast_contact_peers(&st);
             }
             Ok(ClientMessage::Hello { .. }) => {
                 conn.close(CloseCode::ProtocolError.varint(), b"");

@@ -2377,14 +2377,10 @@ msgstr "Enable animation"
 msgid "Ative Orbit Connect em Configurações › Orbit Connect › ID."
 msgstr "Enable Orbit Connect in Settings › Orbit Connect › ID."
 
-msgid "Cadastre pessoas conhecidas. As duas precisam salvar o código completo uma da outra para trocar convites."
-msgstr "Add people you know. Both must save each other's complete code to exchange invitations."
 
 msgid "Colar código"
 msgstr "Paste code"
 
-msgid "Compartilhe sua tela com quem importa. Agora, seus convites encontram o caminho até eles."
-msgstr "Share your screen with the people who matter. Now your invitations can find their way to them."
 
 msgid "Contato removido."
 msgstr "Contact removed."
@@ -2398,8 +2394,6 @@ msgstr "EDIT CONTACT"
 msgid "Editar contato"
 msgstr "Edit contact"
 
-msgid "Em Configurações › Orbit Connect, copie seu código completo. Cada pessoa salva o código da outra em Contatos."
-msgstr "Copy your complete code in Settings › Orbit Connect. Each person saves the other's code in Contacts."
 
 msgid "Escolha uma rede para liberar a cópia do código."
 msgstr "Choose a network to enable copying your code."
@@ -2446,8 +2440,6 @@ msgstr "Your screen is available to participants. You can open the preview."
 msgid "Só quem você autoriza"
 msgstr "Only people you authorize"
 
-msgid "Troquem seus códigos"
-msgstr "Exchange your codes"
 
 msgid "Você está compartilhando"
 msgstr "You're sharing your screen"
@@ -2724,3 +2716,60 @@ msgstr "{}: unavailable. Check the network, both IDs, firewall, and whether your
 
 msgid "Áudio por aplicativo"
 msgstr "Per-app audio"
+
+msgid "Adicionem-se aos contatos"
+msgstr "Add each other as contacts"
+
+msgid "Cadastre pessoas conhecidas. Na mesma sala e VPN, use o + ou o botão direito para adicionar um contato com a autorização dele. Fora da sala, troquem seus códigos completos."
+msgstr "Add people you know. In the same room and VPN, use + or right-click to add someone with their permission. Outside the room, exchange your full codes."
+
+msgid "Compartilhe sua tela. Assista juntos. Sem complicações."
+msgstr "Share your screen. Watch together. No complications."
+
+msgid "Continuar"
+msgstr "Continue"
+
+msgid "Identidade verificada na VPN. A solicitação expira em 45 segundos."
+msgstr "Identity verified over the VPN. This request expires in 45 seconds."
+
+msgid "Mesma rede privada"
+msgstr "Same private network"
+
+msgid "Na mesma sala e VPN, clique no + ao lado da pessoa ou solicite contato com o botão direito. Fora da sala, troquem seus códigos nas configurações."
+msgstr "In the same room and VPN, click + beside someone or right-click to request a contact. Outside the room, exchange your codes in Settings."
+
+msgid "Quer adicionar você aos contatos do Orbit. Ao aceitar, ambos serão adicionados e poderão se convidar na mesma rede privada."
+msgstr "Wants to add you to their Orbit contacts. Accept to add each other and exchange invitations on the same private network."
+
+msgid "Solicitar contato"
+msgstr "Request contact"
+
+msgid "Solicitação de contato"
+msgstr "Contact request"
+
+msgid "Solicitação enviada"
+msgstr "Request sent"
+
+msgid "A solicitação de contato expirou."
+msgstr "The contact request expired."
+
+msgid "Não foi possível confirmar o contato. Tente novamente."
+msgstr "Could not confirm the contact. Try again."
+
+msgid "Não foi possível salvar o contato."
+msgstr "Could not save the contact."
+
+msgid "Não foi possível solicitar o contato. Confira a VPN e o firewall."
+msgstr "Could not request the contact. Check the VPN and firewall."
+
+msgid "Solicitação de contato enviada."
+msgstr "Contact request sent."
+
+msgid "Solicitação de contato recusada."
+msgstr "Contact request declined."
+
+msgid "{} adicionado aos contatos."
+msgstr "{} added to contacts."
+
+msgid "Adicione contatos pelo código ou pela mesma sala e VPN."
+msgstr "Add contacts by code or in the same room and VPN."

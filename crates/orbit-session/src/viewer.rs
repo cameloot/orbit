@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use orbit_core::{Demand, DisplayName, EncodedAudioPacket, EncodedVideoFrame, StreamInfo, Tier};
 use orbit_network::{
-    ClientMessage, CloseCode, HostMessage, MAX_INVITE_LEN, MAX_STREAMS, PROTOCOL_VERSION, PeerInfo, RejectReason,
-    Subscription, TransportTuning, ViewerReport, decode_audio_datagram, encode_audio_datagram, read_message,
-    read_video_frame_tracked, stream_info_valid, write_message,
+    ClientMessage, CloseCode, ContactPeer, HostMessage, MAX_INVITE_LEN, MAX_STREAMS, PROTOCOL_VERSION, PeerInfo,
+    RejectReason, Subscription, TransportTuning, ViewerReport, decode_audio_datagram, encode_audio_datagram,
+    read_message, read_video_frame_tracked, stream_info_valid, write_message,
 };
 use orbit_security::{AUTH_TAG_LEN, CertPin, EXPORTER_LABEL, Invite, auth_tag};
 use tokio::runtime::Handle;
@@ -87,6 +87,10 @@ pub enum ViewerEvent {
         can_present: bool,
     },
     Roster(Vec<PeerInfo>),
+    ContactPeers {
+        peers: Vec<ContactPeer>,
+        remote: std::net::Ipv4Addr,
+    },
     StreamStarted {
         stream: u32,
         info: StreamInfo,
@@ -141,6 +145,7 @@ enum Command {
     Leave,
     Point(u32, u16, u16),
     AllowPointing(bool),
+    ContactPresence(Option<(orbit_security::ContactCode, orbit_network::connect::PrivateScope)>),
 }
 
 /// Cheap handle for decode/playback threads and the UI.
@@ -345,6 +350,13 @@ impl ViewerSession {
     }
 
     /// The participant's own screen sharing.
+    pub fn set_contact_presence(
+        &self,
+        route: Option<(orbit_security::ContactCode, orbit_network::connect::PrivateScope)>,
+    ) {
+        let _ = self.tx.send(Command::ContactPresence(route));
+    }
+
     pub fn uplink(&self) -> Uplink {
         self.uplink.clone()
     }
@@ -576,7 +588,11 @@ async fn session(
     }
 
     let mut ended: Option<EndReason> = None;
-    let mut reader = Box::pin(control_reader(recv, on_event.clone(), epochs.clone(), uplink.clone()));
+    let contact_remote = match conn.remote_address().ip() {
+        std::net::IpAddr::V4(ip) if orbit_network::contact_extension(&conn) => Some(ip),
+        _ => None,
+    };
+    let mut reader = Box::pin(control_reader(recv, on_event.clone(), epochs.clone(), uplink.clone(), contact_remote));
     if ok {
         loop {
             tokio::select! {
@@ -597,6 +613,16 @@ async fn session(
                         Some(Command::HandoverReady(invite)) => ClientMessage::HandoverReady { invite },
                         Some(Command::HandoverFailed) => ClientMessage::HandoverFailed,
                         Some(Command::Point(stream, x, y)) => ClientMessage::Point { stream, x, y },
+                        Some(Command::ContactPresence(code)) => {
+                            if !orbit_network::contact_extension(&conn) { continue; }
+                            // Never disclose a persistent Connect identity to a
+                            // room reached outside the user's selected VPN.
+                            let code = code.filter(|(code, scope)| {
+                                code.address == scope.local && scope.is_vpn()
+                                && matches!(conn.remote_address().ip(), std::net::IpAddr::V4(ip) if scope.allows(ip))
+                            }).map(|(code, _)| code.encode());
+                            ClientMessage::ContactPresence(code)
+                        },
                         Some(Command::AllowPointing(b)) => ClientMessage::AllowPointing(b),
                         Some(Command::Leave) | None => {
                             let _ = write_message(&mut send, &ClientMessage::Leave).await;
@@ -656,10 +682,20 @@ async fn control_reader(
     on_event: EventSink<ViewerEvent>,
     epochs: Arc<Mutex<HashMap<u32, u32>>>,
     uplink: Uplink,
+    contact_remote: Option<std::net::Ipv4Addr>,
 ) -> Option<EndReason> {
     loop {
         match read_message::<HostMessage>(&mut recv).await {
             Ok(HostMessage::Roster(r)) => on_event(ViewerEvent::Roster(r)),
+            Ok(HostMessage::ContactPeers(peers)) => {
+                // At most the room's bounded participant count.
+                if let Some(remote) = contact_remote
+                    && peers.len() <= 9
+                    && peers.iter().all(|p| p.code.len() <= 96)
+                {
+                    on_event(ViewerEvent::ContactPeers { peers, remote });
+                }
+            }
             Ok(HostMessage::StreamStarted { stream, info }) => {
                 {
                     let mut live = lock(&epochs);

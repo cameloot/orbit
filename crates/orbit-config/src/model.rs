@@ -480,6 +480,8 @@ pub struct UiConfig {
     pub tile_names: bool,
     /// The welcome screen was completed (name chosen).
     pub onboarded: bool,
+    /// Revision of the independent brand welcome acknowledged by this user.
+    pub welcome_revision: u8,
     /// Sounds when someone joins, leaves or starts sharing.
     pub sounds: bool,
     pub sound_join: bool,
@@ -521,6 +523,7 @@ impl Default for UiConfig {
             logo_reverse: false,
             tile_names: true,
             onboarded: false,
+            welcome_revision: 0,
             sounds: true,
             sound_join: true,
             sound_leave: true,

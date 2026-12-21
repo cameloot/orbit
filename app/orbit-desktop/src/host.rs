@@ -39,6 +39,13 @@ pub struct Hosting {
     requests: Vec<(u64, String)>,
 }
 
+impl Hosting {
+    pub fn sync_contact_presence(&self, own: Option<orbit_security::ContactCode>) {
+        let scope = orbit_network::connect::PrivateScope::for_adapter(&self.adapter).filter(|s| s.is_vpn());
+        self.room.set_contact_scope(scope, own);
+    }
+}
+
 /// Passing the room to a participant when the host leaves.
 struct Handover {
     /// Candidates still to try, best first.
@@ -309,6 +316,11 @@ pub fn install_room(
     o.set_tiles(ModelRc::from(tiles));
     o.set_stage_grid(false);
     app.mode = Mode::Host(Box::new(h));
+    crate::connect::clear_pairing(app);
+    let own = crate::connect::local_pair_code(app);
+    if let Some(h) = hosting(app) {
+        h.sync_contact_presence(own);
+    }
     crate::connect::availability(app);
     refresh(app);
     app.start_tick();
@@ -345,6 +357,7 @@ fn health(s: &ViewerStat) -> i32 {
 
 /// Pushes the whole host view to the UI.
 pub fn refresh(app: &mut App) {
+    let addable = crate::connect::addable(app);
     let Some(h) = hosting(app) else { return };
     let allow = h.room.presenting_allowed();
     let (locked, single_use, fixed) = h.room.admission_policy();
@@ -365,6 +378,7 @@ pub fn refresh(app: &mut App) {
         is_host: true,
         is_self: true,
         presenting: h.share.live(),
+        contact_addable: false,
         health: -1,
         detail: "".into(),
     }];
@@ -391,19 +405,18 @@ pub fn refresh(app: &mut App) {
             is_host: false,
             is_self: false,
             presenting: p.presenting,
+            contact_addable: addable.contains(&p.id),
             health: stat.map_or(-1, health),
             detail: detail.unwrap_or_default().into(),
         });
     }
     let screens = crate::room::screen_cards(&h.share, &h.stage);
+    app.publish_participants(rows);
     app.orbit_set(|o| {
         o.set_room(status);
         o.set_room_locked(locked);
         o.set_single_use_invite(single_use);
         o.set_room_fixed(fixed);
-        if !crate::app::same(&o.get_participants(), &rows) {
-            o.set_participants(ModelRc::new(VecModel::from(rows)));
-        }
         let idle: Vec<ScreenCard> = screens.iter().filter(|c| !c.watching).cloned().collect();
         if !crate::app::same(&o.get_idle_screens(), &idle) {
             o.set_idle_screens(ModelRc::new(VecModel::from(idle)));
@@ -505,10 +518,18 @@ pub fn tick(app: &mut App) {
 }
 
 fn on_host_event(app: &mut App, e: HostEvent) {
+    // Presence changes must not initialize a video device or touch the media path.
+    if let HostEvent::ContactPeers { room, peers } = e {
+        if hosting(app).is_some_and(|h| h.room.room_id() == room) {
+            crate::connect::room_peers(app, peers);
+        }
+        return;
+    }
     let gpu = app.gpu().ok();
     let sounds = app.sounds();
     let Some(h) = hosting(app) else { return };
     match e {
+        HostEvent::ContactPeers { .. } => unreachable!("handled above"),
         HostEvent::Roster(r) => {
             h.roster = r;
             refresh(app);
@@ -793,12 +814,12 @@ pub fn remove(app: &mut App, id: i32) {
 
 /// Stops one participant's screen sharing (host control).
 pub fn stop_presenter(app: &mut App, id: i32) {
-    if id == 0 {
-        return share::stop(app);
-    }
     let Some(h) = hosting(app) else { return };
     let Ok(id) = u32::try_from(id) else { return };
-    let name = h.roster.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
+    if id == 0 {
+        return;
+    }
+    let Some(name) = h.roster.iter().find(|p| p.id == id && p.presenting).map(|p| p.name.clone()) else { return };
     h.room.stop_presenter(id);
     app.toast(tr!("Compartilhamento de {} encerrado.", name));
 }

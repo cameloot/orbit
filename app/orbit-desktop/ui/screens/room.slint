@@ -16,73 +16,132 @@ component ParticipantRow inherits Rectangle {
     in property <int> health;
     in property <string> detail;
     in property <bool> removable;
+    in property <bool> contact-addable;
+    in property <bool> contact-busy;
+    in property <bool> contact-pending;
     callback remove;
     callback stop-sharing;
+    callback request-contact;
     callback clicked;
-
-    // Hovering the row or one of its buttons keeps the buttons shown; they
-    // are always laid out (only faded), so the row never jumps or flickers.
-    property <bool> hot: touch.has-hover || stop-btn.hovered || remove-btn.hovered;
 
     height: root.detail != "" ? 44px : 38px;
     border-radius: Theme.radius-m;
-    background: root.hot ? Theme.surface-hover : transparent;
-
-    touch := TouchArea {
-        mouse-cursor: root.presenting && !root.is-self ? pointer : default;
-        clicked => { root.clicked(); }
-    }
+    background: name-touch.has-hover || add-btn.hovered || share-btn.hovered || remove-btn.hovered ? Theme.surface-hover : transparent;
 
     HorizontalLayout {
-        padding-left: Theme.space-2;
+        padding-left: Theme.space-1;
         padding-right: Theme.space-1;
-        spacing: Theme.space-3;
+        spacing: Theme.space-1;
 
         VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 26px;
-                height: 26px;
-                border-radius: 13px;
-                background: Theme.avatars[root.hue];
-                Text {
-                    text: root.initial;
-                    color: #ffffff;
-                    font-size: Theme.text-s;
-                    font-weight: 600;
-                }
-                if root.health >= 0: Rectangle {
-                    x: parent.width - 8px;
-                    y: parent.height - 8px;
-                    width: 9px;
-                    height: 9px;
-                    border-radius: 4.5px;
-                    border-width: 2px;
-                    border-color: Theme.surface;
-                    background: root.health == 0 ? Theme.success : root.health == 1 ? Theme.warning : Theme.danger;
-                }
+            visible: root.contact-addable;
+            width: self.visible ? 24px : 0px;
+            add-btn := IconButton {
+                size: 24px;
+                icon: Icons.plus;
+                icon-size: 15px;
+                icon-color: Theme.accent-text;
+                enabled: !root.contact-busy;
+                tooltip: root.contact-pending ? @tr("Solicitação enviada") : @tr("Solicitar contato");
+                clicked => { root.request-contact(); }
             }
         }
-        VerticalLayout {
-            alignment: center;
+        // Only the name/avatar area handles watching and right clicks.
+        // It never overlaps, hides or moves any action button on hover.
+        name-area := Rectangle {
             horizontal-stretch: 1;
-            spacing: 1px;
-            Text {
-                text: root.name;
-                color: Theme.text;
-                font-size: Theme.text-m;
-                overflow: elide;
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: Theme.avatars[root.hue];
+                        Text {
+                            text: root.initial;
+                            color: #ffffff;
+                            font-size: Theme.text-s;
+                            font-weight: 600;
+                        }
+                        if root.health >= 0: Rectangle {
+                            x: parent.width - 8px;
+                            y: parent.height - 8px;
+                            width: 9px;
+                            height: 9px;
+                            border-radius: 4.5px;
+                            border-width: 2px;
+                            border-color: Theme.surface;
+                            background: root.health == 0 ? Theme.success : root.health == 1 ? Theme.warning : Theme.danger;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+                    Text {
+                        text: root.name;
+                        color: Theme.text;
+                        font-size: Theme.text-m;
+                        overflow: elide;
+                    }
+                    if root.detail != "": Text {
+                        text: root.detail;
+                        color: Theme.text-faint;
+                        font-size: Theme.text-xs;
+                        overflow: elide;
+                    }
+                }
             }
-            if root.detail != "": Text {
-                text: root.detail;
-                color: Theme.text-faint;
-                font-size: Theme.text-xs;
-                overflow: elide;
+            name-touch := TouchArea {
+                mouse-cursor: root.presenting && !root.is-self ? pointer : default;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && root.contact-addable && !root.contact-busy) {
+                        contact-menu.show();
+                    }
+                }
+                clicked => { root.clicked(); }
+            }
+            contact-menu := PopupWindow {
+                x: 0px;
+                y: name-area.height;
+                width: 174px;
+                height: Theme.control-height + 8px;
+                close-policy: close-on-click-outside;
+                Rectangle {
+                    background: Theme.surface-raised;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+                    VerticalLayout {
+                        padding: 4px;
+                        Button {
+                            text: @tr("Solicitar contato");
+                            icon: Icons.plus;
+                            enabled: root.contact-addable && !root.contact-busy;
+                            kind: ButtonKind.ghost;
+                            clicked => { root.request-contact(); contact-menu.close(); }
+                        }
+                    }
+                }
             }
         }
-        if root.presenting: VerticalLayout {
-            alignment: center;
-            Icon {
+        Rectangle {
+            visible: root.presenting;
+            width: self.visible ? 26px : 0px;
+            share-btn := IconButton {
+                icon: Icons.share-screen;
+                tooltip: @tr("Parar o compartilhamento desta pessoa");
+                icon-color: Theme.danger;
+                size: 26px;
+                icon-size: 15px;
+                visible: root.removable;
+                enabled: root.removable && root.presenting;
+                clicked => { root.stop-sharing(); }
+            }
+            if !root.removable: Icon {
                 source: Icons.share-screen;
                 color: Theme.danger;
                 size: 15px;
@@ -105,26 +164,12 @@ component ParticipantRow inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            visible: root.removable && root.presenting;
-            width: self.visible ? 26px : 0px;
-            stop-btn := IconButton {
-                icon: Icons.stop;
-                tooltip: @tr("Parar o compartilhamento desta pessoa");
-                icon-color: Theme.danger;
-                size: 26px;
-                opacity: root.hot ? 1 : 0;
-                clicked => { root.stop-sharing(); }
-            }
-        }
-        VerticalLayout {
-            alignment: center;
             visible: root.removable;
             width: self.visible ? 26px : 0px;
             remove-btn := IconButton {
                 icon: Icons.close;
                 tooltip: @tr("Remover da sala");
                 size: 26px;
-                opacity: root.hot ? 1 : 0;
                 clicked => { root.remove(); }
             }
         }
@@ -1299,11 +1344,14 @@ export component RoomScreen inherits Rectangle {
         key-pressed(event) => {
             if (event.text == Key.Escape) {
                 if (event.repeat) { return accept; }
-                if (Orbit.confirm-open || Orbit.region-open || Orbit.help-open || Orbit.connect-panel || Orbit.connect-incoming) {
+                if (Orbit.confirm-open || Orbit.region-open || Orbit.help-open || Orbit.connect-panel || Orbit.connect-incoming || Orbit.contact-request-incoming || Orbit.brand-intro) {
                     return reject;
                 }
                 Orbit.room-escape();
                 return accept;
+            }
+            if (Orbit.confirm-open || Orbit.region-open || Orbit.help-open || Orbit.connect-panel || Orbit.connect-incoming || Orbit.contact-request-incoming || Orbit.brand-intro || Orbit.stream-settings-open) {
+                return reject;
             }
             if (event.text == Key.UpArrow) {
                 Orbit.volume = min(1.0, Orbit.volume + 0.05);
@@ -1544,6 +1592,10 @@ export component RoomScreen inherits Rectangle {
                                 health: p.health;
                                 detail: p.detail;
                                 removable: Orbit.room.is-host && !p.is-self;
+                                contact-addable: p.contact-addable;
+                                contact-busy: Orbit.contact-request-busy;
+                                contact-pending: Orbit.contact-request-id == p.id;
+                                request-contact => { Orbit.request-contact(p.id); }
                                 remove => { Orbit.remove-participant(p.id); }
                                 stop-sharing => { Orbit.stop-presenter(p.id); }
                                 clicked => {

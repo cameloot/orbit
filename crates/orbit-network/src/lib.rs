@@ -26,6 +26,15 @@ pub use framing::{
     read_message, read_video_frame_tracked, restamp_audio_datagram, write_message, write_video_frame,
 };
 pub use protocol::{
-    ClientMessage, CloseCode, HostMessage, MAX_CONTROL_MESSAGE, MAX_INVITE_LEN, MAX_STREAMS, MAX_SUBSCRIPTIONS,
-    MAX_VIDEO_FRAME, PROTOCOL_VERSION, PeerInfo, RejectReason, Subscription, ViewerReport, stream_info_valid,
+    ClientMessage, CloseCode, ContactPeer, HostMessage, MAX_CONTROL_MESSAGE, MAX_INVITE_LEN, MAX_STREAMS,
+    MAX_SUBSCRIPTIONS, MAX_VIDEO_FRAME, PROTOCOL_VERSION, PeerInfo, RejectReason, Subscription, ViewerReport,
+    stream_info_valid,
 };
+
+/// ALPN extension is negotiated by TLS, not guessed from a nickname or
+/// protocol payload. Older Orbit versions keep the original orbit/1 ALPN.
+pub fn contact_extension(conn: &quinn::Connection) -> bool {
+    conn.handshake_data()
+        .and_then(|data| data.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
+        .is_some_and(|data| data.protocol.as_deref() == Some(orbit_security::CONTACT_ALPN))
+}
