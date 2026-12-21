@@ -14,6 +14,8 @@ mod text;
 #[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
+mod connect;
+#[cfg(windows)]
 mod devmode;
 #[cfg(windows)]
 mod favorites;

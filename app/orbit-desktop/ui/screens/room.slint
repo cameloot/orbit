@@ -240,6 +240,12 @@ component InviteCard inherits VerticalLayout {
             clicked => { Orbit.regenerate-invite(); }
         }
     }
+    Button {
+        text: @tr("Convidar contatos");
+        icon: Icons.user;
+        kind: ButtonKind.secondary;
+        clicked => { Orbit.connect-open-panel(); }
+    }
     Text {
         text: @tr("Envie por mensagem privada. Quem tiver o convite pode entrar até ele expirar; “Novo” invalida o anterior.");
         color: Theme.text-faint;
@@ -1261,6 +1267,8 @@ component ScreenRow inherits Rectangle {
 
 export component RoomScreen inherits Rectangle {
     public function grab-focus() { keys.focus(); }
+    property <bool> sheet-open: Orbit.stream-settings-open;
+    changed sheet-open => { if (!self.sheet-open) { keys.focus(); } }
 
     property <bool> controls-shown: true;
     // Pointer over the floating controls: they stay up.
@@ -1284,9 +1292,10 @@ export component RoomScreen inherits Rectangle {
     keys := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape) {
-                if (Orbit.stream-settings-open) { Orbit.stream-settings-open = false; return accept; }
-                if (Orbit.fullscreen) { Orbit.toggle-fullscreen(); return accept; }
-                if (Orbit.compact) { Orbit.toggle-compact(); return accept; }
+                if (event.repeat) { return accept; }
+                if (Orbit.confirm-open || Orbit.region-open || Orbit.help-open || Orbit.connect-panel || Orbit.connect-incoming) {
+                    return reject;
+                }
                 Orbit.room-escape();
                 return accept;
             }

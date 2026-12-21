@@ -46,6 +46,12 @@ pub(crate) fn interface_v6(local: std::net::Ipv6Addr) -> Option<u32> {
     platform::interface_v6(local)
 }
 
+/// Current IPv4 prefix of the exact approved interface, not inferred from
+/// a public IP or assumed to be /24.
+pub(crate) fn prefix_v4(local: Ipv4Addr, adapter_name: &str) -> Option<u8> {
+    platform::prefix(local, adapter_name)
+}
+
 pub fn list_adapters() -> Vec<NetAdapter> {
     let mut v = platform::list();
     v.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.name.cmp(&b.name)));
@@ -62,6 +68,37 @@ mod platform {
     };
     use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
     use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6, SOCKADDR_IN, SOCKADDR_IN6};
+
+    pub fn prefix(local: Ipv4Addr, adapter_name: &str) -> Option<u8> {
+        with_adapters(AF_INET.0, Default::default(), |mut head| {
+            // SAFETY: walk the Windows-owned linked list inside with_adapters.
+            #[allow(unsafe_code)]
+            unsafe {
+                while let Some(adapter) = head.as_ref() {
+                    let name = adapter.FriendlyName.to_string().unwrap_or_default();
+                    let description = adapter.Description.to_string().unwrap_or_default();
+                    let named_vpn =
+                        VPN_MARKERS.iter().any(|m| format!("{name} {description}").to_lowercase().contains(m));
+                    if adapter.OperStatus == IfOperStatusUp && name == adapter_name && (local.is_private() || named_vpn)
+                    {
+                        let mut unicast = adapter.FirstUnicastAddress;
+                        while let Some(addr) = unicast.as_ref() {
+                            let sa = addr.Address.lpSockaddr;
+                            if !sa.is_null() && (*sa).sa_family == AF_INET {
+                                let sin = &*sa.cast::<SOCKADDR_IN>();
+                                if Ipv4Addr::from(u32::from_be(sin.sin_addr.S_un.S_addr)) == local {
+                                    return Some(addr.OnLinkPrefixLength);
+                                }
+                            }
+                            unicast = addr.Next;
+                        }
+                    }
+                    head = adapter.Next;
+                }
+            }
+            None
+        })
+    }
 
     pub fn interface_v6(local: std::net::Ipv6Addr) -> Option<u32> {
         with_adapters(AF_INET6.0, Default::default(), |mut head| {
@@ -220,6 +257,10 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     use super::*;
+
+    pub fn prefix(_local: Ipv4Addr, _adapter_name: &str) -> Option<u8> {
+        None
+    }
 
     pub fn gateway(_local: Ipv4Addr) -> Option<Ipv4Addr> {
         None

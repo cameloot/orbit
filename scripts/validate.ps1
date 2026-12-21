@@ -1,4 +1,6 @@
-﻿param(
+# Run from any directory on Windows with the Rust toolchain and MSVC installed.
+# Formatting is opt-in; by default this script only checks/builds the project.
+param(
     [switch]$Format,
     [switch]$SkipRelease
 )
@@ -9,9 +11,11 @@ Set-Location (Join-Path $PSScriptRoot '..')
 function Invoke-Cargo {
     param([string[]]$CargoArgs)
     & cargo @CargoArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cargo failed (exit code $LASTEXITCODE)"
-    }
+    if ($LASTEXITCODE -ne 0) { throw "Cargo failed (exit code $LASTEXITCODE)" }
+}
+
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    throw 'Cargo was not found. Install the Rust toolchain and Windows MSVC build tools first.'
 }
 
 if ($Format) {

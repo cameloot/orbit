@@ -85,7 +85,7 @@ export component HelpDialog inherits Rectangle {
     }
     keys := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.Escape || e.text == Key.F1) { Orbit.help-open = false; return accept; }
+            if (e.text == Key.Escape || e.text == Key.F1) { if (!e.repeat) { Orbit.help-open = false; } return accept; }
             return reject;
         }
     }

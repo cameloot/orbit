@@ -94,6 +94,8 @@ pub struct App {
     pub config: AppConfig,
     pub lists: Lists,
     pub mode: Mode,
+    #[cfg(windows)]
+    pub(crate) connect: crate::connect::State,
     fullscreen: bool,
     toast_timer: slint::Timer,
     tick_timer: slint::Timer,
@@ -340,6 +342,12 @@ impl App {
         // Replacing the mode drops the old one: pipelines, sessions and the
         // room shut down in their Drop impls.
         self.mode = Mode::Idle;
+        #[cfg(windows)]
+        {
+            crate::connect::clear_edit(self);
+            crate::connect::close_panel(self);
+            crate::connect::availability(self);
+        }
         self.tick_timer.stop();
         // The room's router mapping was just removed with it.
         self.config.network.upnp_leftover = None;
@@ -375,6 +383,8 @@ impl App {
     /// Room started: once-a-second housekeeping, and 1 ms timer resolution
     /// for the room's lifetime.
     pub fn start_tick(&self) {
+        #[cfg(windows)]
+        crate::connect::availability(self);
         #[cfg(windows)]
         crate::system::precise_timers(true);
         self.tick_timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), || {
@@ -529,7 +539,7 @@ impl App {
 
     // ------------------------------------------------------------ screens
 
-    fn navigate(&mut self, screen: Screen) {
+    pub(crate) fn navigate(&mut self, screen: Screen) {
         let ui = self.ui();
         let o = ui.global::<Orbit>();
         // Leaving the join screen while still connecting cancels that attempt.
@@ -537,6 +547,10 @@ impl App {
         if screen != Screen::Room && matches!(&self.mode, Mode::Viewer(v) if !v.has_joined()) {
             self.mode = Mode::Idle;
             o.set_join_busy(false);
+        }
+        #[cfg(windows)]
+        if o.get_screen() == Screen::Settings && screen != Screen::Settings {
+            crate::connect::clear_edit(self);
         }
         match screen {
             Screen::CreateRoom => {
@@ -592,11 +606,17 @@ impl App {
                 self.refresh_firewall();
                 #[cfg(windows)]
                 o.set_mpo_off(crate::system::mpo_off());
+                #[cfg(windows)]
+                if matches!(o.get_settings_page(), 10 | 11) {
+                    crate::connect::open_settings(self);
+                }
             }
             Screen::Home => self.publish_profile(),
             Screen::Welcome | Screen::Room => {}
         }
         o.set_screen(screen);
+        #[cfg(windows)]
+        crate::connect::availability(self);
     }
 
     /// Re-enumerates capture sources and fills their thumbnails in the background.
@@ -825,6 +845,8 @@ impl App {
                 };
                 match store.save(&c) {
                     Ok(()) => {
+                        #[cfg(windows)]
+                        let previous_port = self.config.network.port;
                         self.config = c;
                         o.set_room_latency(
                             orbit_config::LatencyMode::ALL
@@ -846,6 +868,9 @@ impl App {
                             crate::share::apply_pointing(self);
                             crate::devmode::apply(self);
                             crate::room::refresh(self);
+                            if self.config.connect.enabled && previous_port != self.config.network.port {
+                                crate::connect::refresh(self);
+                            }
                         }
                         o.set_settings_error(SharedString::new());
                         o.set_settings_status(tr!("Configurações salvas.").into());
@@ -888,7 +913,11 @@ fn clipboard_invite() -> Option<String> {
 
 /// Once the window exists: its chrome, maximized state and interface zoom.
 pub fn after_show() {
-    with_app(|app| app.style_window());
+    with_app(|app| {
+        app.style_window();
+        #[cfg(windows)]
+        crate::connect::show(app);
+    });
 }
 
 pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
@@ -932,6 +961,8 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
             config,
             lists: Lists::default(),
             mode: Mode::Idle,
+            #[cfg(windows)]
+            connect: crate::connect::State::default(),
             fullscreen: false,
             toast_timer: slint::Timer::default(),
             tick_timer: slint::Timer::default(),
@@ -1036,6 +1067,7 @@ impl App {
                     tr!("A sala segue rodando. Clique no ícone perto do relógio para voltar."),
                 );
             }
+            crate::connect::hide(self);
             return CloseAction::Tray;
         }
         #[cfg(windows)]
@@ -1058,6 +1090,8 @@ impl App {
             ui.window().set_minimized(false);
         }
         self.style_window();
+        #[cfg(windows)]
+        crate::connect::show(self);
     }
 
     /// First time the window exists (it may start hidden in the tray): the
@@ -1693,6 +1727,8 @@ pub fn shutdown() {
                 Some(orbit_config::WindowState { width: size.width, height: size.height, maximized: w.is_maximized() });
         }
         app.go_home();
+        #[cfg(windows)]
+        crate::connect::hide(app);
     });
     // Give the router a moment to drop the room's port mapping.
     orbit_network::internet::wait_cleanups(Duration::from_millis(1_500));
@@ -1713,6 +1749,24 @@ macro_rules! on {
 
 fn wire(o: &Orbit<'_>) {
     on!(o, on_navigate, |app, screen| app.navigate(screen));
+    on!(o, on_home_settings, |app, page| {
+        app.navigate(Screen::Settings);
+        app.orbit_set(|o| o.set_settings_page(page));
+    });
+    on!(o, on_quick_adjust, |app| {
+        app.navigate(Screen::CreateRoom);
+        #[cfg(windows)]
+        if let Some(key) = app.config.last_room.as_ref().map(|l| l.source_key.clone())
+            && let Some((index, item)) = app.lists.sources.iter().enumerate().find(|(_, s)| s.key == key)
+        {
+            let monitor = matches!(item.id, orbit_capture::SourceId::Monitor(_));
+            app.orbit_set(|o| {
+                o.set_create_source(index as i32);
+                o.set_source_tab(if monitor { 0 } else { 1 });
+            });
+            crate::region::source_changed(app);
+        }
+    });
     on!(o, on_dismiss_banner, |app| app.banner("", false));
     on!(o, on_refresh_sources, |app| {
         let ui = app.ui();
@@ -1899,6 +1953,21 @@ fn wire(o: &Orbit<'_>) {
 
     #[cfg(windows)]
     {
+        on!(o, on_connect_intro_answer, |app, enable| crate::connect::intro(app, enable));
+        on!(o, on_connect_enable, |app, enabled| crate::connect::enable(app, enabled));
+        on!(o, on_connect_refresh, |app| crate::connect::refresh(app));
+        on!(o, on_connect_open_settings, |app| crate::connect::open_settings(app));
+        on!(o, on_connect_edit, |app, index| crate::connect::edit(app, index));
+        on!(o, on_connect_clear_edit, |app| crate::connect::clear_edit(app));
+        on!(o, on_connect_paste, |app| crate::connect::paste(app));
+        on!(o, on_connect_select_adapter, |app, index| crate::connect::select_adapter(app, index));
+        on!(o, on_connect_copy_code, |app| crate::connect::copy_code(app));
+        on!(o, on_connect_add, |app| crate::connect::add(app));
+        on!(o, on_connect_remove, |app, index| crate::connect::remove(app, index));
+        on!(o, on_connect_open_panel, |app| crate::connect::open_panel(app));
+        on!(o, on_connect_close_panel, |app| crate::connect::close_panel(app));
+        on!(o, on_connect_send, |app, index| crate::connect::invite(app, index));
+        on!(o, on_connect_answer, |app, accept| crate::connect::answer(app, accept));
         on!(o, on_create_room, |app| crate::host::create(app));
         on!(o, on_regenerate_invite, |app| crate::host::regenerate_invite(app));
         on!(o, on_save_favorite_room, |app| crate::favorites::save(app));
@@ -1926,7 +1995,21 @@ fn wire(o: &Orbit<'_>) {
         on!(o, on_tile_mute, |app, id| crate::stage::tile_mute(app, id));
         on!(o, on_zoom_tile, |app, id| crate::stage::zoom_tile(app, id));
         on!(o, on_watch_all, |app| crate::stage::watch_all(app));
-        on!(o, on_room_escape, |app| crate::stage::escape(app));
+        on!(o, on_room_escape, |app| {
+            let ui = app.ui();
+            let orbit = ui.global::<Orbit>();
+            // Both the room FocusScope and the window fallback use this
+            // same priority, so the focused control cannot change ESC.
+            if orbit.get_stream_settings_open() {
+                orbit.set_stream_settings_open(false);
+            } else if app.fullscreen {
+                app.set_fullscreen(false);
+            } else if app.compact {
+                app.set_compact(false);
+            } else {
+                crate::stage::escape(app);
+            }
+        });
         on!(o, on_focus_tile, |app, id| crate::stage::focus_tile(app, id));
         on!(o, on_set_layout, |app, grid| crate::stage::set_layout(app, grid));
         on!(o, on_stop_presenter, |app, id| crate::host::stop_presenter(app, id));

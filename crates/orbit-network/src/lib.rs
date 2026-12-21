@@ -13,6 +13,7 @@
 //! participants subscribed to that screen.
 
 mod adapters;
+pub mod connect;
 mod endpoint;
 mod framing;
 pub mod internet;

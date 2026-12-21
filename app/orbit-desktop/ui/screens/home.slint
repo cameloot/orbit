@@ -99,8 +99,8 @@ component ChoiceCard inherits Rectangle {
     in property <bool> emphasized;
     callback clicked;
 
-    height: 148px;
-    border-radius: Theme.radius-l;
+    height: 82px;
+    border-radius: Theme.radius-m;
     background: touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : Theme.surface;
     border-width: 1px;
     border-color: touch.has-hover ? (root.emphasized ? Theme.accent : Theme.border-strong) : Theme.border;
@@ -108,45 +108,30 @@ component ChoiceCard inherits Rectangle {
     accessible-role: button;
     accessible-label: title;
 
-    VerticalLayout {
-        padding: Theme.space-5;
-        spacing: Theme.space-2;
-        alignment: start;
-        HorizontalLayout {
-            alignment: start;
+    HorizontalLayout {
+        padding-left: Theme.space-4;
+        padding-right: Theme.space-4;
+        spacing: Theme.space-3;
+        VerticalLayout {
+            alignment: center;
             Rectangle {
-                width: 42px;
-                height: 42px;
-                border-radius: 21px;
-                background: root.emphasized ? Theme.accent : Theme.surface-raised;
-                border-width: root.emphasized ? 0px : 1px;
-                border-color: Theme.border-strong;
-                Icon {
-                    source: root.icon;
-                    color: root.emphasized ? Theme.on-accent : Theme.text;
-                    size: 19px;
-                }
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                border-width: root.emphasized ? 2px : 1px;
+                border-color: root.emphasized ? Theme.accent : Theme.border-strong;
+                Icon { source: root.icon; color: root.emphasized ? Theme.accent : Theme.text-muted; size: 21px; }
             }
         }
-        Rectangle { height: Theme.space-1; }
-        Text {
-            text: root.title;
-            color: Theme.text;
-            font-size: Theme.text-l;
-            font-weight: 600;
-        }
-        Text {
-            text: root.description;
-            color: Theme.text-muted;
-            font-size: Theme.text-s;
-            wrap: word-wrap;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text { text: root.title; color: Theme.text; font-size: Theme.text-l; font-weight: 600; overflow: elide; }
+            Text { text: root.description; color: Theme.text-muted; font-size: Theme.text-s; wrap: word-wrap; }
         }
     }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 component ActionRow inherits Rectangle {
@@ -155,6 +140,7 @@ component ActionRow inherits Rectangle {
     in property <string> description;
     in property <bool> emphasized;
     callback clicked;
+    callback adjust;
 
     height: 76px;
     border-radius: Theme.radius-m;
@@ -205,15 +191,20 @@ component ActionRow inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            Icon {
-                source: Icons.chevron-right;
-                color: touch.has-hover ? Theme.text-muted : Theme.text-faint;
-                size: 16px;
-            }
+            IconButton { icon: Icons.sliders; tooltip: @tr("Ajustar antes de transmitir"); size: 34px; clicked => { root.adjust(); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 1px; height: 38px; background: Theme.border; }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.chevron-right; tooltip: @tr("Transmitir de novo"); size: 32px; clicked => { root.clicked(); } }
         }
     }
 
     touch := TouchArea {
+        x: 0px; y: 0px; width: max(0px, root.width - 122px); height: root.height;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -240,7 +231,7 @@ export component HomeScreen inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 VerticalLayout {
-                    width: min(560px, root.width - 2 * Theme.space-6);
+                    width: min(760px, root.width - 2 * Theme.space-6);
                     spacing: Theme.space-6;
 
                     VerticalLayout {
@@ -343,6 +334,7 @@ export component HomeScreen inherits Rectangle {
                             description: Orbit.quick-room-summary;
                             emphasized: true;
                             clicked => { Orbit.quick-room(); }
+                            adjust => { Orbit.quick-adjust(); }
                         }
                         HorizontalLayout {
                             spacing: Theme.space-3;
@@ -350,7 +342,7 @@ export component HomeScreen inherits Rectangle {
                                 horizontal-stretch: 1;
                                 icon: Icons.plus;
                                 title: @tr("Criar sala");
-                                description: @tr("Escolha o que compartilhar e envie o convite.");
+                                description: @tr("Escolha o que compartilhar.");
                                 emphasized: true;
                                 clicked => { Orbit.navigate(Screen.create-room); }
                             }
@@ -358,7 +350,7 @@ export component HomeScreen inherits Rectangle {
                                 horizontal-stretch: 1;
                                 icon: Icons.enter;
                                 title: @tr("Entrar em sala");
-                                description: @tr("Cole o convite que você recebeu.");
+                                description: @tr("Cole o convite que recebeu.");
                                 clicked => { Orbit.navigate(Screen.join-room); }
                             }
                         }
@@ -392,10 +384,22 @@ export component HomeScreen inherits Rectangle {
                     }
                     HorizontalLayout {
                         alignment: center;
+                        spacing: Theme.space-3;
+                        IconButton {
+                            icon: Icons.network;
+                            size: 34px;
+                            tooltip: @tr("Diagnóstico de conexão");
+                            clicked => { Orbit.home-settings(8); }
+                        }
+                        IconButton {
+                            icon: Icons.theme;
+                            size: 34px;
+                            tooltip: @tr("Aparência");
+                            clicked => { Orbit.home-settings(5); }
+                        }
                         IconButton {
                             icon: Icons.gear;
-                            size: 44px;
-                            icon-size: 24px;
+                            size: 34px;
                             tooltip: @tr("Configurações");
                             clicked => { Orbit.navigate(Screen.settings); }
                         }

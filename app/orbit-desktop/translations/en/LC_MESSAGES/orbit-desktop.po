@@ -2201,3 +2201,279 @@ msgstr "Light"
 
 msgid "A tela inteira pode incluir notificações. Para mais privacidade, escolha uma janela ou ative Não incomodar."
 msgstr "An entire screen may include notifications. For more privacy, choose a window or turn on Do not disturb."
+
+msgid "A sala deve usar a mesma rede autorizada no Orbit Connect."
+msgstr "The room must use the same network approved in Orbit Connect."
+
+msgid "Ajustar antes de transmitir"
+msgstr "Adjust before sharing"
+
+msgid "Ative Orbit Connect em Configurações › Contatos."
+msgstr "Enable Orbit Connect in Settings › Contacts."
+
+msgid "Atualizar redes"
+msgstr "Refresh networks"
+
+msgid "Buscar contatos de novo"
+msgstr "Find contacts again"
+
+msgid "CONTATOS AUTORIZADOS"
+msgstr "AUTHORIZED CONTACTS"
+
+msgid "Cada pessoa cadastra o código completo da outra em Contatos."
+msgstr "Each person saves the other's complete code in Contacts."
+
+msgid "Cadastre apenas pessoas conhecidas. As duas precisam cadastrar o código completo uma da outra. Se o endereço mudar, atualize o código do contato."
+msgstr "Only add people you know. Both must save each other's complete code. Update the contact code if the address changes."
+
+msgid "Cadastre um contato com o código completo."
+msgstr "Add a contact using their complete code."
+
+msgid "Cole o convite que recebeu."
+msgstr "Paste the invite you received."
+
+msgid "Cole o código completo do contato, não apenas o ID curto."
+msgstr "Paste the complete contact code, not just the short ID."
+
+msgid "Configurar agora"
+msgstr "Set up now"
+
+msgid "Contato autorizado na rede privada. Você só entra se aceitar. O convite expira em 60 segundos."
+msgstr "Authorized contact on the private network. You only join if you accept. This prompt expires in 60 seconds."
+
+msgid "Contatos"
+msgstr "Contacts"
+
+msgid "Convidar"
+msgstr "Invite"
+
+msgid "Convidar contatos"
+msgstr "Invite contacts"
+
+msgid "Convide pessoas que você conhece, sem contas e sem servidor do Orbit."
+msgstr "Invite people you know, without accounts or an Orbit server."
+
+msgid "Convite do Orbit Connect"
+msgstr "Orbit Connect invitation"
+
+msgid "Convite enviado. Aguarde a pessoa aceitar."
+msgstr "Invite sent. Wait for the person to accept."
+
+msgid "Convites diretos"
+msgstr "Direct invites"
+
+msgid "Convites privados"
+msgstr "Private invites"
+
+msgid "Copiar código completo"
+msgstr "Copy complete code"
+
+msgid "Código de contato copiado."
+msgstr "Contact code copied."
+
+msgid "Código do contato"
+msgstr "Contact code"
+
+msgid "Diagnóstico de conexão"
+msgstr "Connection diagnostics"
+
+msgid "Disponível"
+msgstr "Available"
+
+msgid "Escolha a rede e cadastre contatos nas configurações."
+msgstr "Choose a network and add contacts in Settings."
+
+msgid "Escolha sua rede privada ou local."
+msgstr "Choose your private or local network."
+
+msgid "Escolham a mesma LAN ou VPN. A descoberta só acontece ao abrir Convidar contatos."
+msgstr "Choose the same LAN or VPN. Discovery runs only when you open Invite contacts."
+
+msgid "Identidades verificadas, conexão criptografada e aceite manual. Com o Orbit fechado, nada fica ativo."
+msgstr "Verified identities, encrypted connections and manual acceptance. Nothing stays active when Orbit is closed."
+
+msgid "Mesma rede"
+msgstr "Same network"
+
+msgid "Nenhum contato cadastrado."
+msgstr "No contacts saved."
+
+msgid "Nenhum contato disponível na rede selecionada."
+msgstr "No contacts available on the selected network."
+
+msgid "Nenhum contato está na rede selecionada. Atualize o código se o endereço mudou."
+msgstr "No contacts are on the selected network. Update their code if the address changed."
+
+msgid "Nenhuma rede local ou VPN compatível disponível."
+msgstr "No compatible local network or VPN available."
+
+msgid "Nome"
+msgstr "Name"
+
+msgid "Nome do contato"
+msgstr "Contact name"
+
+msgid "Não foi possível abrir Orbit Connect nesta rede. Verifique o firewall e a porta UDP 47896."
+msgstr "Could not open Orbit Connect on this network. Check the firewall and UDP port 47896."
+
+msgid "Não foi possível abrir a identidade protegida do Orbit Connect."
+msgstr "Could not open the protected Orbit Connect identity."
+
+msgid "Não foi possível salvar os contatos protegidos."
+msgstr "Could not save protected contacts."
+
+msgid "O ID permanente é uma referência curta. O código completo contém a identidade e o endereço privado escolhido. Compartilhe por um meio confiável."
+msgstr "The permanent ID is a short reference. The full code contains the identity and selected private address. Share using a trusted channel."
+
+msgid "O contato não está mais disponível. Tente novamente."
+msgstr "The contact is no longer available. Try again."
+
+msgid "ORBIT CONNECT"
+msgstr "ORBIT CONNECT"
+
+msgid "Orbit Connect desativado."
+msgstr "Orbit Connect disabled."
+
+msgid "Procurando contatos autorizados…"
+msgstr "Finding authorized contacts…"
+
+msgid "Pronto para convites na rede selecionada."
+msgstr "Ready for invites on the selected network."
+
+msgid "REDE AUTORIZADA"
+msgstr "APPROVED NETWORK"
+
+msgid "Remover contato"
+msgstr "Remove contact"
+
+msgid "SEU ORBIT ID"
+msgstr "YOUR ORBIT ID"
+
+msgid "Salvar contato"
+msgstr "Save contact"
+
+msgid "Selecione uma LAN privada ou uma VPN. Orbit Connect nunca abre portas no roteador nem procura pessoas na internet."
+msgstr "Select a private LAN or VPN. Orbit Connect never opens router ports or searches for people on the internet."
+
+msgid "Sem descoberta pela internet. Os convites tradicionais continuam disponíveis."
+msgstr "No internet discovery. Traditional invites remain available."
+
+msgid "Seus amigos. Na mesma órbita."
+msgstr "Your friends. In the same orbit."
+
+msgid "Somente contatos mútuos na rede escolhida. Nada roda com a janela fechada."
+msgstr "Mutual contacts only on the selected network. Nothing runs with the window closed."
+
+msgid "Troquem seus IDs"
+msgstr "Exchange IDs"
+
+msgid "Use um nome de até 32 caracteres."
+msgstr "Use a name of up to 32 characters."
+
+msgid "Ver apresentação"
+msgstr "View introduction"
+
+msgid "Você não pode cadastrar seu próprio ID."
+msgstr "You cannot add your own ID."
+
+msgid "Você pode cadastrar até 32 contatos."
+msgstr "You can add up to 32 contacts."
+
+msgid "Você recebeu um convite de um contato autorizado."
+msgstr "You received an invite from an authorized contact."
+
+msgid "{} convidou você para uma sala."
+msgstr "{} invited you to a room."
+
+msgid "A porta de vídeo escolhida coincide com a do Orbit Connect. A sala tem prioridade."
+msgstr "The selected video port overlaps the Orbit Connect port. The room takes priority."
+
+msgid "A identidade é verificada dos dois lados. Convites criptografados, sem entrada automática e sem descoberta pública."
+msgstr "Both identities are verified. Invitations are encrypted, with no automatic joining or public discovery."
+
+msgid "A área de transferência não contém um código completo válido."
+msgstr "The clipboard does not contain a valid complete code."
+
+msgid "ADICIONAR CONTATO"
+msgstr "ADD CONTACT"
+
+msgid "Ativar animação"
+msgstr "Enable animation"
+
+msgid "Ative Orbit Connect em Configurações › Orbit Connect › ID."
+msgstr "Enable Orbit Connect in Settings › Orbit Connect › ID."
+
+msgid "Cadastre pessoas conhecidas. As duas precisam salvar o código completo uma da outra para trocar convites."
+msgstr "Add people you know. Both must save each other's complete code to exchange invitations."
+
+msgid "Colar código"
+msgstr "Paste code"
+
+msgid "Compartilhe sua tela com quem importa. Agora, seus convites encontram o caminho até eles."
+msgstr "Share your screen with the people who matter. Now your invitations can find their way to them."
+
+msgid "Contato removido."
+msgstr "Contact removed."
+
+msgid "Contato salvo."
+msgstr "Contact saved."
+
+msgid "EDITAR CONTATO"
+msgstr "EDIT CONTACT"
+
+msgid "Editar contato"
+msgstr "Edit contact"
+
+msgid "Em Configurações › Orbit Connect, copie seu código completo. Cada pessoa salva o código da outra em Contatos."
+msgstr "Copy your complete code in Settings › Orbit Connect. Each person saves the other's code in Contacts."
+
+msgid "Escolha uma rede para liberar a cópia do código."
+msgstr "Choose a network to enable copying your code."
+
+msgid "Escolham a mesma rede local ou VPN, como Radmin. Abra uma sala e use Convidar contatos para ver quem está disponível."
+msgstr "Choose the same local network or VPN, such as Radmin. Open a room and use Invite contacts to see who is available."
+
+msgid "Este código pertence a outro ID. Adicione um novo contato."
+msgstr "This code belongs to a different ID. Add a new contact instead."
+
+msgid "Mostrar ID"
+msgstr "Show ID"
+
+msgid "Mostrar código"
+msgstr "Show code"
+
+msgid "Na mesma órbita"
+msgstr "In the same orbit"
+
+msgid "Não foi possível copiar o código."
+msgstr "Could not copy the code."
+
+msgid "O ID curto identifica você. Para adicionar um contato, troque o código completo por um meio confiável. Ele inclui o endereço da rede escolhida."
+msgstr "Your short ID identifies you. To add a contact, exchange complete codes through a trusted channel. The code includes your selected network address."
+
+msgid "Ocultar ID"
+msgstr "Hide ID"
+
+msgid "Ocultar código"
+msgstr "Hide code"
+
+msgid "Pausar animação"
+msgstr "Pause animation"
+
+msgid "Se o endereço da pessoa mudar, atualize seu código aqui. O ID permanece o mesmo."
+msgstr "If this person's address changes, update their code here. The ID stays the same."
+
+msgid "Sem contas, sem servidor do Orbit. Funciona apenas com o aplicativo aberto, na rede escolhida. Os links de convite continuam disponíveis."
+msgstr "No accounts and no Orbit server. It works only while the app is open on your selected network. Invite links are still available."
+
+msgid "Sua tela está disponível para os participantes. Você pode abrir a prévia."
+msgstr "Your screen is available to participants. You can open the preview."
+
+msgid "Só quem você autoriza"
+msgstr "Only people you authorize"
+
+msgid "Troquem seus códigos"
+msgstr "Exchange your codes"
+
+msgid "Você está compartilhando"
+msgstr "You're sharing your screen"

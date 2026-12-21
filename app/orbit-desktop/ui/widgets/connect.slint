@@ -1,0 +1,491 @@
+import { Theme } from "../theme.slint";
+import { Orbit } from "../state.slint";
+import { Icon, Icons, OrbitLogo } from "icon.slint";
+import { Button, ButtonKind, IconButton, TextField, Toggle } from "controls.slint";
+import { Section, Field, InlineField } from "layout.slint";
+
+// The intro is the only place with this decorative animation. Each mark
+// uses the same UI animation clock, with its own travel and satellite phase.
+component OrbitalMark inherits Rectangle {
+    in property <length> size: 56px;
+    in property <color> tint: #6a92cd;
+    in property <duration> clock: 0ms;
+    in property <duration> period: 25s;
+    in property <duration> moon-period: 8s;
+    in property <angle> start-angle: 0deg;
+    in property <float> direction: 1.0;
+    out property <angle> travel-phase: root.start-angle + (root.clock / root.period) * 360deg * root.direction;
+    property <angle> moon-phase: root.start-angle - (root.clock / root.moon-period) * 360deg * root.direction;
+    width: size;
+    height: size;
+    opacity: 0.46;
+    Rectangle {
+        width: root.size * 0.86;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-color: root.tint;
+        border-width: max(1px, root.size * 0.015);
+    }
+    Rectangle {
+        width: root.size * 0.35;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.tint;
+    }
+    Rectangle {
+        x: root.size / 2 + cos(root.moon-phase) * root.size * 0.43 - self.width / 2;
+        y: root.size / 2 + sin(root.moon-phase) * root.size * 0.43 - self.height / 2;
+        width: root.size * 0.15;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.tint;
+    }
+}
+
+component Paragraph inherits Text {
+    font-size: Theme.text-m;
+    color: Theme.text-muted;
+    wrap: word-wrap;
+}
+
+export component ConnectIntro inherits Rectangle {
+    forward-focus: keys;
+    background: Theme.bg;
+    clip: true;
+    property <bool> motion-paused: false;
+    property <bool> animate-intro: Theme.motion && !root.motion-paused && !Orbit.connect-incoming && !Orbit.help-open && !Orbit.confirm-open;
+    property <duration> clock: root.animate-intro ? animation-tick() : 0ms;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { if (!e.repeat) { Orbit.connect-intro-answer(false); } return accept; }
+            return reject;
+        }
+    }
+
+    // Multiple sizes, colors, angular speeds and directions. The animation
+    // clock is no longer subscribed once the presentation is dismissed.
+    for mark in [
+        { cx: 0.07, cy: 0.12, rx: 0.035, ry: 0.07, size: 142px, tint: #64b5b0, period: 31s, moon: 7s, angle: 16deg, dir: 1.0 },
+        { cx: 0.18, cy: 0.26, rx: 0.035, ry: 0.08, size: 49px, tint: #d478a7, period: 23s, moon: 5s, angle: 88deg, dir: -1.0 },
+        { cx: 0.50, cy: 0.50, rx: 0.40, ry: 0.43, size: 27px, tint: #b0bccd, period: 37s, moon: 9s, angle: 152deg, dir: 1.0 },
+        { cx: 0.73, cy: 0.09, rx: 0.035, ry: 0.046, size: 66px, tint: #a18bdb, period: 30s, moon: 8s, angle: 40deg, dir: -1.0 },
+        { cx: 0.91, cy: 0.24, rx: 0.04, ry: 0.08, size: 83px, tint: #4b9bc8, period: 35s, moon: 6s, angle: 215deg, dir: 1.0 },
+        { cx: 0.50, cy: 0.50, rx: 0.45, ry: 0.38, size: 38px, tint: #d882aa, period: 21s, moon: 4s, angle: 95deg, dir: -1.0 },
+        { cx: 0.84, cy: 0.65, rx: 0.045, ry: 0.065, size: 62px, tint: #4aa99e, period: 27s, moon: 11s, angle: 12deg, dir: 1.0 },
+        { cx: 0.95, cy: 0.89, rx: 0.05, ry: 0.05, size: 144px, tint: #9586de, period: 39s, moon: 9s, angle: 287deg, dir: -1.0 },
+        { cx: 0.07, cy: 0.51, rx: 0.032, ry: 0.085, size: 59px, tint: #de955c, period: 25s, moon: 5s, angle: 325deg, dir: 1.0 },
+        { cx: 0.16, cy: 0.81, rx: 0.04, ry: 0.06, size: 96px, tint: #c76972, period: 32s, moon: 7s, angle: 200deg, dir: -1.0 },
+        { cx: 0.50, cy: 0.50, rx: 0.38, ry: 0.44, size: 30px, tint: #65a9cb, period: 24s, moon: 4s, angle: 76deg, dir: 1.0 },
+        { cx: 0.50, cy: 0.50, rx: 0.46, ry: 0.43, size: 35px, tint: #7ab77b, period: 28s, moon: 6s, angle: 160deg, dir: -1.0 }
+    ]: OrbitalMark {
+        size: mark.size;
+        tint: mark.tint;
+        clock: root.clock;
+        period: mark.period;
+        moon-period: mark.moon;
+        start-angle: mark.angle;
+        direction: mark.dir;
+        x: root.width * mark.cx + cos(self.travel-phase) * root.width * mark.rx - self.width / 2;
+        y: root.height * mark.cy + sin(self.travel-phase) * root.height * mark.ry - self.height / 2;
+    }
+
+    // Scrollable presentation for small windows, no blocking startup timer.
+    Flickable {
+        width: root.width;
+        height: root.height;
+        content-height: max(self.height, content.preferred-height);
+        content := VerticalLayout {
+            alignment: center;
+            padding: Theme.space-5;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: min(540px, root.width - 48px);
+                    spacing: Theme.space-3;
+                    HorizontalLayout {
+                        alignment: center;
+                        OrbitLogo { size: 94px; spinning: root.animate-intro; }
+                    }
+                    Text {
+                        text: "ORBIT CONNECT";
+                        color: Theme.text;
+                        font-size: Theme.text-xxl;
+                        font-weight: 600;
+                        letter-spacing: 3px;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: @tr("Seus amigos. Na mesma órbita.");
+                        font-size: Theme.text-l;
+                        color: Theme.text;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Paragraph {
+                        text: @tr("Compartilhe sua tela com quem importa. Agora, seus convites encontram o caminho até eles.");
+                        horizontal-alignment: center;
+                    }
+                    Rectangle {
+                        border-radius: Theme.radius-l;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        height: steps.preferred-height;
+                        steps := VerticalLayout {
+                            padding: Theme.space-4;
+                            spacing: Theme.space-3;
+                            for item in [
+                                { icon: Icons.user, title: @tr("Troquem seus códigos"), detail: @tr("Em Configurações › Orbit Connect, copie seu código completo. Cada pessoa salva o código da outra em Contatos.") },
+                                { icon: Icons.network, title: @tr("Na mesma órbita"), detail: @tr("Escolham a mesma rede local ou VPN, como Radmin. Abra uma sala e use Convidar contatos para ver quem está disponível.") },
+                                { icon: Icons.lock, title: @tr("Só quem você autoriza"), detail: @tr("A identidade é verificada dos dois lados. Convites criptografados, sem entrada automática e sem descoberta pública.") }
+                            ]: HorizontalLayout {
+                                spacing: Theme.space-3;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { source: item.icon; size: 23px; color: Theme.accent-text; }
+                                }
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    horizontal-stretch: 1;
+                                    Text { text: item.title; font-weight: 600; color: Theme.text; font-size: Theme.text-m; }
+                                    Paragraph { text: item.detail; }
+                                }
+                            }
+                        }
+                    }
+                    Paragraph {
+                        text: @tr("Sem contas, sem servidor do Orbit. Funciona apenas com o aplicativo aberto, na rede escolhida. Os links de convite continuam disponíveis.");
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-3;
+                        alignment: center;
+                        Button { text: @tr("Agora não"); clicked => { Orbit.connect-intro-answer(false); } }
+                        Button { text: @tr("Configurar agora"); kind: ButtonKind.primary; clicked => { Orbit.connect-intro-answer(true); } }
+                    }
+                    if Theme.motion: HorizontalLayout {
+                        alignment: center;
+                        Button {
+                            text: root.motion-paused ? @tr("Ativar animação") : @tr("Pausar animação");
+                            kind: ButtonKind.ghost;
+                            icon: root.motion-paused ? Icons.play-share : Icons.pause-share;
+                            clicked => { root.motion-paused = !root.motion-paused; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ConnectIdSettings inherits VerticalLayout {
+    property <bool> revealed: false;
+    spacing: Theme.space-4;
+    Section {
+        title: @tr("SEU ORBIT ID");
+        first: true;
+        Rectangle {
+            height: 52px;
+            background: Theme.surface-raised;
+            border-radius: Theme.radius-m;
+            border-width: 1px;
+            border-color: Theme.border;
+            HorizontalLayout {
+                padding: Theme.space-2;
+                spacing: Theme.space-2;
+                Text {
+                    text: Orbit.connect-id == "" ? "—" : root.revealed ? Orbit.connect-id : "orbit/••••••_••••••";
+                    color: Theme.text;
+                    font-family: "Cascadia Mono";
+                    font-size: Theme.text-l;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                IconButton {
+                    icon: root.revealed ? Icons.eye-off : Icons.eye;
+                    tooltip: root.revealed ? @tr("Ocultar ID") : @tr("Mostrar ID");
+                    enabled: Orbit.connect-id != "";
+                    clicked => { root.revealed = !root.revealed; }
+                }
+                IconButton {
+                    icon: Icons.copy;
+                    enabled: Orbit.connect-code-ready;
+                    tooltip: @tr("Copiar código completo");
+                    clicked => { Orbit.connect-copy-code(); }
+                }
+            }
+        }
+        Paragraph {
+            text: @tr("O ID curto identifica você. Para adicionar um contato, troque o código completo por um meio confiável. Ele inclui o endereço da rede escolhida.");
+        }
+        Button {
+            text: @tr("Copiar código completo");
+            icon: Icons.copy;
+            kind: ButtonKind.primary;
+            enabled: Orbit.connect-code-ready;
+            clicked => { Orbit.connect-copy-code(); }
+        }
+        if !Orbit.connect-code-ready: Paragraph { text: @tr("Escolha uma rede para liberar a cópia do código."); }
+        if Orbit.connect-copy-status != "": Paragraph { text: Orbit.connect-copy-status; }
+    }
+    Section {
+        title: @tr("ORBIT CONNECT");
+        InlineField {
+            label: @tr("Convites diretos");
+            helper: @tr("Somente contatos mútuos na rede escolhida. Nada roda com a janela fechada.");
+            Toggle {
+                checked: Orbit.connect-enabled;
+                toggled(value) => { Orbit.connect-enable(value); }
+            }
+        }
+        Paragraph {
+            text: Orbit.connect-status;
+        }
+        Button {
+            text: @tr("Ver apresentação");
+            kind: ButtonKind.ghost;
+            clicked => { Orbit.connect-intro = true; }
+        }
+    }
+    Section {
+        title: @tr("REDE AUTORIZADA");
+        Paragraph { text: @tr("Selecione uma LAN privada ou uma VPN. Orbit Connect nunca abre portas no roteador nem procura pessoas na internet."); }
+        Button { text: @tr("Atualizar redes"); icon: Icons.refresh; clicked => { Orbit.connect-refresh(); } }
+        if Orbit.connect-adapters.length == 0: Paragraph { text: @tr("Nenhuma rede local ou VPN compatível disponível."); }
+        for name[i] in Orbit.connect-adapters: Button {
+            text: name;
+            kind: i == Orbit.connect-adapter ? ButtonKind.primary : ButtonKind.secondary;
+            icon: Icons.network;
+            clicked => { Orbit.connect-select-adapter(i); }
+        }
+    }
+}
+
+export component ConnectContactsSettings inherits VerticalLayout {
+    property <bool> input-revealed: false;
+    property <int> revealed-index: -1;
+    property <int> remove-index: -1;
+    // Reset all per-page disclosure state when the model changes.
+    property <int> revision: Orbit.connect-contact-revision;
+    changed revision => {
+        root.revealed-index = -1;
+        root.remove-index = -1;
+        root.input-revealed = false;
+    }
+    spacing: Theme.space-4;
+    Section {
+        title: @tr("CONTATOS AUTORIZADOS");
+        first: true;
+        Paragraph { text: @tr("Cadastre pessoas conhecidas. As duas precisam salvar o código completo uma da outra para trocar convites."); }
+        if Orbit.connect-contacts.length == 0: Paragraph { text: @tr("Nenhum contato cadastrado."); }
+        for contact in Orbit.connect-contacts: Rectangle {
+            height: root.remove-index == contact.index ? 92px : 50px;
+            border-radius: Theme.radius-m;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: Theme.space-2;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: Theme.space-1;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text { text: contact.name; color: Theme.text; font-size: Theme.text-m; overflow: elide; }
+                        Text { text: root.revealed-index == contact.index ? contact.detail : "orbit/••••••_••••••"; color: Theme.text-faint; font-size: Theme.text-s; overflow: elide; }
+                    }
+                    IconButton {
+                        icon: root.revealed-index == contact.index ? Icons.eye-off : Icons.eye;
+                        tooltip: root.revealed-index == contact.index ? @tr("Ocultar ID") : @tr("Mostrar ID");
+                        clicked => { root.revealed-index = root.revealed-index == contact.index ? -1 : contact.index; }
+                    }
+                    IconButton {
+                        icon: Icons.sliders; tooltip: @tr("Editar contato");
+                        clicked => {
+                            root.input-revealed = false;
+                            root.revealed-index = -1;
+                            root.remove-index = -1;
+                            Orbit.connect-edit(contact.index);
+                        }
+                    }
+                    IconButton {
+                        icon: Icons.close; tooltip: @tr("Remover contato");
+                        clicked => { root.remove-index = root.remove-index == contact.index ? -1 : contact.index; }
+                    }
+                }
+                if root.remove-index == contact.index: HorizontalLayout {
+                    alignment: end;
+                    spacing: Theme.space-2;
+                    Button { text: @tr("Cancelar"); kind: ButtonKind.ghost; clicked => { root.remove-index = -1; } }
+                    Button { text: @tr("Remover contato"); kind: ButtonKind.danger; clicked => { Orbit.connect-remove(contact.index); root.remove-index = -1; } }
+                }
+            }
+        }
+    }
+    Section {
+        title: Orbit.connect-editing >= 0 ? @tr("EDITAR CONTATO") : @tr("ADICIONAR CONTATO");
+        Paragraph { text: @tr("Se o endereço da pessoa mudar, atualize seu código aqui. O ID permanece o mesmo."); }
+        Field {
+            label: @tr("Nome do contato");
+            TextField { text <=> Orbit.connect-label; max-length: 32; placeholder: @tr("Nome"); }
+        }
+        Field {
+            label: @tr("Código do contato");
+            HorizontalLayout {
+                spacing: Theme.space-1;
+                TextField {
+                    text <=> Orbit.connect-input;
+                    max-length: 96;
+                    monospace: true;
+                    placeholder: "orbit/connect/…";
+                    input-type: root.input-revealed ? InputType.text : InputType.password;
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: root.input-revealed ? Icons.eye-off : Icons.eye;
+                    tooltip: root.input-revealed ? @tr("Ocultar código") : @tr("Mostrar código");
+                    clicked => { root.input-revealed = !root.input-revealed; }
+                }
+                IconButton {
+                    icon: Icons.paste; tooltip: @tr("Colar código");
+                    clicked => { root.input-revealed = false; Orbit.connect-paste(); }
+                }
+            }
+        }
+        if Orbit.connect-contact-status != "": Paragraph { text: Orbit.connect-contact-status; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-2;
+            if Orbit.connect-editing >= 0: Button {
+                text: @tr("Cancelar"); clicked => { Orbit.connect-clear-edit(); root.input-revealed = false; }
+            }
+            Button {
+                text: @tr("Salvar contato");
+                icon: Icons.check;
+                kind: ButtonKind.primary;
+                enabled: Orbit.connect-label != "" && Orbit.connect-input != "";
+                clicked => { Orbit.connect-add(); root.input-revealed = false; }
+            }
+        }
+    }
+}
+
+export component ConnectPanel inherits Rectangle {
+    background: #00000090;
+    forward-focus: keys;
+    TouchArea { clicked => { Orbit.connect-close-panel(); } }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { if (!e.repeat) { Orbit.connect-close-panel(); } return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        width: min(420px, root.width - 32px);
+        height: min(450px, root.height - 32px);
+        x: max(16px, root.width - self.width - 24px);
+        y: 16px;
+        border-radius: Theme.radius-l;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        TouchArea { }
+        VerticalLayout {
+            padding: Theme.space-4;
+            spacing: Theme.space-3;
+            HorizontalLayout {
+                Text {
+                    text: @tr("Convidar contatos");
+                    color: Theme.text;
+                    font-size: Theme.text-l;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                IconButton { icon: Icons.refresh; tooltip: @tr("Buscar contatos de novo"); enabled: !Orbit.connect-busy && !Orbit.connect-sending; clicked => { Orbit.connect-open-panel(); } }
+                IconButton { icon: Icons.close; tooltip: @tr("Fechar"); clicked => { Orbit.connect-close-panel(); } }
+            }
+            if Orbit.connect-busy: Paragraph { text: @tr("Procurando contatos autorizados…"); }
+            if Orbit.connect-panel-status != "": Paragraph { text: Orbit.connect-panel-status; }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: contacts.preferred-height;
+                contacts := VerticalLayout {
+                    alignment: start;
+                    spacing: Theme.space-2;
+                    for contact in Orbit.connect-found: Rectangle {
+                        height: 58px;
+                        border-radius: Theme.radius-m;
+                        background: Theme.surface-raised;
+                        HorizontalLayout {
+                            padding: Theme.space-2;
+                            spacing: Theme.space-2;
+                            Icon { source: Icons.user; size: 22px; color: Theme.text-muted; }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text { text: contact.name; color: Theme.text; font-size: Theme.text-m; overflow: elide; }
+                                Text { text: @tr("Disponível"); color: Theme.success; font-size: Theme.text-s; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    text: @tr("Convidar");
+                                    enabled: !Orbit.connect-sending;
+                                    clicked => { Orbit.connect-send(contact.index); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Button { text: @tr("Copiar convite"); icon: Icons.copy; kind: ButtonKind.ghost; clicked => { Orbit.copy-invite(); } }
+        }
+    }
+}
+
+export component ConnectIncoming inherits Rectangle {
+    background: #000000a6;
+    forward-focus: keys;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { if (!e.repeat) { Orbit.connect-answer(false); } return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        width: min(440px, root.width - 40px);
+        height: body.preferred-height;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        border-radius: Theme.radius-l;
+        body := VerticalLayout {
+            padding: Theme.space-5;
+            spacing: Theme.space-3;
+            Text {
+                text: @tr("Convite do Orbit Connect");
+                font-size: Theme.text-l;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                text: @tr("{} convidou você para uma sala.", Orbit.connect-sender);
+                font-size: Theme.text-m;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Paragraph { text: @tr("Contato autorizado na rede privada. Você só entra se aceitar. O convite expira em 60 segundos."); }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.space-2;
+                Button { text: @tr("Recusar"); clicked => { Orbit.connect-answer(false); } }
+                Button { text: @tr("Aceitar"); kind: ButtonKind.primary; clicked => { Orbit.connect-answer(true); } }
+            }
+        }
+    }
+}

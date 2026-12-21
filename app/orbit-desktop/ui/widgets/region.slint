@@ -9,8 +9,8 @@ export component RegionDialog inherits Rectangle {
     TouchArea { }
     keys := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.Escape) { Orbit.region-cancel(); return accept; }
-            if (e.text == Key.Return) { Orbit.region-apply(); return accept; }
+            if (e.text == Key.Escape) { if (!e.repeat) { Orbit.region-cancel(); } return accept; }
+            if (e.text == Key.Return) { if (!e.repeat) { Orbit.region-apply(); } return accept; }
             return reject;
         }
     }

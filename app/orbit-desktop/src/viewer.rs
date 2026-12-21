@@ -114,6 +114,7 @@ pub fn join(app: &mut App) {
     app.config.profile.display_name = Some(name.clone());
     app.persist();
     start_session(app, invite, name, None);
+    crate::connect::availability(app);
     o.set_join_error("".into());
     o.set_join_busy(true);
 }
@@ -382,6 +383,7 @@ fn on_event(app: &mut App, generation: u64, e: ViewerEvent) {
                 }
             } else {
                 app.mode = Mode::Idle;
+                crate::connect::availability(app);
                 app.orbit_set(|o| {
                     o.set_join_busy(false);
                     o.set_join_error(msg.into());

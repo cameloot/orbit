@@ -4,6 +4,7 @@ import { Orbit, Screen } from "../state.slint";
 import { Button, ButtonKind, Notice, NoticeKind, Segmented, TextField, Toggle } from "../widgets/controls.slint";
 import { PageHeader, Section, Field, InlineField, ReadOnlyValue } from "../widgets/layout.slint";
 import { VideoFields } from "../widgets/video-fields.slint";
+import { ConnectIdSettings, ConnectContactsSettings } from "../widgets/connect.slint";
 
 component NavItem inherits Rectangle {
     in property <string> text;
@@ -123,6 +124,8 @@ component AboutText inherits VerticalLayout {
 
 export component SettingsScreen inherits Rectangle {
     property <[string]> pages: [@tr("Vídeo"), @tr("Codificador"), @tr("Áudio"), @tr("Na sala"), @tr("Rede"), @tr("Aparência"), @tr("Atalhos"), @tr("Aplicativo")];
+    property <int> current-page: Orbit.settings-page;
+    changed current-page => { settings-content.viewport-y = 0px; }
     property <[string]> more-pages: [@tr("Diagnóstico"), @tr("Sobre")];
 
     VerticalLayout {
@@ -144,34 +147,49 @@ export component SettingsScreen inherits Rectangle {
                         title: @tr("Configurações");
                         back => { Orbit.navigate(Screen.home); }
                     }
-                    VerticalLayout {
-                        spacing: 2px;
-                        for name[index] in root.pages: NavItem {
-                            text: name;
-                            active: index == Orbit.settings-page;
-                            clicked => { Orbit.settings-page = index; }
-                        }
-                        // Diagnostics and About sit apart, at the end.
-                        Rectangle { height: Theme.space-5; }
-                        for name[index] in root.more-pages: NavItem {
-                            text: name;
-                            active: index + root.pages.length == Orbit.settings-page;
-                            clicked => { Orbit.settings-page = index + root.pages.length; }
-                        }
-                        HorizontalLayout {
-                            padding-left: Theme.space-3;
-                            padding-top: Theme.space-1;
-                            Text {
-                                text: "Orbit " + Orbit.version;
-                                color: Theme.text-faint;
-                                font-size: Theme.text-s;
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: nav-items.preferred-height;
+                        nav-items := VerticalLayout {
+                            spacing: 2px;
+                            alignment: start;
+                            HorizontalLayout {
+                                padding-left: Theme.space-3;
+                                Text {
+                                    text: "ORBIT CONNECT";
+                                    color: Theme.text-faint;
+                                    font-weight: 600;
+                                    font-size: Theme.text-s;
+                                }
+                            }
+                            NavItem {
+                                text: "ID";
+                                active: Orbit.settings-page == 11;
+                                clicked => { if (Orbit.settings-page != 11) { Orbit.connect-clear-edit(); Orbit.settings-page = 11; Orbit.connect-open-settings(); } }
+                            }
+                            NavItem {
+                                text: @tr("Contatos");
+                                active: Orbit.settings-page == 10;
+                                clicked => { if (Orbit.settings-page != 10) { Orbit.settings-page = 10; Orbit.connect-open-settings(); } }
+                            }
+                            Rectangle { height: Theme.space-4; }
+                            for name[index] in root.pages: NavItem {
+                                text: name;
+                                active: index == Orbit.settings-page;
+                                clicked => { if (Orbit.settings-page == 10) { Orbit.connect-clear-edit(); } Orbit.settings-page = index; }
+                            }
+                            Rectangle { height: Theme.space-4; }
+                            for name[index] in root.more-pages: NavItem {
+                                text: name;
+                                active: index + root.pages.length == Orbit.settings-page;
+                                clicked => { if (Orbit.settings-page == 10) { Orbit.connect-clear-edit(); } Orbit.settings-page = index + root.pages.length; }
                             }
                         }
                     }
                 }
 
                 // Content
-                Flickable {
+                settings-content := Flickable {
                     horizontal-stretch: 1;
                     content-height: content.preferred-height;
                     content := VerticalLayout {
@@ -777,6 +795,8 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
 
+                        if Orbit.settings-page == 10: ConnectContactsSettings { }
+                        if Orbit.settings-page == 11: ConnectIdSettings { }
                         if Orbit.settings-page == 9: Section {
                             title: @tr("SOBRE O ORBIT");
                             first: true;
@@ -826,7 +846,7 @@ export component SettingsScreen inherits Rectangle {
         }
 
         // Save bar (nothing to save in Sobre)
-        if Orbit.settings-page != 9: Rectangle {
+        if Orbit.settings-page != 9 && Orbit.settings-page != 10 && Orbit.settings-page != 11: Rectangle {
             height: 64px;
             Rectangle {
                 y: 0;

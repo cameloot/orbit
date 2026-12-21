@@ -78,6 +78,11 @@ pub fn status(
                 tr!("{} telas sendo compartilhadas", others)
             },
         )
+    } else if share.live() {
+        (
+            tr!("Você está compartilhando").to_owned(),
+            tr!("Sua tela está disponível para os participantes. Você pode abrir a prévia.").to_owned(),
+        )
     } else if is_host || can_share {
         (
             tr!("Ninguém está compartilhando").to_owned(),

@@ -133,7 +133,49 @@ export struct ScreenCard {
     focused: bool,
 }
 
+export struct ConnectRow { index: int, name: string, detail: string }
+
 export global Orbit {
+    in-out property <bool> connect-intro;
+    in property <bool> connect-enabled;
+    in property <bool> connect-ready;
+    in property <[string]> connect-adapters;
+    in property <int> connect-adapter: -1;
+    in property <string> connect-id;
+    in property <bool> connect-code-ready;
+    in property <string> connect-copy-status;
+    in property <int> connect-contact-revision;
+    in property <int> connect-editing: -1;
+    in property <string> connect-contact-status;
+    in property <[ConnectRow]> connect-contacts;
+    in property <[ConnectRow]> connect-found;
+    in-out property <string> connect-label;
+    in-out property <string> connect-input;
+    in property <string> connect-status;
+    in property <bool> connect-panel;
+    in property <bool> connect-busy;
+    in property <bool> connect-sending;
+    in property <string> connect-panel-status;
+    in property <bool> connect-incoming;
+    in property <string> connect-sender;
+    callback connect-intro-answer(bool);
+    callback connect-enable(bool);
+    callback connect-refresh();
+    callback connect-open-settings();
+    callback connect-edit(int);
+    callback connect-clear-edit();
+    callback connect-paste();
+    callback connect-select-adapter(int);
+    callback connect-copy-code();
+    callback connect-add();
+    callback connect-remove(int);
+    callback connect-open-panel();
+    callback connect-close-panel();
+    callback connect-send(int);
+    callback connect-answer(bool);
+    callback quick-adjust();
+    callback home-settings(int);
+
     in-out property <Screen> screen: Screen.home;
     in property <bool> fullscreen;
     // Floating always-on-top mini window.

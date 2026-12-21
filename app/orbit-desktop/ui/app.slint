@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Orbit, Screen, CaptureSource, Participant, RoomStatus, SourceKind, AdapterItem, AudioAppItem, DiagLine, Tile, ScreenCard, ShortcutRow, Swatch } from "state.slint";
+import { Orbit, Screen, CaptureSource, Participant, RoomStatus, SourceKind, AdapterItem, AudioAppItem, DiagLine, Tile, ScreenCard, ShortcutRow, Swatch, ConnectRow } from "state.slint";
 import { Button, ButtonKind, IconButton } from "widgets/controls.slint";
 import { Icon, Icons, OrbitMark } from "widgets/icon.slint";
 import { HomeScreen } from "screens/home.slint";
@@ -10,8 +10,9 @@ import { JoinRoomScreen } from "screens/join-room.slint";
 import { RoomScreen } from "screens/room.slint";
 import { SettingsScreen } from "screens/settings.slint";
 import { RegionDialog } from "widgets/region.slint";
+import { ConnectIntro, ConnectPanel, ConnectIncoming } from "widgets/connect.slint";
 
-export { Theme, Orbit, Screen, CaptureSource, Participant, RoomStatus, SourceKind, AdapterItem, AudioAppItem, DiagLine, Tile, ScreenCard, ShortcutRow, Swatch }
+export { Theme, Orbit, Screen, CaptureSource, Participant, RoomStatus, SourceKind, AdapterItem, AudioAppItem, DiagLine, Tile, ScreenCard, ShortcutRow, Swatch, ConnectRow }
 
 component TitleButton inherits Rectangle {
     in property <string> icon;
@@ -204,8 +205,8 @@ component ConfirmDialog inherits Rectangle {
     TouchArea { }
     keys := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.Escape) { Orbit.confirm-dismissed(); return accept; }
-            if (e.text == Key.Return) { Orbit.confirm-accepted(); return accept; }
+            if (e.text == Key.Escape) { if (!e.repeat) { Orbit.confirm-dismissed(); } return accept; }
+            if (e.text == Key.Return) { if (!e.repeat) { Orbit.confirm-accepted(); } return accept; }
             return reject;
         }
     }
@@ -272,24 +273,58 @@ export component AppWindow inherits Window {
     default-font-family: Theme.font-family;
     default-font-size: Theme.text-m;
 
-    // Keyboard navigation for the non-room screens: Esc goes back,
-    // Enter confirms, Ctrl+S saves settings.
+    // One fallback key scope for every screen and every overlay.
+    forward-focus: nav;
     changed width => { Orbit.window-resized(); }
     changed height => { Orbit.window-resized(); }
 
     property <Screen> current: Orbit.screen;
+    property <bool> modal-open: Orbit.confirm-open || Orbit.region-open || Orbit.help-open
+        || Orbit.connect-incoming || Orbit.connect-panel || Orbit.stream-settings-open
+        || (Orbit.connect-intro && (Orbit.screen == Screen.home || Orbit.screen == Screen.settings))
+        || (Orbit.screen == Screen.home && (Orbit.firewall-prompt || Orbit.startup-prompt));
     changed current => {
         if (self.current != Screen.room) { nav.focus(); }
+    }
+    // Conditional overlays destroy their FocusScope on dismissal. Restore a
+    // valid focus target, including after cancelling the leave dialog.
+    changed modal-open => {
+        if (!self.modal-open) { nav.focus(); }
     }
     init => { nav.focus(); }
 
     nav := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.Escape && Orbit.screen != Screen.home && Orbit.screen != Screen.room) {
-                if (!Orbit.create-busy) { Orbit.navigate(Screen.home); }
+            if (e.text == Key.Escape) {
+                // A held key must never close two layers or leave a room.
+                if (e.repeat) { return accept; }
+                if (Orbit.confirm-open) { Orbit.confirm-dismissed(); return accept; }
+                if (Orbit.region-open) { Orbit.region-cancel(); return accept; }
+                if (Orbit.help-open) { Orbit.help-open = false; return accept; }
+                if (Orbit.connect-incoming) { Orbit.connect-answer(false); return accept; }
+                if (Orbit.connect-panel) { Orbit.connect-close-panel(); return accept; }
+                if (Orbit.screen == Screen.home && Orbit.firewall-prompt) { Orbit.firewall-answer(false); return accept; }
+                if (Orbit.screen == Screen.home && Orbit.startup-prompt) { Orbit.startup-decline(); return accept; }
+                if (Orbit.connect-intro && (Orbit.screen == Screen.home || Orbit.screen == Screen.settings)) {
+                    Orbit.connect-intro-answer(false); return accept;
+                }
+                if (Orbit.screen == Screen.room) {
+                    Orbit.room-escape();
+                    return accept;
+                }
+                if (Orbit.screen != Screen.home && !Orbit.create-busy) { Orbit.navigate(Screen.home); }
                 return accept;
             }
-            if (e.text == Key.Return) {
+            if (root.modal-open) { return reject; }
+            if (Orbit.screen == Screen.room) {
+                if (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                    Orbit.volume = min(1.0, max(0.0, Orbit.volume + (e.text == Key.UpArrow ? 0.05 : -0.05)));
+                    Orbit.volume-changed(Orbit.volume);
+                    return accept;
+                }
+                if (!e.modifiers.control && !e.modifiers.alt && Orbit.room-key(e.text)) { return accept; }
+            }
+            if (e.text == Key.Return && !e.repeat) {
                 if (Orbit.screen == Screen.create-room && !Orbit.create-busy) { Orbit.create-room(); return accept; }
                 if (Orbit.screen == Screen.join-room && !Orbit.join-busy) { Orbit.join-room(); return accept; }
             }
@@ -297,7 +332,7 @@ export component AppWindow inherits Window {
                 Orbit.help-open = !Orbit.help-open;
                 return accept;
             }
-            if (e.modifiers.control && (e.text == "s" || e.text == "S") && Orbit.screen == Screen.settings) {
+            if (e.modifiers.control && (e.text == "s" || e.text == "S") && Orbit.screen == Screen.settings && Orbit.settings-page < 9) {
                 Orbit.save-settings();
                 return accept;
             }
@@ -319,60 +354,75 @@ export component AppWindow inherits Window {
                 if Orbit.screen == Screen.settings: SettingsScreen { }
             }
         }
-    }
 
-    // Thin edge where the system does not round and outline the window
-    // (Windows 10).
-    if Orbit.window-edge && !Orbit.window-maximized && !Orbit.fullscreen: Rectangle {
-        border-width: 1px;
-        border-color: Theme.border-strong;
-    }
+        // Thin edge where the system does not round and outline the window
+        // (Windows 10).
+        if Orbit.window-edge && !Orbit.window-maximized && !Orbit.fullscreen: Rectangle {
+            border-width: 1px;
+            border-color: Theme.border-strong;
+        }
 
-    if Orbit.firewall-prompt && Orbit.screen == Screen.home: AskDialog {
-        width: parent.width;
-        height: parent.height;
-        icon: Icons.lock;
-        title: @tr("Liberar o Orbit no Firewall?");
-        text: @tr("Para seus amigos conseguirem entrar nas salas que você criar, o Firewall do Windows precisa permitir o Orbit. O Windows vai pedir uma confirmação de administrador, só desta vez. A regra vale só para o Orbit; dá para fazer depois em Configurações › Rede.");
-        primary: @tr("Liberar agora");
-        dismiss: @tr("Agora não");
-        primary-clicked => { Orbit.firewall-answer(true); }
-        dismissed => { Orbit.firewall-answer(false); }
-    }
+        if Orbit.firewall-prompt && Orbit.screen == Screen.home: AskDialog {
+            width: parent.width;
+            height: parent.height;
+            icon: Icons.lock;
+            title: @tr("Liberar o Orbit no Firewall?");
+            text: @tr("Para seus amigos conseguirem entrar nas salas que você criar, o Firewall do Windows precisa permitir o Orbit. O Windows vai pedir uma confirmação de administrador, só desta vez. A regra vale só para o Orbit; dá para fazer depois em Configurações › Rede.");
+            primary: @tr("Liberar agora");
+            dismiss: @tr("Agora não");
+            primary-clicked => { Orbit.firewall-answer(true); }
+            dismissed => { Orbit.firewall-answer(false); }
+        }
 
-    if Orbit.startup-prompt && !Orbit.firewall-prompt && Orbit.screen == Screen.home: AskDialog {
-        width: parent.width;
-        height: parent.height;
-        icon: Icons.network;
-        title: Orbit.startup-detected != ""
-            ? @tr("Abrir o {} junto com o Orbit?", Orbit.startup-detected)
-            : @tr("Usa um programa de rede privada?");
-        text: Orbit.startup-detected != ""
-            ? @tr("Assim a rede já fica pronta quando você abre o Orbit. Se ele já estiver aberto, nada acontece. Dá para mudar em Configurações › Aplicativo.")
-            : @tr("O Orbit pode abri-lo junto (Radmin VPN, Tailscale…), para a rede já estar pronta. Dá para mudar em Configurações › Aplicativo.");
-        primary: Orbit.startup-detected != "" ? @tr("Sim, abrir junto") : "";
-        secondary: Orbit.startup-detected != "" ? @tr("Outro programa…") : @tr("Escolher programa…");
-        dismiss: @tr("Não, obrigado");
-        primary-clicked => { Orbit.startup-accept(); }
-        secondary-clicked => { Orbit.startup-pick(); }
-        dismissed => { Orbit.startup-decline(); }
-    }
+        if Orbit.startup-prompt && !Orbit.firewall-prompt && Orbit.screen == Screen.home: AskDialog {
+            width: parent.width;
+            height: parent.height;
+            icon: Icons.network;
+            title: Orbit.startup-detected != ""
+                ? @tr("Abrir o {} junto com o Orbit?", Orbit.startup-detected)
+                : @tr("Usa um programa de rede privada?");
+            text: Orbit.startup-detected != ""
+                ? @tr("Assim a rede já fica pronta quando você abre o Orbit. Se ele já estiver aberto, nada acontece. Dá para mudar em Configurações › Aplicativo.")
+                : @tr("O Orbit pode abri-lo junto (Radmin VPN, Tailscale…), para a rede já estar pronta. Dá para mudar em Configurações › Aplicativo.");
+            primary: Orbit.startup-detected != "" ? @tr("Sim, abrir junto") : "";
+            secondary: Orbit.startup-detected != "" ? @tr("Outro programa…") : @tr("Escolher programa…");
+            dismiss: @tr("Não, obrigado");
+            primary-clicked => { Orbit.startup-accept(); }
+            secondary-clicked => { Orbit.startup-pick(); }
+            dismissed => { Orbit.startup-decline(); }
+        }
 
-    if Orbit.help-open: HelpDialog {
-        width: parent.width;
-        height: parent.height;
-        init => { self.focus(); }
-    }
+        if Orbit.connect-intro && (Orbit.screen == Screen.home || Orbit.screen == Screen.settings) && !Orbit.firewall-prompt && !Orbit.startup-prompt: ConnectIntro {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+        }
+        if Orbit.connect-panel && Orbit.screen == Screen.room: ConnectPanel {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+        }
+        if Orbit.connect-incoming: ConnectIncoming {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+        }
+        if Orbit.help-open: HelpDialog {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+        }
 
-    if Orbit.region-open: RegionDialog {
-        width: parent.width;
-        height: parent.height;
-        init => { self.focus(); }
-    }
+        if Orbit.region-open: RegionDialog {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+        }
 
-    if Orbit.confirm-open: ConfirmDialog {
-        width: parent.width;
-        height: parent.height;
-        init => { self.focus(); }
+        if Orbit.confirm-open: ConfirmDialog {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+        }
     }
 }

@@ -11,6 +11,7 @@
 
 mod auth;
 mod cert;
+mod connect;
 mod credential;
 mod invite;
 mod rate;
@@ -19,6 +20,7 @@ pub mod update;
 
 pub use auth::{AUTH_TAG_LEN, EXPORTER_LABEL, auth_tag, verify_auth_tag};
 pub use cert::{CertPin, Fingerprint, HostIdentity, PIN_LEN, SavedRoom};
+pub use connect::{CONNECT_PORT, ContactCode, MAX_CONTACTS, connect_client_config, connect_server_config};
 pub use credential::{RoomId, RoomSecret, SECRET_LEN, SessionToken, random_bytes};
 pub use invite::{
     DEFAULT_PORT as DEFAULT_INVITE_PORT, INVITE_PREFIX, Invite, InviteError, MAX_ADDRS as MAX_INVITE_ADDRS,

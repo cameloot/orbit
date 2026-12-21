@@ -197,6 +197,7 @@ fn start_room(
 /// Opens the network room on `ip` with the configured port (retrying the
 /// next few ports if it is still held by a room closed a moment ago).
 pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr, internet: bool) -> Result<HostRoom, String> {
+    crate::connect::yield_room_port(app);
     let codecs = app.codec_caps().decode;
     let net = &app.config.network;
     let settings = HostSettings {
@@ -308,6 +309,7 @@ pub fn install_room(
     o.set_tiles(ModelRc::from(tiles));
     o.set_stage_grid(false);
     app.mode = Mode::Host(Box::new(h));
+    crate::connect::availability(app);
     refresh(app);
     app.start_tick();
     o.set_screen(Screen::Room);

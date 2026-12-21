@@ -1,4 +1,4 @@
-# From the top level of a clean Orbit 0.24.0 Git checkout:
+# From the top level of a clean Orbit 0.25.0 Git checkout:
 # & "<extracted>\orbit\scripts\update-github.ps1" -SourceRoot "<extracted>\orbit"
 # Copies the source without touching Git history or local keys, then validates.
 # Does not commit, push, tag or publish: review the diff first.
@@ -22,15 +22,15 @@ function Get-OrbitVersion([string]$path) {
     return $match.Matches[0].Groups[1].Value
 }
 
-if ((Get-OrbitVersion $src) -ne '0.25.0') { throw 'Wrong source archive: expected version 0.25.0.' }
-if ((Get-OrbitVersion $root) -ne '0.24.0') { throw 'Expected a 0.24.0 checkout; review and merge manually if the version differs.' }
+if ((Get-OrbitVersion $src) -ne '0.26.0') { throw 'Wrong source archive: expected version 0.26.0.' }
+if ((Get-OrbitVersion $root) -ne '0.25.0') { throw 'Expected a 0.25.0 checkout; review and merge manually if the version differs.' }
 $status = @(& git status --porcelain)
 if ($LASTEXITCODE -ne 0 -or $status.Count -gt 0) { throw 'Commit or stash all pending changes before importing.' }
-Write-Host 'Importing Orbit 0.25.0 (no history or local key changes)...'
-& robocopy $src $root /E /XD .git target dist .codex /XF update-key.txt /NFL /NDL
+Write-Host 'Importing Orbit 0.26.0 (no history or local key changes)...'
+& robocopy $src $root /E /XD .git target dist .codex /XF update-key.txt /NFL /NDL /R:2 /W:1
 $copyResult = $LASTEXITCODE
 if ($copyResult -gt 7) { throw "Robocopy failed: $copyResult" }
-if ((Get-OrbitVersion $root) -ne '0.25.0') { throw 'Import did not update Cargo.toml.' }
+if ((Get-OrbitVersion $root) -ne '0.26.0') { throw 'Import did not update Cargo.toml.' }
 
 & (Join-Path $root 'scripts\validate.ps1') -Format
 if ($LASTEXITCODE -ne 0) { throw 'Validation failed. Do not publish.' }

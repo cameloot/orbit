@@ -23,7 +23,18 @@ pub struct AppConfig {
     pub diagnostics: DiagnosticsConfig,
     pub ui: UiConfig,
     pub startup: StartupConfig,
+    pub connect: ConnectConfig,
     pub last_room: Option<LastRoom>,
+}
+
+/// Orbit Connect is opt-in and restricted to one explicitly selected LAN/VPN.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConnectConfig {
+    pub enabled: bool,
+    pub intro_seen: bool,
+    pub adapter_name: String,
+    pub bind_address: Option<std::net::Ipv4Addr>,
 }
 
 /// What happens when Orbit starts.
@@ -103,6 +114,7 @@ impl Default for AppConfig {
             diagnostics: DiagnosticsConfig::default(),
             ui: UiConfig::default(),
             startup: StartupConfig::default(),
+            connect: ConnectConfig::default(),
             last_room: None,
         }
     }
@@ -661,5 +673,14 @@ mod tests {
         assert_eq!(config.ui.sound_level, 2);
         assert_eq!(config.playback.people_volume.len(), 1);
         assert_eq!(config.playback.people_volume["Alice"], 0.5);
+    }
+    #[test]
+    fn connect_is_opt_in_and_does_not_select_a_network_by_default() {
+        let config: AppConfig = toml::from_str("").unwrap();
+        assert!(!config.connect.enabled);
+        assert!(!config.connect.intro_seen);
+        assert!(config.connect.bind_address.is_none());
+        let roundtrip: AppConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert_eq!(roundtrip.connect, config.connect);
     }
 }

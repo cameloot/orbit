@@ -1,0 +1,664 @@
+//! Local-only contact invitations; no social presence, no public listener,
+//! no recent-room log. Personal identity and contact routes are DPAPI sealed.
+use crate::{
+    ConnectRow, Orbit, Screen,
+    app::{App, Mode, post},
+};
+use orbit_network::{
+    NetAdapter,
+    connect::{ConnectService, PrivateScope, ReceivedInvite},
+};
+use orbit_security::{ContactCode, HostIdentity, MAX_CONTACTS, SavedRoom};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const MAX_SEALED: u64 = 128 * 1024;
+
+#[derive(Clone)]
+struct Contact {
+    label: String,
+    code: ContactCode,
+}
+
+/// An edited route may move to a new address but must keep the same
+/// pinned identity. Replacing a person's identity is a new contact.
+fn update_existing_contact(contact: &mut Contact, label: String, code: ContactCode) -> bool {
+    if !contact.code.fingerprint.matches(&code.fingerprint) {
+        return false;
+    }
+    *contact = Contact { label, code };
+    true
+}
+
+#[derive(Default)]
+pub struct State {
+    shown: bool,
+    loaded: bool,
+    identity: Option<Arc<HostIdentity>>,
+    contacts: Vec<Contact>,
+    adapters: Vec<NetAdapter>,
+    service: Option<ConnectService>,
+    service_generation: u64,
+    probe_generation: u64,
+    probe_task: Option<tokio::task::JoinHandle<()>>,
+    send_task: Option<tokio::task::JoinHandle<()>>,
+    found: Vec<usize>,
+    pending: Option<(ReceivedInvite, Instant)>,
+}
+
+fn path(app: &App, file: &str) -> Option<PathBuf> {
+    app.config_dir().map(|dir| dir.join(file))
+}
+
+fn read_sealed(path: &Path) -> Result<Option<Vec<u8>>, ()> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.len() <= MAX_SEALED => {
+            let mut bytes = Vec::new();
+            std::fs::File::open(path).map_err(|_| ())?.take(MAX_SEALED + 1).read_to_end(&mut bytes).map_err(|_| ())?;
+            if bytes.len() as u64 > MAX_SEALED {
+                return Err(());
+            }
+            crate::fixed_room::unprotect(&bytes).map(Some).ok_or(())
+        }
+        Ok(_) => Err(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    }
+}
+
+fn write_sealed(path: &Path, mut data: Vec<u8>) -> Result<(), ()> {
+    let sealed = crate::fixed_room::protect(&data);
+    data.fill(0);
+    let sealed = sealed.ok_or(())?;
+    if sealed.len() as u64 > MAX_SEALED {
+        return Err(());
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, sealed).map_err(|_| ())?;
+    if std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(tmp);
+        return Err(());
+    }
+    Ok(())
+}
+
+fn valid_label(s: &str) -> bool {
+    !s.trim().is_empty() && s.chars().count() <= 32 && !s.chars().any(char::is_control)
+}
+
+fn parse_contacts(data: &[u8]) -> Result<Vec<Contact>, ()> {
+    let mut out: Vec<Contact> = Vec::new();
+    for line in std::str::from_utf8(data).map_err(|_| ())?.lines() {
+        let (label, raw) = line.split_once('\t').ok_or(())?;
+        let code = ContactCode::decode(raw).ok_or(())?;
+        if !valid_label(label)
+            || out.len() >= MAX_CONTACTS
+            || out.iter().any(|c| c.code.fingerprint.matches(&code.fingerprint))
+        {
+            return Err(());
+        }
+        out.push(Contact { label: label.to_owned(), code });
+    }
+    Ok(out)
+}
+
+fn load(app: &mut App) -> Result<(), ()> {
+    if app.connect.loaded {
+        return Ok(());
+    }
+    let identity_path = path(app, "connect-identity.bin").ok_or(())?;
+    let contacts_path = path(app, "connect-contacts.bin").ok_or(())?;
+    // Refuse to silently replace damaged identity/contact files.
+    let identity = match read_sealed(&identity_path)? {
+        Some(mut bytes) => {
+            let saved = SavedRoom::from_bytes(&bytes);
+            bytes.fill(0);
+            saved.ok_or(())?
+        }
+        None => {
+            let saved = SavedRoom::generate().ok_or(())?;
+            write_sealed(&identity_path, saved.to_bytes())?;
+            saved
+        }
+    };
+    let contacts = match read_sealed(&contacts_path)? {
+        Some(mut bytes) => {
+            let parsed = parse_contacts(&bytes);
+            bytes.fill(0);
+            parsed?
+        }
+        None => Vec::new(),
+    };
+    app.connect.identity = Some(Arc::new(identity.identity));
+    app.connect.contacts = contacts;
+    app.connect.loaded = true;
+    Ok(())
+}
+
+fn save_contacts(app: &App, contacts: &[Contact]) -> Result<(), ()> {
+    let p = path(app, "connect-contacts.bin").ok_or(())?;
+    let data = contacts.iter().map(|c| format!("{}\t{}\n", c.label, c.code.encode())).collect::<String>();
+    write_sealed(&p, data.into_bytes())
+}
+
+fn status(app: &App, text: &str) {
+    app.orbit_set(|o| o.set_connect_status(text.into()));
+}
+
+fn contact_status(app: &App, text: &str) {
+    app.orbit_set(|o| o.set_connect_contact_status(text.into()));
+}
+
+fn selected(app: &App) -> Option<(usize, PrivateScope)> {
+    let config = &app.config.connect;
+    app.connect.adapters.iter().enumerate().find_map(|(i, a)| {
+        if a.name == config.adapter_name && Some(a.ip) == config.bind_address.map(std::net::IpAddr::V4) {
+            PrivateScope::for_adapter(a).map(|scope| (i, scope))
+        } else {
+            None
+        }
+    })
+}
+
+fn row(index: usize, c: &Contact) -> ConnectRow {
+    ConnectRow { index: index as i32, name: c.label.as_str().into(), detail: c.code.short_id().into() }
+}
+
+fn publish_found(app: &App) {
+    let found: Vec<_> =
+        app.connect.found.iter().filter_map(|i| app.connect.contacts.get(*i).map(|c| row(*i, c))).collect();
+    app.orbit_set(|o| o.set_connect_found(ModelRc::new(VecModel::from(found))));
+}
+
+fn publish(app: &App) {
+    let adapters: Vec<SharedString> =
+        app.connect.adapters.iter().map(|a| format!("{} · {}", a.name, a.ip).into()).collect();
+    let contacts: Vec<_> = app.connect.contacts.iter().enumerate().map(|(i, c)| row(i, c)).collect();
+    let scope = selected(app);
+    let code = scope.and_then(|(_, scope)| {
+        app.connect.identity.as_ref().map(|i| ContactCode { fingerprint: i.fingerprint, address: scope.local })
+    });
+    app.orbit_set(|o| {
+        o.set_connect_enabled(app.config.connect.enabled);
+        o.set_connect_adapters(ModelRc::new(VecModel::from(adapters)));
+        o.set_connect_adapter(scope.map_or(-1, |(i, _)| i as i32));
+        o.set_connect_contacts(ModelRc::new(VecModel::from(contacts)));
+        o.set_connect_code_ready(code.is_some());
+        o.set_connect_copy_status("".into());
+        o.set_connect_contact_revision(o.get_connect_contact_revision().wrapping_add(1));
+        let id = app
+            .connect
+            .identity
+            .as_ref()
+            .map(|i| ContactCode { fingerprint: i.fingerprint, address: std::net::Ipv4Addr::UNSPECIFIED }.short_id())
+            .unwrap_or_default();
+        o.set_connect_id(id.into());
+        o.set_connect_ready(app.connect.service.is_some());
+    });
+    publish_found(app);
+}
+
+pub fn intro(app: &mut App, enable: bool) {
+    app.config.connect.intro_seen = true;
+    if enable {
+        app.config.connect.enabled = true;
+    }
+    app.persist();
+    app.orbit_set(|o| o.set_connect_intro(false));
+    if enable {
+        app.orbit_set(|o| o.set_settings_page(11));
+        app.navigate(Screen::Settings);
+        refresh(app);
+    }
+}
+
+pub fn show(app: &mut App) {
+    if app.connect.shown {
+        return;
+    }
+    app.connect.shown = true;
+    app.orbit_set(|o| o.set_connect_intro(!app.config.connect.intro_seen));
+    if app.config.connect.enabled {
+        refresh(app);
+    }
+}
+
+pub fn hide(app: &mut App) {
+    app.connect.shown = false;
+    stop(app);
+    app.orbit_set(|o| o.set_connect_incoming(false));
+}
+
+fn stop(app: &mut App) {
+    close_panel(app);
+    app.connect.service_generation = app.connect.service_generation.wrapping_add(1);
+    app.connect.service = None;
+    app.connect.pending = None;
+    app.orbit_set(|o| {
+        o.set_connect_ready(false);
+        o.set_connect_incoming(false);
+    });
+}
+
+pub fn open_settings(app: &mut App) {
+    if !app.connect.loaded {
+        refresh(app);
+    }
+}
+
+pub fn refresh(app: &mut App) {
+    app.connect.adapters = orbit_network::list_adapters()
+        .into_iter()
+        .filter(|a| PrivateScope::for_adapter(a).is_some())
+        .take(16)
+        .collect();
+    if load(app).is_err() {
+        stop(app);
+        publish(app);
+        status(app, tr!("Não foi possível abrir a identidade protegida do Orbit Connect."));
+        return;
+    }
+    restart(app);
+}
+
+fn restart(app: &mut App) {
+    stop(app);
+    publish(app);
+    if !app.config.connect.enabled {
+        status(app, tr!("Orbit Connect desativado."));
+        return;
+    }
+    let Some((_, scope)) = selected(app) else {
+        status(app, tr!("Escolha sua rede privada ou local."));
+        return;
+    };
+    if app.connect.contacts.is_empty() {
+        status(app, tr!("Cadastre um contato com o código completo."));
+        return;
+    }
+    if !app.connect.shown {
+        return;
+    }
+    if conflicts_with_room_port(app) {
+        status(app, tr!("A porta de vídeo escolhida coincide com a do Orbit Connect. A sala tem prioridade."));
+        return;
+    }
+    let Some(identity) = app.connect.identity.clone() else { return };
+    let contacts: Vec<_> = app.connect.contacts.iter().map(|c| c.code).collect();
+    if !contacts.iter().any(|c| scope.allows(c.address)) {
+        status(app, tr!("Nenhum contato está na rede selecionada. Atualize o código se o endereço mudou."));
+        return;
+    }
+    let generation = app.connect.service_generation;
+    let callback = Arc::new(move |invite| post(move |app| receive(app, generation, invite)));
+    match ConnectService::start(app.rt.handle(), scope, identity, contacts, matches!(app.mode, Mode::Idle), callback) {
+        Ok(service) => {
+            app.connect.service = Some(service);
+            status(app, tr!("Pronto para convites na rede selecionada."));
+        }
+        Err(_) => status(
+            app,
+            tr!("Não foi possível abrir Orbit Connect nesta rede. Verifique o firewall e a porta UDP 47896."),
+        ),
+    }
+    publish(app);
+}
+
+fn conflicts_with_room_port(app: &App) -> bool {
+    let port = app.config.network.port;
+    (port..=port.saturating_add(5)).contains(&orbit_security::CONNECT_PORT)
+}
+
+pub fn yield_room_port(app: &mut App) {
+    if conflicts_with_room_port(app) && app.connect.service.is_some() {
+        stop(app);
+        status(app, tr!("A porta de vídeo escolhida coincide com a do Orbit Connect. A sala tem prioridade."));
+    }
+}
+
+pub fn availability(app: &App) {
+    if let Some(service) = &app.connect.service {
+        service.set_available(app.connect.shown && app.connect.pending.is_none() && matches!(app.mode, Mode::Idle));
+    }
+}
+
+pub fn enable(app: &mut App, enabled: bool) {
+    app.config.connect.enabled = enabled;
+    app.persist();
+    if enabled {
+        refresh(app);
+    } else {
+        stop(app);
+        publish(app);
+        status(app, tr!("Orbit Connect desativado."));
+    }
+}
+
+pub fn select_adapter(app: &mut App, index: i32) {
+    let Some(adapter) = usize::try_from(index).ok().and_then(|i| app.connect.adapters.get(i)) else { return };
+    let IpAddr::V4(ip) = adapter.ip else { return };
+    app.config.connect.adapter_name = adapter.name.clone();
+    app.config.connect.bind_address = Some(ip);
+    app.persist();
+    restart(app);
+}
+
+use std::net::IpAddr;
+
+pub fn copy_code(app: &mut App) {
+    let Some((_, scope)) = selected(app) else { return };
+    let Some(identity) = app.connect.identity.as_ref() else { return };
+    let code = ContactCode { fingerprint: identity.fingerprint, address: scope.local }.encode();
+    if crate::clipboard::set_text(&code) {
+        app.orbit_set(|o| o.set_connect_copy_status(tr!("Código de contato copiado.").into()));
+    } else {
+        app.orbit_set(|o| o.set_connect_copy_status(tr!("Não foi possível copiar o código.").into()));
+    }
+}
+
+pub fn clear_edit(app: &App) {
+    app.orbit_set(|o| {
+        o.set_connect_editing(-1);
+        o.set_connect_label("".into());
+        o.set_connect_input("".into());
+        o.set_connect_contact_status("".into());
+    });
+}
+
+pub fn edit(app: &App, index: i32) {
+    let Some(contact) = usize::try_from(index).ok().and_then(|i| app.connect.contacts.get(i)) else { return };
+    app.orbit_set(|o| {
+        o.set_connect_editing(index);
+        o.set_connect_label(contact.label.as_str().into());
+        o.set_connect_input(contact.code.encode().into());
+        o.set_connect_contact_status("".into());
+    });
+}
+
+pub fn paste(app: &App) {
+    let Some(code) = crate::clipboard::get_text().and_then(|text| ContactCode::decode(&text)) else {
+        return contact_status(app, tr!("A área de transferência não contém um código completo válido."));
+    };
+    app.orbit_set(|o| {
+        o.set_connect_input(code.encode().into());
+        o.set_connect_contact_status("".into());
+    });
+}
+
+pub fn add(app: &mut App) {
+    if !app.connect.loaded && load(app).is_err() {
+        return contact_status(app, tr!("Não foi possível abrir a identidade protegida do Orbit Connect."));
+    }
+    let ui = app.ui();
+    let o = ui.global::<Orbit>();
+    let name = o.get_connect_label().trim().to_owned();
+    let value = o.get_connect_input().to_string();
+    let editing = o.get_connect_editing();
+    if !valid_label(&name) {
+        return contact_status(app, tr!("Use um nome de até 32 caracteres."));
+    }
+    let Some(code) = ContactCode::decode(&value) else {
+        return contact_status(app, tr!("Cole o código completo do contato, não apenas o ID curto."));
+    };
+    if app.connect.identity.as_ref().is_some_and(|i| i.fingerprint.matches(&code.fingerprint)) {
+        return contact_status(app, tr!("Você não pode cadastrar seu próprio ID."));
+    }
+    let mut contacts = app.connect.contacts.clone();
+    if let Ok(index) = usize::try_from(editing) {
+        let Some(c) = contacts.get_mut(index) else {
+            clear_edit(app);
+            return contact_status(app, tr!("O contato não está mais disponível. Tente novamente."));
+        };
+        // Never silently replace a trusted identity (for example if a
+        // different person's code was pasted while renaming a contact).
+        if !update_existing_contact(c, name, code) {
+            return contact_status(app, tr!("Este código pertence a outro ID. Adicione um novo contato."));
+        }
+    } else if let Some(c) = contacts.iter_mut().find(|c| c.code.fingerprint.matches(&code.fingerprint)) {
+        *c = Contact { label: name, code };
+    } else {
+        if contacts.len() >= MAX_CONTACTS {
+            return contact_status(app, tr!("Você pode cadastrar até 32 contatos."));
+        }
+        contacts.push(Contact { label: name, code });
+    }
+    if save_contacts(app, &contacts).is_err() {
+        return contact_status(app, tr!("Não foi possível salvar os contatos protegidos."));
+    }
+    // Renaming alone does not change the authenticated contact allowlist.
+    let routes_changed = app.connect.contacts.iter().map(|c| c.code).ne(contacts.iter().map(|c| c.code));
+    app.connect.contacts = contacts;
+    clear_edit(app);
+    if routes_changed {
+        restart(app);
+    } else {
+        publish(app);
+    }
+    contact_status(app, tr!("Contato salvo."));
+}
+
+pub fn remove(app: &mut App, index: i32) {
+    let Ok(i) = usize::try_from(index) else { return };
+    if i >= app.connect.contacts.len() {
+        return;
+    }
+    let mut contacts = app.connect.contacts.clone();
+    let _ = contacts.remove(i);
+    if save_contacts(app, &contacts).is_err() {
+        return contact_status(app, tr!("Não foi possível salvar os contatos protegidos."));
+    }
+    app.connect.contacts = contacts;
+    clear_edit(app);
+    restart(app);
+    contact_status(app, tr!("Contato removido."));
+}
+
+pub fn close_panel(app: &mut App) {
+    app.connect.probe_generation = app.connect.probe_generation.wrapping_add(1);
+    if let Some(task) = app.connect.probe_task.take() {
+        task.abort();
+    }
+    if let Some(task) = app.connect.send_task.take() {
+        task.abort();
+    }
+    app.connect.found.clear();
+    app.orbit_set(|o| {
+        o.set_connect_panel(false);
+        o.set_connect_busy(false);
+        o.set_connect_sending(false);
+        o.set_connect_found(ModelRc::default());
+    });
+}
+
+pub fn open_panel(app: &mut App) {
+    if !matches!(app.mode, Mode::Host(_)) {
+        return;
+    }
+    close_panel(app);
+    app.orbit_set(|o| {
+        o.set_connect_panel(true);
+        o.set_connect_panel_status("".into());
+    });
+    if !app.config.connect.enabled {
+        return app.orbit_set(|o| {
+            o.set_connect_panel_status(tr!("Ative Orbit Connect em Configurações › Orbit Connect › ID.").into())
+        });
+    }
+    let Some(service) = &app.connect.service else {
+        return app.orbit_set(|o| {
+            o.set_connect_panel_status(tr!("Escolha a rede e cadastre contatos nas configurações.").into())
+        });
+    };
+    let Some((_, scope)) = selected(app) else { return };
+    let invite = app.ui().global::<Orbit>().get_invite();
+    if !orbit_security::Invite::decode(&invite).is_ok_and(|i| i.addrs.iter().any(|a| a.ip() == IpAddr::V4(scope.local)))
+    {
+        return app.orbit_set(|o| {
+            o.set_connect_panel_status(tr!("A sala deve usar a mesma rede autorizada no Orbit Connect.").into())
+        });
+    }
+    let client = service.client();
+    let contacts: Vec<_> = app
+        .connect
+        .contacts
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| scope.allows(c.code.address))
+        .map(|(i, c)| (i, c.code))
+        .collect();
+    let generation = app.connect.probe_generation;
+    app.orbit_set(|o| o.set_connect_busy(true));
+    // Four tiny short-lived TLS connections at most, only while panel is open.
+    app.connect.probe_task = Some(app.rt.spawn(async move {
+        for chunk in contacts.chunks(4) {
+            let mut probes = tokio::task::JoinSet::new();
+            for &(index, code) in chunk {
+                let client = client.clone();
+                probes.spawn(async move { (index, client.probe(code).await) });
+            }
+            while let Some(result) = probes.join_next().await {
+                if let Ok((index, true)) = result {
+                    post(move |app| {
+                        if app.connect.probe_generation == generation && !app.connect.found.contains(&index) {
+                            app.connect.found.push(index);
+                            app.connect.found.sort_unstable();
+                            publish_found(app);
+                        }
+                    });
+                }
+            }
+        }
+        post(move |app| {
+            if app.connect.probe_generation == generation {
+                app.connect.probe_task = None;
+                let empty = app.connect.found.is_empty();
+                app.orbit_set(|o| {
+                    o.set_connect_busy(false);
+                    if empty {
+                        o.set_connect_panel_status(tr!("Nenhum contato disponível na rede selecionada.").into());
+                    }
+                });
+            }
+        });
+    }));
+}
+
+pub fn invite(app: &mut App, index: i32) {
+    if !matches!(app.mode, Mode::Host(_)) || app.connect.send_task.is_some() {
+        return;
+    }
+    let Ok(i) = usize::try_from(index) else { return };
+    if !app.connect.found.contains(&i) {
+        return;
+    }
+    let Some(service) = &app.connect.service else { return };
+    let Some(contact) = app.connect.contacts.get(i) else { return };
+    let client = service.client();
+    let code = contact.code;
+    let invite = app.ui().global::<Orbit>().get_invite().to_string();
+    let generation = app.connect.probe_generation;
+    app.orbit_set(|o| o.set_connect_sending(true));
+    app.connect.send_task = Some(app.rt.spawn(async move {
+        let ok = client.send_invite(code, &invite).await;
+        post(move |app| {
+            if app.connect.probe_generation == generation {
+                app.connect.send_task = None;
+                app.orbit_set(|o| {
+                    o.set_connect_sending(false);
+                    o.set_connect_panel_status(
+                        if ok {
+                            tr!("Convite enviado. Aguarde a pessoa aceitar.")
+                        } else {
+                            tr!("O contato não está mais disponível. Tente novamente.")
+                        }
+                        .into(),
+                    );
+                });
+            }
+        });
+    }));
+}
+
+fn receive(app: &mut App, generation: u64, invite: ReceivedInvite) {
+    if generation != app.connect.service_generation
+        || !app.connect.shown
+        || !matches!(app.mode, Mode::Idle)
+        || app.connect.pending.is_some()
+    {
+        return;
+    }
+    let Some(contact) = app.connect.contacts.iter().find(|c| c.code.fingerprint.matches(&invite.from)) else { return };
+    let label = contact.label.clone();
+    app.connect.pending = Some((invite, Instant::now()));
+    if let Some(service) = &app.connect.service {
+        service.set_available(false);
+    }
+    app.orbit_set(|o| {
+        o.set_connect_sender(label.as_str().into());
+        o.set_connect_incoming(true);
+    });
+    if app.config.ui.notifications && app.ui().window().is_minimized() && !crate::shell::covered(&app.ui()) {
+        crate::shell::notify("Orbit Connect", tr!("Você recebeu um convite de um contato autorizado."));
+    }
+    slint::Timer::single_shot(Duration::from_secs(60), move || {
+        crate::app::with_app(|app| {
+            if app.connect.service_generation == generation
+                && app.connect.pending.as_ref().is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(60))
+            {
+                answer(app, false);
+            }
+        });
+    });
+}
+
+pub fn answer(app: &mut App, accept: bool) {
+    app.orbit_set(|o| o.set_connect_incoming(false));
+    let pending = app.connect.pending.take();
+    availability(app);
+    if !accept || !matches!(app.mode, Mode::Idle) {
+        return;
+    }
+    let Some((invite, _)) = pending.filter(|(_, at)| at.elapsed() < Duration::from_secs(60)) else { return };
+    app.navigate(Screen::JoinRoom);
+    app.orbit_set(|o| o.set_join_invite(invite.invite.into()));
+    // Accepting is an explicit user action, but joining without a display
+    // name keeps the existing form and leaves the user in control.
+    if app.config.profile.display_name.is_some() {
+        crate::viewer::join(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn contact_edit_keeps_the_pinned_identity() {
+        let old =
+            ContactCode { fingerprint: orbit_security::Fingerprint([1; 32]), address: "26.1.2.3".parse().unwrap() };
+        let new_route = ContactCode { address: "26.1.2.4".parse().unwrap(), ..old };
+        let other_id = ContactCode { fingerprint: orbit_security::Fingerprint([2; 32]), ..new_route };
+        let mut contact = Contact { label: "Friend".into(), code: old };
+        assert!(update_existing_contact(&mut contact, "Renamed".into(), new_route));
+        assert_eq!(contact.code, new_route);
+        assert_eq!(contact.label, "Renamed");
+        assert!(!update_existing_contact(&mut contact, "Impostor".into(), other_id));
+        assert_eq!(contact.code, new_route);
+        assert_eq!(contact.label, "Renamed");
+    }
+
+    #[test]
+    fn contact_storage_rejects_corruption_duplicates_and_controls() {
+        let code =
+            ContactCode { fingerprint: orbit_security::Fingerprint([1; 32]), address: "26.1.2.3".parse().unwrap() };
+        let entry = format!("Amigos\t{}\n", code.encode());
+        assert_eq!(parse_contacts(entry.as_bytes()).unwrap().len(), 1);
+        assert!(parse_contacts(format!("{entry}{entry}").as_bytes()).is_err());
+        assert!(parse_contacts(b"broken").is_err());
+        assert!(!valid_label("bad\tname"));
+    }
+}
