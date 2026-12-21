@@ -35,7 +35,6 @@ component Step inherits HorizontalLayout {
 
 // Centered card: name, invite (pasted automatically when on the clipboard).
 export component JoinRoomScreen inherits Rectangle {
-    property <bool> show-favorites: false;
     Flickable {
         width: root.width;
         height: root.height;
@@ -129,52 +128,6 @@ export component JoinRoomScreen inherits Rectangle {
                                 }
                             }
 
-                            Button {
-                                text: root.show-favorites ? @tr("Ocultar favoritos") : @tr("Salas favoritas");
-                                kind: ButtonKind.secondary;
-                                clicked => { root.show-favorites = !root.show-favorites; }
-                            }
-                            if root.show-favorites: VerticalLayout {
-                                spacing: Theme.space-2;
-                                Text {
-                                    text: @tr("Salve apenas convites que quiser guardar. Convites temporários podem expirar.");
-                                    color: Theme.text-muted;
-                                    font-size: Theme.text-s;
-                                    wrap: word-wrap;
-                                }
-                                for name[index] in Orbit.favorite-rooms: HorizontalLayout {
-                                    spacing: Theme.space-2;
-                                    Button {
-                                        text: name;
-                                        kind: ButtonKind.secondary;
-                                        enabled: !Orbit.join-busy;
-                                        horizontal-stretch: 1;
-                                        clicked => { Orbit.select-favorite-room(index); }
-                                    }
-                                    Button {
-                                        text: @tr("Remover");
-                                        kind: ButtonKind.ghost;
-                                        enabled: !Orbit.join-busy;
-                                        clicked => { Orbit.remove-favorite-room(index); }
-                                    }
-                                }
-                                HorizontalLayout {
-                                    spacing: Theme.space-2;
-                                    TextField {
-                                        text <=> Orbit.favorite-label;
-                                        placeholder: @tr("Nome do favorito");
-                                        max-length: 32;
-                                        enabled: !Orbit.join-busy;
-                                        horizontal-stretch: 1;
-                                    }
-                                    Button {
-                                        text: @tr("Salvar");
-                                        kind: ButtonKind.secondary;
-                                        enabled: !Orbit.join-busy && Orbit.join-invite != "" && Orbit.favorite-label != "";
-                                        clicked => { Orbit.save-favorite-room(); }
-                                    }
-                                }
-                            }
                             if Orbit.join-hint != "" && Orbit.join-error == "": HorizontalLayout {
                                 spacing: Theme.space-2;
                                 VerticalLayout {

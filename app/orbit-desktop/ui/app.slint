@@ -315,6 +315,10 @@ export component AppWindow inherits Window {
                 if (Orbit.screen != Screen.home && !Orbit.create-busy) { Orbit.navigate(Screen.home); }
                 return accept;
             }
+            if (Orbit.connect-incoming && !Orbit.confirm-open && !Orbit.region-open && !Orbit.help-open && e.text == Key.Return) {
+                if (!e.repeat) { Orbit.connect-answer(true); }
+                return accept;
+            }
             if (root.modal-open) { return reject; }
             if (Orbit.screen == Screen.room) {
                 if (e.text == Key.UpArrow || e.text == Key.DownArrow) {

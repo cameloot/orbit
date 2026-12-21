@@ -179,6 +179,73 @@ export component ConnectIntro inherits Rectangle {
     }
 }
 
+// A miniature monitor: six real selectable locations, not a live preview
+// renderer. Explicit geometry avoids a self-referential layout.
+component NotificationSlot inherits Rectangle {
+    in property <bool> selected;
+    in property <string> title;
+    callback chosen();
+    border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : Theme.border-strong;
+    background: root.selected ? Theme.accent : hit.has-hover ? Theme.surface-hover : Theme.surface-pressed;
+    accessible-role: button;
+    accessible-label: root.title;
+    property <color> ink: root.selected ? Theme.on-accent : Theme.text-muted;
+    Rectangle {
+        x: 9px; y: 10px;
+        width: 8px; height: 8px;
+        border-radius: 4px;
+        background: root.ink;
+    }
+    Rectangle {
+        x: 23px; y: 10px;
+        width: root.width * 0.54 - 10px; height: 7px;
+        border-radius: 3px;
+        background: root.ink;
+    }
+    Rectangle {
+        x: 10px; y: 29px;
+        width: root.width - 20px; height: 7px;
+        border-radius: 3px;
+        background: root.ink;
+        opacity: 0.36;
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.chosen(); }
+    }
+}
+
+component NotificationPositionPicker inherits Rectangle {
+    in property <int> selected;
+    callback changed(int);
+    height: 206px;
+    min-width: 240px;
+    border-radius: Theme.radius-l;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    for name[i] in [@tr("Superior esquerdo"), @tr("Centro esquerdo"), @tr("Inferior esquerdo")]: NotificationSlot {
+        x: 16px;
+        y: 14px + i * 65px;
+        width: root.width * 0.27;
+        height: 48px;
+        title: name;
+        selected: root.selected == i + 4;
+        chosen => { root.changed(i + 4); }
+    }
+    for name[i] in [@tr("Superior direito"), @tr("Centro direito"), @tr("Inferior direito")]: NotificationSlot {
+        x: root.width - self.width - 16px;
+        y: 14px + i * 65px;
+        width: root.width * 0.27;
+        height: 48px;
+        title: name;
+        selected: root.selected == i + 1;
+        chosen => { root.changed(i + 1); }
+    }
+}
+
 export component ConnectIdSettings inherits VerticalLayout {
     property <bool> revealed: false;
     spacing: Theme.space-4;
@@ -261,6 +328,82 @@ export component ConnectIdSettings inherits VerticalLayout {
             clicked => { Orbit.connect-select-adapter(i); }
         }
     }
+    Section {
+        title: @tr("CONVITES RECEBIDOS");
+        InlineField {
+            label: @tr("Não perturbe");
+            helper: @tr("Não recebe convites enquanto estiver ativado. Você ainda pode convidar pessoas.");
+            Toggle {
+                checked: Orbit.connect-dnd;
+                toggled(value) => { Orbit.connect-set-dnd(value); }
+            }
+        }
+        InlineField {
+            label: @tr("Som do convite");
+            helper: @tr("Usa o volume definido em Aparência. Não toca se os sons do Orbit estiverem desativados.");
+            Toggle {
+                checked: Orbit.connect-invite-sound;
+                toggled(value) => { Orbit.connect-set-invite-sound(value); }
+            }
+        }
+        Button {
+            text: @tr("Ouvir som do convite");
+            icon: Icons.volume;
+            kind: ButtonKind.ghost;
+            clicked => { Orbit.connect-preview-sound(); }
+        }
+        InlineField {
+            label: @tr("Atalhos globais de convite");
+            helper: @tr("{} aceita · {} recusa. Edite em Atalhos. Só ficam ativos durante um convite.", Orbit.connect-accept-key-label, Orbit.connect-decline-key-label);
+            Toggle {
+                checked: Orbit.connect-invite-hotkeys;
+                toggled(value) => { Orbit.connect-set-invite-hotkeys(value); }
+            }
+        }
+        InlineField {
+            label: @tr("Notificação fora do Orbit");
+            helper: @tr("Mostra o convite sobre a área de trabalho quando o Orbit não está em foco, sem interromper o aplicativo ativo. Respeita as notificações em Aplicativo.");
+            Toggle {
+                checked: Orbit.connect-invite-popup != 0;
+                toggled(value) => { Orbit.connect-set-invite-popup(value ? Orbit.connect-invite-position : 0); }
+            }
+        }
+        if Orbit.connect-invite-popup != 0: Field {
+            label: @tr("Posição da notificação");
+            helper: @tr("Clique na posição desejada. O Orbit respeita a área útil e a escala do monitor em uso.");
+            NotificationPositionPicker {
+                selected: Orbit.connect-invite-popup;
+                changed(position) => { Orbit.connect-set-invite-popup(position); }
+            }
+        }
+        if Orbit.connect-invite-popup != 0: Field {
+            label: @tr("Tamanho da notificação");
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                for size[i] in [@tr("Compacta"), @tr("Normal"), @tr("Grande")]: Button {
+                    text: size;
+                    kind: Orbit.connect-invite-size == i ? ButtonKind.primary : ButtonKind.secondary;
+                    horizontal-stretch: 1;
+                    clicked => { Orbit.connect-set-invite-size(i); }
+                }
+            }
+            Button {
+                text: @tr("Visualizar notificação");
+                kind: ButtonKind.secondary;
+                clicked => { Orbit.connect-preview-popup(); }
+            }
+        }
+        if Orbit.connect-invite-popup != 0: InlineField {
+            label: @tr("Não sobrepor jogos e tela cheia");
+            helper: @tr("Evita mostrar a janela de convite sobre um aplicativo em tela cheia. O som e o diálogo no Orbit continuam disponíveis.");
+            Toggle {
+                checked: Orbit.connect-quiet-fullscreen;
+                toggled(value) => { Orbit.connect-set-quiet-fullscreen(value); }
+            }
+        }
+        Paragraph { text: @tr("Você fica indisponível para convites enquanto estiver em uma sala ou conectando."); }
+    }
+
 }
 
 export component ConnectContactsSettings inherits VerticalLayout {
@@ -303,6 +446,11 @@ export component ConnectContactsSettings inherits VerticalLayout {
                         clicked => { root.revealed-index = root.revealed-index == contact.index ? -1 : contact.index; }
                     }
                     IconButton {
+                        icon: Icons.network; tooltip: @tr("Testar conexão");
+                        enabled: !Orbit.connect-testing;
+                        clicked => { Orbit.connect-test-contact(contact.index); }
+                    }
+                    IconButton {
                         icon: Icons.sliders; tooltip: @tr("Editar contato");
                         clicked => {
                             root.input-revealed = false;
@@ -325,6 +473,7 @@ export component ConnectContactsSettings inherits VerticalLayout {
             }
         }
     }
+    if Orbit.connect-test-status != "": Paragraph { text: Orbit.connect-test-status; }
     Section {
         title: Orbit.connect-editing >= 0 ? @tr("EDITAR CONTATO") : @tr("ADICIONAR CONTATO");
         Paragraph { text: @tr("Se o endereço da pessoa mudar, atualize seu código aqui. O ID permanece o mesmo."); }
@@ -454,11 +603,12 @@ export component ConnectIncoming inherits Rectangle {
     keys := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) { if (!e.repeat) { Orbit.connect-answer(false); } return accept; }
+            if (e.text == Key.Return) { if (!e.repeat) { Orbit.connect-answer(true); } return accept; }
             return reject;
         }
     }
     Rectangle {
-        width: min(440px, root.width - 40px);
+        width: min(460px, root.width - 40px);
         height: body.preferred-height;
         background: Theme.surface;
         border-width: 1px;
@@ -467,17 +617,39 @@ export component ConnectIncoming inherits Rectangle {
         body := VerticalLayout {
             padding: Theme.space-5;
             spacing: Theme.space-3;
-            Text {
-                text: @tr("Convite do Orbit Connect");
-                font-size: Theme.text-l;
-                font-weight: 600;
-                color: Theme.text;
+            HorizontalLayout {
+                spacing: Theme.space-3;
+                OrbitLogo { size: 36px; spinning: false; }
+                Text {
+                    text: @tr("Convite do Orbit Connect");
+                    font-size: Theme.text-l;
+                    font-weight: 600;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
             }
-            Text {
-                text: @tr("{} convidou você para uma sala.", Orbit.connect-sender);
-                font-size: Theme.text-m;
-                color: Theme.text;
-                wrap: word-wrap;
+            Rectangle {
+                height: sender.preferred-height;
+                background: Theme.surface-raised;
+                border-radius: Theme.radius-m;
+                sender := VerticalLayout {
+                    padding: Theme.space-3;
+                    spacing: Theme.space-1;
+                    Text {
+                        text: Orbit.connect-sender;
+                        font-size: Theme.text-xl;
+                        font-weight: 700;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: @tr("Convidou você para uma sala.");
+                        font-size: Theme.text-m;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
             }
             Paragraph { text: @tr("Contato autorizado na rede privada. Você só entra se aceitar. O convite expira em 60 segundos."); }
             HorizontalLayout {
@@ -485,6 +657,22 @@ export component ConnectIncoming inherits Rectangle {
                 spacing: Theme.space-2;
                 Button { text: @tr("Recusar"); clicked => { Orbit.connect-answer(false); } }
                 Button { text: @tr("Aceitar"); kind: ButtonKind.primary; clicked => { Orbit.connect-answer(true); } }
+            }
+            Text {
+                text: @tr("Enter para aceitar · Esc para recusar");
+                color: Theme.text-faint;
+                font-size: Theme.text-s;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            if Orbit.connect-accept-hotkey || Orbit.connect-decline-hotkey: Text {
+                text: Orbit.connect-accept-hotkey && Orbit.connect-decline-hotkey
+                    ? @tr("Global: {} aceita · {} recusa", Orbit.connect-accept-key-label, Orbit.connect-decline-key-label)
+                    : Orbit.connect-accept-hotkey ? @tr("Global: {} aceita", Orbit.connect-accept-key-label) : @tr("Global: {} recusa", Orbit.connect-decline-key-label);
+                color: Theme.text-faint;
+                font-size: Theme.text-s;
+                horizontal-alignment: right;
+                wrap: word-wrap;
             }
         }
     }

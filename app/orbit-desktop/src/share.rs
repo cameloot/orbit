@@ -130,7 +130,6 @@ pub struct Share {
     /// Pointer marks on this screen go out in the stream (see `StreamInfo`).
     pub marks_in_stream: bool,
     pub busy: bool,
-    pub paused: bool,
     /// Automatic restarts after GPU resets, to give up on a driver that
     /// keeps crashing.
     reset_restarts: Vec<std::time::Instant>,
@@ -155,7 +154,6 @@ impl Share {
             protected: false,
             exclusive: false,
             busy: false,
-            paused: false,
             reset_restarts: Vec::new(),
         }
     }
@@ -386,7 +384,6 @@ fn video_error_message(e: &VideoError) -> String {
 /// Starts sharing with the current choice.
 pub fn start(app: &mut App) {
     if let Some(sh) = share_mut(app) {
-        sh.paused = false;
         sh.recovery_level = 0;
         sh.compatibility_codec = false;
         sh.reset_restarts.clear();
@@ -601,7 +598,6 @@ pub fn codecs_changed(app: &mut App) {
 
 pub fn stop(app: &mut App) {
     let Some(sh) = share_mut(app) else { return };
-    sh.paused = false;
     if !sh.live() {
         sh.generation = SHARE_GENERATION.fetch_add(1, Ordering::Relaxed);
         return;
@@ -617,25 +613,6 @@ pub fn stop(app: &mut App) {
         stage.apply();
     }
     crate::room::refresh(app);
-}
-
-/// Privacy-friendly pause releases both capture devices. Resume starts a
-/// fresh epoch using the same choice; remote viewers see the share end and reappear.
-pub fn toggle_pause(app: &mut App) {
-    let Some(sh) = share_mut(app) else { return };
-    if sh.busy {
-        return;
-    }
-    if sh.live() {
-        stop(app);
-        if let Some(sh) = share_mut(app) {
-            sh.paused = true;
-        }
-        app.toast(tr!("Transmissão pausada. Nenhuma imagem ou som está sendo enviado."));
-        crate::room::refresh(app);
-    } else if sh.paused && sh.choice.is_some() {
-        start(app);
-    }
 }
 
 pub fn toggle(app: &mut App) {

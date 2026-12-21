@@ -309,6 +309,12 @@ pub fn apply(ui: &AppWindow, cfg: &UiConfig) {
     let t = ui.global::<Theme>();
     t.set_roundness(cfg.corners.factor());
     t.set_motion(cfg.motion);
+    t.set_logo_speed(match cfg.logo_speed {
+        0 => 0.55,
+        2 => 1.7,
+        _ => 1.0,
+    });
+    t.set_logo_reverse(cfg.logo_reverse);
     t.set_font_family(cfg.font.family().into());
     t.set_bg(color(b.bg));
     t.set_surface(color(b.surface));
@@ -380,5 +386,59 @@ mod tests {
             assert!(contrast(fg, readable(mix(a, 0x000000, 0.16), fg)) >= TEXT_CONTRAST);
             assert!(contrast(fg, readable(mix(a, 0xffffff, 0.12), fg)) >= TEXT_CONTRAST);
         }
+    }
+}
+
+// Portable, versioned, strictly parsed visual settings only. No nickname,
+// contact, invite, endpoint, path, credential or executable content.
+pub fn export_code(cfg: &UiConfig) -> String {
+    let theme = ThemeChoice::ALL.iter().position(|t| *t == cfg.theme).unwrap_or(0);
+    let accent = parse_hex(&cfg.custom_accent).unwrap_or(0x3b78e0);
+    format!("orbit-theme/1/{theme}/#{accent:06x}/{}", u8::from(cfg.custom_light))
+}
+
+pub fn import_code(cfg: &mut UiConfig, input: &str) -> bool {
+    let mut parts = input.trim().split('/');
+    if parts.next() != Some("orbit-theme") || parts.next() != Some("1") {
+        return false;
+    }
+    let Some(theme) = parts.next().and_then(|v| v.parse::<usize>().ok()).and_then(|i| ThemeChoice::ALL.get(i)) else {
+        return false;
+    };
+    let Some(accent) = parts.next().and_then(parse_hex) else {
+        return false;
+    };
+    let light = match parts.next() {
+        Some("0") => false,
+        Some("1") => true,
+        _ => return false,
+    };
+    if parts.next().is_some() {
+        return false;
+    }
+    cfg.theme = *theme;
+    cfg.custom_accent = format!("#{accent:06x}");
+    cfg.custom_light = light;
+    true
+}
+
+#[cfg(test)]
+mod portable_theme_tests {
+    use super::*;
+    #[test]
+    fn roundtrip_and_invalid_input_are_atomic() {
+        let mut cfg = UiConfig {
+            theme: ThemeChoice::Custom,
+            custom_accent: "#abcdef".into(),
+            custom_light: true,
+            ..Default::default()
+        };
+        let code = export_code(&cfg);
+        let original = cfg.clone();
+        assert!(!import_code(&mut cfg, "orbit-theme/1/99/#123456/0"));
+        assert_eq!(cfg, original);
+        let mut other = UiConfig::default();
+        assert!(import_code(&mut other, &code));
+        assert_eq!(export_code(&other), code);
     }
 }

@@ -97,7 +97,6 @@ pub fn status(
         status_text: text.into(),
         reconnecting,
         live: share.live(),
-        paused: share.paused,
         busy: share.busy,
         stream_summary: share.summary().into(),
         audience: share.audience().into(),

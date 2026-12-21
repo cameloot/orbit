@@ -47,8 +47,10 @@ pub struct State {
     probe_generation: u64,
     probe_task: Option<tokio::task::JoinHandle<()>>,
     send_task: Option<tokio::task::JoinHandle<()>>,
+    test_task: Option<tokio::task::JoinHandle<()>>,
     found: Vec<usize>,
     pending: Option<(ReceivedInvite, Instant)>,
+    invite_serial: u64,
 }
 
 fn path(app: &App, file: &str) -> Option<PathBuf> {
@@ -175,7 +177,21 @@ fn publish_found(app: &App) {
     app.orbit_set(|o| o.set_connect_found(ModelRc::new(VecModel::from(found))));
 }
 
+pub fn publish_preferences(app: &App) {
+    let c = &app.config.connect;
+    app.orbit_set(|o| {
+        o.set_connect_invite_sound(c.invite_sound);
+        o.set_connect_invite_hotkeys(c.invite_hotkeys);
+        o.set_connect_invite_popup(i32::from(c.invite_popup));
+        o.set_connect_invite_position(i32::from(c.invite_position));
+        o.set_connect_invite_size(i32::from(c.invite_size));
+        o.set_connect_dnd(c.do_not_disturb);
+        o.set_connect_quiet_fullscreen(c.quiet_fullscreen);
+    });
+}
+
 fn publish(app: &App) {
+    publish_preferences(app);
     let adapters: Vec<SharedString> =
         app.connect.adapters.iter().map(|a| format!("{} · {}", a.name, a.ip).into()).collect();
     let contacts: Vec<_> = app.connect.contacts.iter().enumerate().map(|(i, c)| row(i, c)).collect();
@@ -238,9 +254,15 @@ fn stop(app: &mut App) {
     close_panel(app);
     app.connect.service_generation = app.connect.service_generation.wrapping_add(1);
     app.connect.service = None;
-    app.connect.pending = None;
+    if let Some(task) = app.connect.test_task.take() {
+        task.abort();
+    }
+    crate::shell::dismiss_invite();
+    clear_pending(app);
     app.orbit_set(|o| {
         o.set_connect_ready(false);
+        o.set_connect_testing(false);
+        o.set_connect_test_status("".into());
         o.set_connect_incoming(false);
     });
 }
@@ -296,7 +318,14 @@ fn restart(app: &mut App) {
     }
     let generation = app.connect.service_generation;
     let callback = Arc::new(move |invite| post(move |app| receive(app, generation, invite)));
-    match ConnectService::start(app.rt.handle(), scope, identity, contacts, matches!(app.mode, Mode::Idle), callback) {
+    match ConnectService::start(
+        app.rt.handle(),
+        scope,
+        identity,
+        contacts,
+        matches!(app.mode, Mode::Idle) && !app.config.connect.do_not_disturb,
+        callback,
+    ) {
         Ok(service) => {
             app.connect.service = Some(service);
             status(app, tr!("Pronto para convites na rede selecionada."));
@@ -321,10 +350,101 @@ pub fn yield_room_port(app: &mut App) {
     }
 }
 
-pub fn availability(app: &App) {
-    if let Some(service) = &app.connect.service {
-        service.set_available(app.connect.shown && app.connect.pending.is_none() && matches!(app.mode, Mode::Idle));
+/// Called on every room transition. A queued UI invite cannot survive
+/// entry into a room, including a join in progress or a reconnect.
+pub fn availability(app: &mut App) {
+    if !matches!(&app.mode, Mode::Idle) || app.config.connect.do_not_disturb {
+        crate::shell::dismiss_invite();
+        clear_pending(app);
     }
+    if let Some(service) = &app.connect.service {
+        service.set_available(
+            app.connect.shown
+                && app.connect.pending.is_none()
+                && !app.config.connect.do_not_disturb
+                && matches!(app.mode, Mode::Idle),
+        );
+    }
+}
+
+/// Do not advertise availability or play/queue invitations in this mode.
+pub fn set_dnd(app: &mut App, enabled: bool) {
+    app.config.connect.do_not_disturb = enabled;
+    availability(app);
+    app.persist();
+    publish_preferences(app);
+}
+
+/// Preview is intentionally inert: never registers keys, never joins a room.
+pub fn preview_popup(app: &mut App) {
+    if app.connect.pending.is_some() || !matches!(app.mode, Mode::Idle) {
+        return;
+    }
+    let ui = app.ui();
+    let cfg = &app.config.connect;
+    let _ = crate::shell::present_invite(crate::invite_popup::Request {
+        id: 0,
+        sender: tr!("Seu contato").into(),
+        main: crate::shell::main_hwnd(&ui).map_or(0, |h| h.0 as isize),
+        position: cfg.invite_position,
+        hotkeys: cfg.invite_hotkeys,
+        shortcuts: [app.config.ui.shortcuts.invite_accept.clone(), app.config.ui.shortcuts.invite_decline.clone()],
+        size: cfg.invite_size,
+        palette: crate::invite_popup::Palette::from_ui(&ui),
+        preview: true,
+        quiet_fullscreen: false,
+        private: app.config.ui.hide_from_share,
+    });
+}
+
+/// An explicit mutual-identity probe on the existing private scope. No
+/// scanning, presence polling, public endpoints, or persistent test sockets.
+pub fn test_contact(app: &mut App, index: i32) {
+    if app.connect.test_task.is_some() {
+        return;
+    }
+    let Some(contact) = usize::try_from(index).ok().and_then(|i| app.connect.contacts.get(i)) else { return };
+    let Some(service) = &app.connect.service else {
+        return app
+            .orbit_set(|o| o.set_connect_test_status(tr!("Ative o Connect e selecione a rede primeiro.").into()));
+    };
+    let Some((_, scope)) = selected(app) else { return };
+    if !scope.allows(contact.code.address) {
+        return app.orbit_set(|o| o.set_connect_test_status(tr!("O contato está fora da rede selecionada.").into()));
+    }
+    let code = contact.code;
+    let label = contact.label.clone();
+    let client = service.client();
+    let generation = app.connect.service_generation;
+    app.orbit_set(|o| {
+        o.set_connect_testing(true);
+        o.set_connect_test_status(tr!("Verificando {}…", label).into());
+    });
+    app.connect.test_task = Some(app.rt.spawn(async move {
+        let start = Instant::now();
+        let available = client.probe(code).await;
+        let elapsed = start.elapsed().as_millis();
+        post(move |app| {
+            if app.connect.service_generation != generation {
+                return;
+            }
+            app.connect.test_task = None;
+            app.orbit_set(|o| {
+                o.set_connect_testing(false);
+                o.set_connect_test_status(
+                    if available {
+                        tr!("{}: disponível · conexão autenticada em {} ms.", label, elapsed)
+                    } else {
+                        tr!(
+                            "{}: indisponível. Verifique a rede, ambos os IDs, o firewall e se o contato está livre.",
+                            label
+                        )
+                    }
+                    .into(),
+                );
+            });
+        });
+    }));
 }
 
 pub fn enable(app: &mut App, enabled: bool) {
@@ -549,9 +669,14 @@ pub fn open_panel(app: &mut App) {
 }
 
 pub fn invite(app: &mut App, index: i32) {
-    if !matches!(app.mode, Mode::Host(_)) || app.connect.send_task.is_some() {
+    if app.connect.send_task.is_some() {
         return;
     }
+    let Some(host) = crate::host::hosting(app) else { return };
+    if host.room.admission_policy().0 {
+        return;
+    }
+    let (invite, _) = host.room.invite();
     let Ok(i) = usize::try_from(index) else { return };
     if !app.connect.found.contains(&i) {
         return;
@@ -560,7 +685,6 @@ pub fn invite(app: &mut App, index: i32) {
     let Some(contact) = app.connect.contacts.get(i) else { return };
     let client = service.client();
     let code = contact.code;
-    let invite = app.ui().global::<Orbit>().get_invite().to_string();
     let generation = app.connect.probe_generation;
     app.orbit_set(|o| o.set_connect_sending(true));
     app.connect.send_task = Some(app.rt.spawn(async move {
@@ -584,31 +708,68 @@ pub fn invite(app: &mut App, index: i32) {
     }));
 }
 
+fn clear_pending(app: &mut App) {
+    if app.connect.pending.take().is_some() {
+        crate::shell::dismiss_invite();
+        app.orbit_set(|o| {
+            o.set_connect_incoming(false);
+            o.set_connect_sender("".into());
+            o.set_connect_accept_hotkey(false);
+            o.set_connect_decline_hotkey(false);
+        });
+    }
+}
+
 fn receive(app: &mut App, generation: u64, invite: ReceivedInvite) {
     if generation != app.connect.service_generation
         || !app.connect.shown
         || !matches!(app.mode, Mode::Idle)
         || app.connect.pending.is_some()
+        || app.config.connect.do_not_disturb
     {
         return;
     }
     let Some(contact) = app.connect.contacts.iter().find(|c| c.code.fingerprint.matches(&invite.from)) else { return };
     let label = contact.label.clone();
+    app.connect.invite_serial = app.connect.invite_serial.wrapping_add(1);
+    let id = app.connect.invite_serial;
     app.connect.pending = Some((invite, Instant::now()));
     if let Some(service) = &app.connect.service {
         service.set_available(false);
     }
+    let ui = app.ui();
+    let in_front = crate::shell::in_front(&ui);
+    let prefs = &app.config.connect;
+    let bits = crate::shell::present_invite(crate::invite_popup::Request {
+        id,
+        sender: label.clone(),
+        main: crate::shell::main_hwnd(&ui).map_or(0, |h| h.0 as isize),
+        position: if !in_front && app.config.ui.notifications { prefs.invite_popup } else { 0 },
+        hotkeys: prefs.invite_hotkeys,
+        shortcuts: [app.config.ui.shortcuts.invite_accept.clone(), app.config.ui.shortcuts.invite_decline.clone()],
+        size: prefs.invite_size,
+        palette: crate::invite_popup::Palette::from_ui(&ui),
+        preview: false,
+        quiet_fullscreen: prefs.quiet_fullscreen,
+        private: app.config.ui.hide_from_share,
+    });
     app.orbit_set(|o| {
         o.set_connect_sender(label.as_str().into());
+        o.set_connect_accept_hotkey(bits & 1 != 0);
+        o.set_connect_decline_hotkey(bits & 2 != 0);
         o.set_connect_incoming(true);
     });
-    if app.config.ui.notifications && app.ui().window().is_minimized() && !crate::shell::covered(&app.ui()) {
-        crate::shell::notify("Orbit Connect", tr!("Você recebeu um convite de um contato autorizado."));
+    if prefs.invite_sound {
+        app.sound(crate::app::SoundKind::Invite);
+    }
+    if !in_front && app.config.ui.notifications {
+        crate::shell::flash(&ui);
     }
     slint::Timer::single_shot(Duration::from_secs(60), move || {
         crate::app::with_app(|app| {
             if app.connect.service_generation == generation
-                && app.connect.pending.as_ref().is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(60))
+                && app.connect.invite_serial == id
+                && app.connect.pending.is_some()
             {
                 answer(app, false);
             }
@@ -616,21 +777,34 @@ fn receive(app: &mut App, generation: u64, invite: ReceivedInvite) {
     });
 }
 
+/// Native buttons and global shortcuts are tied to exactly the displayed offer.
+pub fn answer_serial(app: &mut App, id: u64, accept: bool) {
+    if app.connect.invite_serial == id && app.connect.pending.is_some() {
+        answer(app, accept);
+    }
+}
+
 pub fn answer(app: &mut App, accept: bool) {
-    app.orbit_set(|o| o.set_connect_incoming(false));
-    let pending = app.connect.pending.take();
-    availability(app);
-    if !accept || !matches!(app.mode, Mode::Idle) {
+    let Some((invite, at)) = app.connect.pending.take() else { return };
+    crate::shell::dismiss_invite();
+    app.orbit_set(|o| {
+        o.set_connect_incoming(false);
+        o.set_connect_sender("".into());
+        o.set_connect_accept_hotkey(false);
+        o.set_connect_decline_hotkey(false);
+    });
+    if !accept || !matches!(app.mode, Mode::Idle) || at.elapsed() >= Duration::from_secs(60) {
+        availability(app);
         return;
     }
-    let Some((invite, _)) = pending.filter(|(_, at)| at.elapsed() < Duration::from_secs(60)) else { return };
+    // Explicit accept is allowed to restore Orbit, unlike merely receiving an invite.
+    app.show_window();
     app.navigate(Screen::JoinRoom);
     app.orbit_set(|o| o.set_join_invite(invite.invite.into()));
-    // Accepting is an explicit user action, but joining without a display
-    // name keeps the existing form and leaves the user in control.
     if app.config.profile.display_name.is_some() {
         crate::viewer::join(app);
     }
+    availability(app);
 }
 
 #[cfg(test)]

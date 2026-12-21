@@ -2064,23 +2064,13 @@ msgstr "Preset loaded. Review the settings and apply."
 msgid "Modo de reprodução alterado."
 msgstr "Playback mode changed."
 
-msgid "Não foi possível abrir os favoritos protegidos."
-msgstr "Could not open protected favorites."
 
-msgid "Dê um nome de até 32 caracteres ao favorito."
-msgstr "Give the favorite a name of up to 32 characters."
 
-msgid "Você pode salvar até 12 favoritos."
-msgstr "You can save up to 12 favorites."
 
-msgid "Não foi possível salvar o favorito."
-msgstr "Could not save the favorite."
 
 msgid "Favorito salvo neste PC."
 msgstr "Favorite saved on this PC."
 
-msgid "Convite favorito selecionado."
-msgstr "Favorite invite selected."
 
 msgid "{} assistindo"
 msgstr "{} watching"
@@ -2094,29 +2084,15 @@ msgstr "No viewers"
 msgid "Limite local de FPS"
 msgstr "Local FPS limit"
 
-msgid "Transmissão pausada. Nenhuma imagem ou som está sendo enviado."
-msgstr "Stream paused. No video or audio is being sent."
 
-msgid "Ocultar favoritos"
-msgstr "Hide favorites"
 
-msgid "Salas favoritas"
-msgstr "Favorite rooms"
 
-msgid "Salve apenas convites que quiser guardar. Convites temporários podem expirar."
-msgstr "Save only the invites you want to keep. Temporary invites can expire."
 
-msgid "Nome do favorito"
-msgstr "Favorite name"
 
 msgid "Trocar tela ou ajustar a transmissão"
 msgstr "Switch screen or adjust stream"
 
-msgid "Retomar transmissão"
-msgstr "Resume stream"
 
-msgid "Pausar transmissão"
-msgstr "Pause stream"
 
 msgid "Distrito Neon"
 msgstr "Neon District"
@@ -2142,8 +2118,6 @@ msgstr "Cinema"
 msgid "Ultra"
 msgstr "Ultra"
 
-msgid "Pausada · imagem e áudio desligados"
-msgstr "Paused · video and audio off"
 
 msgid "Buffer mínimo. Pode causar cortes em conexões instáveis."
 msgstr "Minimum buffer. May stutter on unstable connections."
@@ -2477,3 +2451,276 @@ msgstr "Exchange your codes"
 
 msgid "Você está compartilhando"
 msgstr "You're sharing your screen"
+
+msgid "A notificação usa a área útil do monitor em que você está."
+msgstr "The notification uses the work area of your active monitor."
+
+msgid "Aceitar · Ctrl+Alt+Y"
+msgstr "Accept · Ctrl+Alt+Y"
+
+msgid "Atalhos globais de convite"
+msgstr "Global invitation shortcuts"
+
+msgid "CONVITES RECEBIDOS"
+msgstr "INCOMING INVITATIONS"
+
+msgid "Centro"
+msgstr "Center"
+
+msgid "Convidou você para uma sala."
+msgstr "Invited you to a room."
+
+msgid "Créditos de áudio"
+msgstr "Sound credits"
+
+msgid "Ctrl+Alt+Y aceita e Ctrl+Alt+N recusa. Só ficam ativos enquanto existe um convite pendente."
+msgstr "Ctrl+Alt+Y accepts and Ctrl+Alt+N declines. They are active only while an invitation is pending."
+
+msgid "Direita"
+msgstr "Right"
+
+msgid "Embaixo"
+msgstr "Bottom"
+
+msgid "Enter para aceitar · Esc para recusar"
+msgstr "Enter to accept · Esc to decline"
+
+msgid "Esquerda"
+msgstr "Left"
+
+msgid "Evita mostrar a janela de convite sobre um aplicativo em tela cheia. O som e o diálogo no Orbit continuam disponíveis."
+msgstr "Avoids showing the invitation over a fullscreen app. The sound and Orbit dialog remain available."
+
+msgid "Global: Ctrl+Alt+N recusa"
+msgstr "Global: Ctrl+Alt+N declines"
+
+msgid "Global: Ctrl+Alt+Y aceita"
+msgstr "Global: Ctrl+Alt+Y accepts"
+
+msgid "Global: Ctrl+Alt+Y aceita · Ctrl+Alt+N recusa"
+msgstr "Global: Ctrl+Alt+Y accepts · Ctrl+Alt+N declines"
+
+msgid "Mostra o convite sobre a área de trabalho quando o Orbit não está em foco, sem interromper o aplicativo ativo. Respeita as notificações em Aplicativo."
+msgstr "Shows the invitation on the desktop when Orbit is not focused, without interrupting the active app. Respects the notification setting in Application."
+
+msgid "Notificação fora do Orbit"
+msgstr "Notification outside Orbit"
+
+msgid "Não foi possível abrir o site do Bfxr."
+msgstr "Could not open the Bfxr website."
+
+msgid "Não sobrepor jogos e tela cheia"
+msgstr "Do not overlay games and fullscreen apps"
+
+msgid "O convite expira em 60 segundos."
+msgstr "The invitation expires in 60 seconds."
+
+msgid "Os efeitos sonoros do Orbit foram criados com Bfxr."
+msgstr "Orbit's sound effects were created with Bfxr."
+
+msgid "Ouvir som do convite"
+msgstr "Preview invitation sound"
+
+msgid "Posição da notificação"
+msgstr "Notification position"
+
+msgid "Recusar · Ctrl+Alt+N"
+msgstr "Decline · Ctrl+Alt+N"
+
+msgid "Som do convite"
+msgstr "Invitation sound"
+
+msgid "Topo"
+msgstr "Top"
+
+msgid "Usa o volume definido em Aparência. Não toca se os sons do Orbit estiverem desativados."
+msgstr "Uses the volume set in Appearance. Does not play when Orbit sounds are disabled."
+
+msgid "Você fica indisponível para convites enquanto estiver em uma sala ou conectando."
+msgstr "You are unavailable for invitations while in a room or connecting."
+
+msgid "A sala está bloqueada para novas entradas."
+msgstr "The room is locked to new participants."
+
+msgid "ATALHOS"
+msgstr "SHORTCUTS"
+
+msgid "Aceitar convite (Orbit Connect)"
+msgstr "Accept invite (Orbit Connect)"
+
+msgid "Ative o Connect e selecione a rede primeiro."
+msgstr "Enable Connect and select a network first."
+
+msgid "Bloquear novas entradas"
+msgstr "Lock new joins"
+
+msgid "Centro direito"
+msgstr "Center right"
+
+msgid "Centro esquerdo"
+msgstr "Center left"
+
+msgid "Clique na posição desejada. O Orbit respeita a área útil e a escala do monitor em uso."
+msgstr "Select a position. Orbit respects the active monitor’s work area and scaling."
+
+msgid "Codificadores detectados"
+msgstr "Detected encoders"
+
+msgid "Colar tema"
+msgstr "Paste theme"
+
+msgid "Compacta"
+msgstr "Compact"
+
+msgid "Convite de uso único"
+msgstr "Single-use invite"
+
+msgid "Copiar tema"
+msgstr "Copy theme"
+
+msgid "Código de tema inválido ou incompatível."
+msgstr "Invalid or incompatible theme code."
+
+msgid "Entrada"
+msgstr "Join"
+
+msgid "Esse atalho já está em uso no Orbit."
+msgstr "This shortcut is already used by Orbit."
+
+msgid "Esse atalho já é usado para convites."
+msgstr "This shortcut is already used for invitations."
+
+msgid "Fontes de captura"
+msgstr "Capture sources"
+
+msgid "Global: {} aceita"
+msgstr "Global: {} accepts"
+
+msgid "Global: {} aceita · {} recusa"
+msgstr "Global: {} accepts · {} declines"
+
+msgid "Global: {} recusa"
+msgstr "Global: {} declines"
+
+msgid "Grande"
+msgstr "Large"
+
+msgid "Inferior direito"
+msgstr "Bottom right"
+
+msgid "Inferior esquerdo"
+msgstr "Bottom left"
+
+msgid "Inverter direção da órbita"
+msgstr "Reverse orbit direction"
+
+msgid "Início da transmissão"
+msgstr "Share started"
+
+msgid "Lenta"
+msgstr "Slow"
+
+msgid "Nenhum codificador de hardware encontrado"
+msgstr "No hardware encoder detected"
+
+msgid "Não disponível nesta versão do Windows"
+msgstr "Not available on this Windows version"
+
+msgid "Não foi possível concluir a verificação."
+msgstr "Could not complete the check."
+
+msgid "Não foi possível copiar o tema."
+msgstr "Could not copy the theme."
+
+msgid "Não perturbe"
+msgstr "Do not disturb"
+
+msgid "Não recebe convites enquanto estiver ativado. Você ainda pode convidar pessoas."
+msgstr "Block incoming invitations while enabled. You can still invite contacts."
+
+msgid "O contato está fora da rede selecionada."
+msgstr "The contact is outside the selected network."
+
+msgid "O código muda após cada nova entrada. Envie um convite por vez."
+msgstr "The code changes after every new join. Send one invitation at a time."
+
+msgid "ORBIT CONNECT · PRÉVIA"
+msgstr "ORBIT CONNECT · PREVIEW"
+
+msgid "Ouvir som"
+msgstr "Preview sound"
+
+msgid "Recusar convite (Orbit Connect)"
+msgstr "Decline invite (Orbit Connect)"
+
+msgid "Rápida"
+msgstr "Fast"
+
+msgid "Sala bloqueada. Quem já estava na sala pode reconectar."
+msgstr "Room locked. Existing participants may reconnect."
+
+msgid "Saída"
+msgstr "Leave"
+
+msgid "Seu contato"
+msgstr "Your contact"
+
+msgid "Somente durante um convite pendente. Use F1 a F12 ou Ctrl/Alt + tecla."
+msgstr "Only while an invitation is pending. Use F1–F12 or Ctrl/Alt + a key."
+
+msgid "Sons por evento"
+msgstr "Sounds by event"
+
+msgid "Superior direito"
+msgstr "Top right"
+
+msgid "Superior esquerdo"
+msgstr "Top left"
+
+msgid "Tamanho da notificação"
+msgstr "Notification size"
+
+msgid "Tema copiado."
+msgstr "Theme copied."
+
+msgid "Tema importado."
+msgstr "Theme imported."
+
+msgid "Testar conexão"
+msgstr "Test connection"
+
+msgid "Use F1 a F12 ou uma combinação com Ctrl ou Alt."
+msgstr "Use F1–F12 or a combination with Ctrl or Alt."
+
+msgid "Velocidade da órbita"
+msgstr "Orbit speed"
+
+msgid "Verifica dispositivos e codificadores disponíveis, sem iniciar uma transmissão nem enviar dados."
+msgstr "Checks available devices and encoders without starting a stream or sending data."
+
+msgid "Verificando {}…"
+msgstr "Checking {}…"
+
+msgid "Verificando…"
+msgstr "Checking…"
+
+msgid "Verificar agora"
+msgstr "Check now"
+
+msgid "Verificação"
+msgstr "Check"
+
+msgid "Visualizar notificação"
+msgstr "Preview notification"
+
+msgid "{} aceita · {} recusa. Edite em Atalhos. Só ficam ativos durante um convite."
+msgstr "{} accepts · {} declines. Edit in Shortcuts. Active only during an invitation."
+
+msgid "{}: disponível · conexão autenticada em {} ms."
+msgstr "{}: available · authenticated connection in {} ms."
+
+msgid "{}: indisponível. Verifique a rede, ambos os IDs, o firewall e se o contato está livre."
+msgstr "{}: unavailable. Check the network, both IDs, firewall, and whether your contact is free."
+
+msgid "Áudio por aplicativo"
+msgstr "Per-app audio"

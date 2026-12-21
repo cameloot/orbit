@@ -297,6 +297,8 @@ struct HostState {
     streams: BTreeMap<u32, StreamEntry>,
     local: Option<LocalWatch>,
     allow_presenting: bool,
+    admissions_locked: bool,
+    single_use_invites: bool,
     /// Last announced room-wide decode capability.
     room_codecs: CodecSet,
     closed: bool,
@@ -727,6 +729,8 @@ impl HostRoom {
                 streams: BTreeMap::new(),
                 local: None,
                 allow_presenting,
+                admissions_locked: false,
+                single_use_invites: false,
                 room_codecs: host_codecs,
                 closed: false,
                 addrs,
@@ -808,6 +812,22 @@ impl HostRoom {
         if let Some(tx) = self.shared.lock().pending.remove(&req) {
             let _ = tx.send(accept);
         }
+    }
+
+    /// Admission policy applies under the same lock as credential validation.
+    /// Existing session tokens still resume normally, even after rotation.
+    pub fn admission_policy(&self) -> (bool, bool, bool) {
+        let st = self.shared.lock();
+        (st.admissions_locked, st.single_use_invites, st.invite_expires_unix == u64::MAX)
+    }
+
+    pub fn set_admissions_locked(&self, locked: bool) {
+        self.shared.lock().admissions_locked = locked;
+    }
+
+    pub fn set_single_use_invites(&self, enabled: bool) {
+        let mut st = self.shared.lock();
+        st.single_use_invites = enabled && st.invite_expires_unix != u64::MAX;
     }
 
     /// Current invite text and its expiry (unix seconds). Contains the secret:
@@ -1546,6 +1566,10 @@ fn validate(
     });
 
     if resumed_id.is_none() {
+        if st.admissions_locked {
+            // Existing protocol rejection is understood by older viewers.
+            return Err(RejectReason::Denied);
+        }
         if epoch != current_epoch {
             return Err(RejectReason::BadCredentials);
         }
@@ -1574,6 +1598,14 @@ fn decide(
         return Err(RejectReason::RoomFull);
     }
 
+    // Reserve the next secret before admitting anybody. Concurrent new
+    // connections cannot consume the same code; both validation and rotation
+    // occur under HostState's existing admission lock. No per-frame changes.
+    let next_secret = if resumed_id.is_none() && st.single_use_invites {
+        Some(RoomSecret::generate().map_err(|_| RejectReason::Denied)?)
+    } else {
+        None
+    };
     let (id, token, resumed) = match resumed_id {
         Some(id) => {
             let t = SessionToken(resume.expect("resumed implies token"));
@@ -1625,6 +1657,14 @@ fn decide(
             last_dropped: 0,
         },
     );
+    if let Some(secret) = next_secret {
+        let expires = unix_now() + shared.invite_lifetime().as_secs();
+        let invite = shared.make_invite(&st.addrs, &secret);
+        st.secrets.push(secret);
+        st.invite = invite.clone();
+        st.invite_expires_unix = expires;
+        (shared.on_event)(HostEvent::InviteChanged { invite, expires_unix: expires });
+    }
     Ok(Admitted { id, token, resumed, control_rx, control_tx_clone: control_tx, video_rx, link, flow, dropped })
 }
 

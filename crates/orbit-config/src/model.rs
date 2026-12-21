@@ -28,13 +28,41 @@ pub struct AppConfig {
 }
 
 /// Orbit Connect is opt-in and restricted to one explicitly selected LAN/VPN.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConnectConfig {
     pub enabled: bool,
     pub intro_seen: bool,
     pub adapter_name: String,
     pub bind_address: Option<std::net::Ipv4Addr>,
+    pub invite_sound: bool,
+    pub invite_hotkeys: bool,
+    /// 0: disabled, 1-3: right (top/center/bottom), 4-6: left.
+    pub invite_popup: u8,
+    /// 0: compact, 1: normal, 2: large.
+    pub invite_size: u8,
+    pub invite_position: u8,
+    pub do_not_disturb: bool,
+    /// Avoid drawing over another fullscreen application.
+    pub quiet_fullscreen: bool,
+}
+
+impl Default for ConnectConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intro_seen: false,
+            adapter_name: String::new(),
+            bind_address: None,
+            invite_sound: true,
+            invite_hotkeys: true,
+            invite_popup: 2,
+            invite_size: 1,
+            invite_position: 2,
+            do_not_disturb: false,
+            quiet_fullscreen: true,
+        }
+    }
 }
 
 /// What happens when Orbit starts.
@@ -82,6 +110,17 @@ impl AppConfig {
             self.ui.language = UiConfig::default().language;
         }
         self.ui.sound_level = self.ui.sound_level.min(2);
+        self.ui.logo_speed = self.ui.logo_speed.min(2);
+        if self.connect.invite_popup > 6 {
+            self.connect.invite_popup = ConnectConfig::default().invite_popup;
+        }
+        self.connect.invite_size = self.connect.invite_size.min(2);
+        if !(1..=6).contains(&self.connect.invite_position) {
+            self.connect.invite_position = 2;
+        }
+        if self.connect.invite_popup != 0 {
+            self.connect.invite_position = self.connect.invite_popup;
+        }
         self.playback.people_volume.retain(|name, volume| {
             DisplayName::parse(name).is_ok() && volume.is_finite() && (0.0..=1.0).contains(volume)
         });
@@ -435,12 +474,17 @@ pub struct UiConfig {
     pub font: UiFont,
     /// Interface animations (the logo, hover fades).
     pub motion: bool,
+    pub logo_speed: u8,
+    pub logo_reverse: bool,
     /// Name labels on the screens shown in a room.
     pub tile_names: bool,
     /// The welcome screen was completed (name chosen).
     pub onboarded: bool,
     /// Sounds when someone joins, leaves or starts sharing.
     pub sounds: bool,
+    pub sound_join: bool,
+    pub sound_leave: bool,
+    pub sound_share: bool,
     /// Sound volume step: 0 low, 1 medium, 2 high.
     pub sound_level: u8,
     /// Interface language: "auto" (follows Windows), "pt-BR" or "en".
@@ -473,9 +517,14 @@ impl Default for UiConfig {
             corners: Corners::default(),
             font: UiFont::default(),
             motion: true,
+            logo_speed: 1,
+            logo_reverse: false,
             tile_names: true,
             onboarded: false,
             sounds: true,
+            sound_join: true,
+            sound_leave: true,
+            sound_share: true,
             sound_level: 1,
             language: "auto".into(),
             show_pointer_overlay: true,
@@ -583,6 +632,8 @@ pub struct Shortcuts {
     pub copy_invite: String,
     /// Works anywhere in Windows: start/stop sharing.
     pub global_share: String,
+    pub invite_accept: String,
+    pub invite_decline: String,
 }
 
 impl Default for Shortcuts {
@@ -597,6 +648,8 @@ impl Default for Shortcuts {
             panel: "P".into(),
             copy_invite: "C".into(),
             global_share: "Ctrl+Alt+O".into(),
+            invite_accept: "Ctrl+F9".into(),
+            invite_decline: "Ctrl+F10".into(),
         }
     }
 }
@@ -674,6 +727,39 @@ mod tests {
         assert_eq!(config.playback.people_volume.len(), 1);
         assert_eq!(config.playback.people_volume["Alice"], 0.5);
     }
+    #[test]
+    fn invite_preferences_upgrade_and_validate_without_resetting_network() {
+        let mut config: AppConfig = toml::from_str("[connect]\nenabled = true").unwrap();
+        assert!(config.connect.enabled);
+        assert!(config.connect.invite_sound);
+        assert!(config.connect.invite_hotkeys);
+        assert!(config.connect.quiet_fullscreen);
+        assert_eq!(config.connect.invite_popup, 2);
+        config.connect.invite_popup = 6;
+        config.connect.invite_sound = false;
+        let copy: AppConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+        assert_eq!(copy.connect, config.connect);
+        config.connect.invite_popup = 255;
+        config.normalize_preferences();
+        assert_eq!(config.connect.invite_popup, 2);
+        assert!(config.connect.enabled);
+        assert!(!config.connect.invite_sound);
+    }
+
+    #[test]
+    fn new_notification_settings_keep_the_saved_placement() {
+        let mut config: AppConfig = toml::from_str("[connect]\ninvite_popup = 5").unwrap();
+        assert_eq!(config.connect.invite_size, 1);
+        assert!(!config.connect.do_not_disturb);
+        config.normalize_preferences();
+        assert_eq!(config.connect.invite_position, 5);
+        config.connect.invite_popup = 0;
+        config.connect.invite_size = 99;
+        config.normalize_preferences();
+        assert_eq!(config.connect.invite_position, 5);
+        assert_eq!(config.connect.invite_size, 2);
+    }
+
     #[test]
     fn connect_is_opt_in_and_does_not_select_a_network_by_default() {
         let config: AppConfig = toml::from_str("").unwrap();

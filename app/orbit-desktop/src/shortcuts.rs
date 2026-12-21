@@ -91,6 +91,13 @@ pub fn parse_global(s: &str) -> Option<(u32, String)> {
     key.map(|k| (mods, k))
 }
 
+/// Invitations permit single function keys, but never capture ordinary typing.
+pub fn parse_invite(s: &str) -> Option<(u32, String)> {
+    parse_global(s)
+        .or_else(|| (s.starts_with('F') && s.len() > 1 && valid_key(s)).then(|| (0, s.to_owned())))
+        .filter(|(mods, key)| mods & (CTRL | ALT) != 0 || (key.starts_with('F') && key.len() > 1))
+}
+
 pub fn format_global(mods: u32, key: &str) -> String {
     let mut s = String::new();
     for (bit, name) in [(CTRL, "Ctrl+"), (ALT, "Alt+"), (SHIFT, "Shift+")] {
@@ -142,6 +149,21 @@ pub fn sanitize(s: &mut Shortcuts) {
     if parse_global(&s.global_share).is_none() {
         s.global_share = defaults.global_share;
     }
+    if let Some((mods, key)) = parse_global(&s.global_share) {
+        s.global_share = format_global(mods, &key);
+    }
+    let mut used = vec![s.global_share.clone()];
+    for (value, fallback) in [(&mut s.invite_accept, "Ctrl+F9"), (&mut s.invite_decline, "Ctrl+F10")] {
+        let valid = parse_invite(value).map(|(m, k)| format_global(m, &k));
+        *value = valid.filter(|v| !used.contains(v)).unwrap_or_else(|| {
+            [fallback, "Ctrl+F8", "Ctrl+F7", "Ctrl+F6"]
+                .into_iter()
+                .find(|v| !used.iter().any(|u| u.as_str() == *v))
+                .unwrap_or(fallback)
+                .into()
+        });
+        used.push(value.clone());
+    }
 }
 
 pub fn room_key(s: &Shortcuts, i: usize) -> String {
@@ -170,4 +192,33 @@ pub fn action_for(s: &Shortcuts, text: &str) -> Option<RoomAction> {
 /// Key name as shown to the user (the stored name stays the same).
 pub fn display_key(key: &str) -> String {
     key.replace("Espaço", tr!("Espaço"))
+}
+
+#[cfg(test)]
+mod invite_shortcut_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_short_function_keys_but_not_bare_typing() {
+        assert_eq!(parse_invite("F9"), Some((0, "F9".into())));
+        assert_eq!(parse_invite("Ctrl+F10"), Some((CTRL, "F10".into())));
+        assert!(parse_invite("A").is_none());
+        assert!(parse_invite("Espaço").is_none());
+        assert!(parse_invite("Shift+A").is_none());
+    }
+
+    #[test]
+    fn resolves_conflicting_and_invalid_invite_keys() {
+        let mut keys = Shortcuts {
+            global_share: "Ctrl+F9".into(),
+            invite_accept: "Ctrl+F9".into(),
+            invite_decline: "Ctrl+F9".into(),
+            ..Default::default()
+        };
+        sanitize(&mut keys);
+        assert_ne!(keys.global_share, keys.invite_accept);
+        assert_ne!(keys.invite_accept, keys.invite_decline);
+        assert_ne!(keys.global_share, keys.invite_decline);
+        assert!(parse_invite(&keys.invite_decline).is_some());
+    }
 }

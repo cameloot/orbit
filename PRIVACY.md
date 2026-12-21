@@ -17,13 +17,13 @@ By default, on Windows with process loopback, Orbit discovers eligible local ren
 
 Settings, the log (`orbit.log`, which never contains invites, keys or display names), the `diagnostics` folder if you turn on developer mode (numbers about Orbit's own memory, CPU and room quality, plus a description of the PC's GPUs, security software and firewall; no addresses or names) and, if you use a fixed invite, that room's keys encrypted for your Windows user. All of it is in `%APPDATA%\Orbit`, and the uninstaller offers to delete it. "Copy report" only copies text to your clipboard; nothing is sent.
 
-### Explicit room favorites (0.25.0)
+### Room favorites (removed in 0.26.1)
 
-If you choose to save a favorite, Orbit stores its label and invite locally in
-`favorite-rooms.bin`, encrypted with Windows DPAPI for the current user. Favorites
-are never populated automatically and can be removed individually. Temporary
-invites may expire. The existing last-source preferences are not a room history.
-Audio exclusions and volume rules are local application preferences.
+Orbit no longer reads or writes the former favorites database. If you used
+0.25 or 0.26 before, the legacy DPAPI-protected `favorite-rooms.bin` may
+remain in the data directory; you can delete it manually if you wish. The
+upgrade does not erase user files. Last-source preferences are not a room
+history. Audio exclusions and volume rules remain local preferences.
 
 ### Orbit Connect (0.26.0)
 
@@ -51,5 +51,24 @@ normal room credential with public fallback addresses removed. The
 recipient must explicitly accept within 60 seconds. The existing room
 credential remains subject to the normal room admission and expiry
 policies; the direct invitation does not turn a reusable room link into
-a per-recipient one-time room secret. Contact removal closes the existing
+a per-recipient one-time room secret by itself. In 0.27, hosts of non-fixed
+rooms may enable single-use invitations: the shared code is rotated atomically
+after the next authenticated new admission, while existing session tokens
+remain valid for normal reconnections. This does not bind a code to a specific
+recipient. Contact removal closes the existing
 Connect listener and removes the corresponding authorization.
+
+
+Orbit can present pending invitations as temporary, theme-matched native Windows
+notifications. The popup includes only the authorized contact's locally
+chosen name and the invitation actions, never the contact code or room
+credential. It uses no notification server, and can be disabled or hidden
+over fullscreen apps. Response hotkeys are registered only for a pending
+invitation and removed when dismissed, expired or entering a room.
+
+In 0.27, Do Not Disturb tells the private Connect service not to accept or
+advertise availability for invitations. An explicit contact connectivity
+check uses the same mutually authenticated encrypted private-network probe
+as the invitation picker. It makes no external requests. Orbit Check detects
+local capture sources and available hardware encoder names without starting
+or sending a video stream. Copied theme codes carry only visual settings.

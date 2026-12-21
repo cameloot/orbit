@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetMessageW, HICON, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, LoadIconW, LoadImageW, MF_GRAYED, MF_SEPARATOR,
     MF_STRING, MSG, PostMessageW, RegisterClassW, SendMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY,
     TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_HOTKEY,
-    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASSW, WS_OVERLAPPED,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -36,6 +36,10 @@ pub enum TrayCommand {
     Quit,
     /// Windows' colors or high contrast mode changed.
     SystemColors,
+    InviteAnswer {
+        id: u64,
+        accept: bool,
+    },
 }
 
 const WM_TRAY: u32 = WM_APP + 1;
@@ -44,6 +48,8 @@ const WM_UPDATE: u32 = WM_APP + 3;
 const WM_NOTIFY_USER: u32 = WM_APP + 4;
 /// Sent by a second launch: bring this instance to the front.
 const WM_ACTIVATE_OTHER: u32 = WM_APP + 5;
+const WM_PRESENT_INVITE: u32 = WM_APP + 6;
+const WM_DISMISS_INVITE: u32 = WM_APP + 7;
 const SHELL_CLASS: PCWSTR = w!("OrbitShellWindow");
 /// Also named in `scripts/installer.iss` (AppMutex) so setup can tell
 /// that Orbit is running.
@@ -65,6 +71,7 @@ static IN_ROOM: AtomicBool = AtomicBool::new(false);
 static SHARING: AtomicBool = AtomicBool::new(false);
 static TIP: Mutex<String> = Mutex::new(String::new());
 static BALLOON: Mutex<Option<(String, String)>> = Mutex::new(None);
+static INVITE_REQUEST: Mutex<Option<crate::invite_popup::Request>> = Mutex::new(None);
 
 fn hwnd() -> Option<HWND> {
     let raw = HWND_RAW.load(Ordering::Acquire);
@@ -334,6 +341,34 @@ pub fn notify(title: &str, text: &str) {
     }
 }
 
+/// Present a native invitation and register temporary global response keys.
+/// The message is synchronous so the UI can report only actually registered keys.
+pub fn present_invite(request: crate::invite_popup::Request) -> u8 {
+    let Some(h) = hwnd() else { return 0 };
+    if let Ok(mut slot) = INVITE_REQUEST.lock() {
+        *slot = Some(request);
+    } else {
+        return 0;
+    }
+    // SAFETY: shell owns the popup and registers hotkeys on its own thread.
+    unsafe { SendMessageW(h, WM_PRESENT_INVITE, None, None).0 as u8 }
+}
+
+pub fn dismiss_invite() {
+    if let Some(h) = hwnd() {
+        // SAFETY: shell thread destroys the native window and unregisters keys.
+        unsafe {
+            let _ = SendMessageW(h, WM_DISMISS_INVITE, None, None);
+        }
+    }
+}
+
+pub(crate) fn invite_answer(id: u64, accept: bool) {
+    if let Some(cb) = CALLBACKS.get() {
+        (cb.tray)(TrayCommand::InviteAnswer { id, accept });
+    }
+}
+
 fn modifiers(mods: u32) -> HOT_KEY_MODIFIERS {
     let mut m = MOD_NOREPEAT;
     if mods & CTRL != 0 {
@@ -409,9 +444,25 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 LRESULT(0)
             }
             WM_HOTKEY => {
-                if let Some(cb) = CALLBACKS.get() {
-                    (cb.hotkey)();
+                if wparam.0 == HOTKEY_ID as usize {
+                    if let Some(cb) = CALLBACKS.get() {
+                        (cb.hotkey)();
+                    }
+                } else {
+                    crate::invite_popup::hotkey(wparam.0 as i32);
                 }
+                LRESULT(0)
+            }
+            WM_PRESENT_INVITE => {
+                let request = INVITE_REQUEST.lock().ok().and_then(|mut slot| slot.take());
+                LRESULT(request.map_or(0, |r| isize::from(crate::invite_popup::present(hwnd, r))))
+            }
+            WM_DISMISS_INVITE => {
+                crate::invite_popup::dismiss();
+                LRESULT(0)
+            }
+            WM_TIMER if wparam.0 == crate::invite_popup::EXPIRY_TIMER => {
+                crate::invite_popup::expire();
                 LRESULT(0)
             }
             // Broadcast to top-level windows; only high contrast matters.

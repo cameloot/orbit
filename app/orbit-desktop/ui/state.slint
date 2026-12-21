@@ -58,7 +58,6 @@ export struct RoomStatus {
     reconnecting: bool,
     // Sharing the own screen.
     live: bool,
-    paused: bool,
     busy: bool,
     stream-summary: string,
     audience: string,
@@ -158,6 +157,29 @@ export global Orbit {
     in property <string> connect-panel-status;
     in property <bool> connect-incoming;
     in property <string> connect-sender;
+    in property <bool> connect-invite-sound: true;
+    in property <bool> connect-invite-hotkeys: true;
+    in property <int> connect-invite-popup: 2;
+    in property <int> connect-invite-position: 2;
+    in property <int> connect-invite-size: 1;
+    in property <bool> connect-dnd;
+    in property <string> connect-accept-key-label: "Ctrl+F9";
+    in property <string> connect-decline-key-label: "Ctrl+F10";
+    in property <bool> connect-testing;
+    in property <string> connect-test-status;
+    callback connect-set-invite-size(int);
+    callback connect-set-dnd(bool);
+    callback connect-preview-popup();
+    callback connect-test-contact(int);
+    in property <bool> connect-quiet-fullscreen: true;
+    in property <bool> connect-accept-hotkey;
+    in property <bool> connect-decline-hotkey;
+    callback connect-set-invite-sound(bool);
+    callback connect-set-invite-hotkeys(bool);
+    callback connect-set-invite-popup(int);
+    callback connect-set-quiet-fullscreen(bool);
+    callback connect-preview-sound();
+    callback open-bfxr();
     callback connect-intro-answer(bool);
     callback connect-enable(bool);
     callback connect-refresh();
@@ -264,11 +286,6 @@ export global Orbit {
     // Join room
     in-out property <string> join-name;
     in-out property <string> join-invite;
-    in-out property <string> favorite-label;
-    in property <[string]> favorite-rooms;
-    callback save-favorite-room();
-    callback select-favorite-room(int);
-    callback remove-favorite-room(int);
     in property <string> join-error;
     in property <string> join-hint;
     in property <bool> join-busy;
@@ -347,6 +364,20 @@ export global Orbit {
     callback set-ui-tile-names(bool);
     in-out property <bool> ui-sounds: true;
     in-out property <int> ui-sound-level: 1;
+    in property <int> ui-logo-speed: 1;
+    in property <bool> ui-logo-reverse;
+    in property <bool> ui-sound-join: true;
+    in property <bool> ui-sound-leave: true;
+    in property <bool> ui-sound-share: true;
+    callback set-ui-logo-speed(int);
+    callback set-ui-logo-reverse(bool);
+    callback set-ui-event-sound(int, bool);
+    callback preview-event-sound(int);
+    callback copy-theme();
+    callback paste-theme();
+    in property <bool> check-running;
+    in property <[DiagLine]> check-rows;
+    callback run-orbit-check();
     callback set-ui-sounds(bool);
     callback set-ui-sound-level(int);
     // 0 automatic (Windows), 1 Português, 2 English.
@@ -426,11 +457,15 @@ export global Orbit {
     in property <int> remembered-volumes;
     callback forget-volumes();
     callback toggle-share();
-    callback toggle-share-pause();
     in-out property <int> room-latency: 1;
     callback room-latency-changed(int);
     callback stop-presenter(int);
     callback set-guest-sharing(bool);
+    in property <bool> room-locked;
+    in property <bool> single-use-invite;
+    in property <bool> room-fixed;
+    callback lock-room(bool);
+    callback set-single-use-invite(bool);
     in-out property <bool> stream-settings-open;
     callback open-stream-settings();
     callback apply-stream-settings();

@@ -121,7 +121,7 @@ impl FramePool {
 
 struct Watched {
     /// Decode/present thread; stops when dropped.
-    _playback: VideoPlayback,
+    playback: VideoPlayback,
     audio: Option<AudioPlayback>,
     /// Effective volume of this screen (room volume × its own), read by its
     /// audio thread.
@@ -471,7 +471,7 @@ impl Stage {
         self.watched.insert(
             stream,
             Watched {
-                _playback: playback,
+                playback,
                 audio: None,
                 volume,
                 clock,
@@ -621,7 +621,13 @@ impl Stage {
     /// its own volume (muted ones are not received), and only screens shown
     /// large get the main encode.
     pub fn apply(&mut self) {
-        let remote: Vec<u32> = self.order.iter().filter(|t| **t >= 0).map(|t| *t as u32).collect();
+        let remote: Vec<u32> = self
+            .order
+            .iter()
+            .filter(|t| **t >= 0)
+            .map(|t| *t as u32)
+            .filter(|s| self.watched.get(s).is_some_and(|w| !w.terminal && !w.failed))
+            .collect();
         let shown = if self.pip { self.pip_tile() } else { None };
         let audible = |s: u32| {
             (!self.pip || shown == Some(s as i32))
@@ -928,7 +934,8 @@ fn on_playback(app: &mut App, stream: u32, generation: u64, e: PlaybackEvent) {
         PlaybackEvent::Failed(msg) => {
             tracing::warn!(%msg, stream, "video playback failed");
             w.failed = true;
-            stage.publish();
+            // A dead decoder must not keep requesting bitrate or audio.
+            stage.apply();
         }
     }
 }
@@ -951,10 +958,18 @@ pub fn tick_health(app: &mut App) {
             (stage.keyframe)(stream);
             w.requested_key = true;
         }
-        if w.failed || (!w.received_frame && w.started.elapsed() >= FIRST_FRAME_TIMEOUT) {
+        // Explicit decoder errors can arrive almost immediately. Allow the
+        // GPU/decoder to settle with a bounded per-attempt backoff rather than
+        // rebuilding on consecutive room ticks.
+        let retry_delay = Duration::from_secs(1u64 << w.retries.min(3));
+        if (w.failed && w.started.elapsed() >= retry_delay)
+            || (!w.received_frame && w.started.elapsed() >= FIRST_FRAME_TIMEOUT)
+        {
             if w.retries >= MAX_PLAYBACK_RETRIES {
                 w.terminal = true;
                 w.failed = true;
+                stage.router.detach(stream);
+                w.playback.stop();
                 changed = true;
                 tracing::warn!(stream, "video playback retry limit reached");
             } else {
@@ -963,7 +978,7 @@ pub fn tick_health(app: &mut App) {
         }
     }
     if changed {
-        stage.publish();
+        stage.apply();
     }
     if retry.is_empty() {
         return;
@@ -982,6 +997,7 @@ pub fn tick_health(app: &mut App) {
             for (stream, attempts) in retry {
                 if let Some(w) = stage.watched.get_mut(&stream) {
                     w.retries = attempts;
+                    w.started = Instant::now();
                     w.failed = true;
                 }
             }

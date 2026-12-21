@@ -59,13 +59,24 @@ pub enum SoundKind {
 }
 
 #[derive(Clone, Copy)]
-pub struct Sounds(Option<usize>);
+pub struct Sounds(Option<usize>, [bool; 4]);
 
 impl Sounds {
     pub fn play(self, _sound: SoundKind) {
-        #[cfg(windows)]
-        if let Some(level) = self.0 {
-            crate::sounds::play(_sound, level);
+        let index = match _sound {
+            SoundKind::Join => 0,
+            SoundKind::Leave => 1,
+            SoundKind::Share => 2,
+            #[cfg(windows)]
+            SoundKind::Invite => 3,
+        };
+        if self.1[index] {
+            #[cfg(windows)]
+            if let Some(level) = self.0 {
+                crate::sounds::play(_sound, level);
+            }
+            #[cfg(not(windows))]
+            let _ = self.0;
         }
     }
 }
@@ -382,7 +393,7 @@ impl App {
     /// Starts the 1 Hz room tick (invite expiry, diagnostics, reports).
     /// Room started: once-a-second housekeeping, and 1 ms timer resolution
     /// for the room's lifetime.
-    pub fn start_tick(&self) {
+    pub fn start_tick(&mut self) {
         #[cfg(windows)]
         crate::connect::availability(self);
         #[cfg(windows)]
@@ -597,9 +608,6 @@ impl App {
                     SharedString::new()
                 });
                 o.set_join_invite(pasted.unwrap_or_default().into());
-                o.set_favorite_label("".into());
-                #[cfg(windows)]
-                crate::favorites::refresh(self);
             }
             Screen::Settings => {
                 self.load_settings(&o);
@@ -1016,6 +1024,8 @@ pub fn install(ui: &AppWindow, rt: tokio::runtime::Runtime) {
     with_app(|app| {
         app.publish_appearance();
         app.publish_shortcuts();
+        #[cfg(windows)]
+        crate::connect::publish_preferences(app);
     });
 
     // Tray icon + global share/stop hotkey (shell thread).
@@ -1115,6 +1125,7 @@ impl App {
         use crate::shell::TrayCommand;
         match cmd {
             TrayCommand::Open => self.show_window(),
+            TrayCommand::InviteAnswer { id, accept } => crate::connect::answer_serial(self, id, accept),
             TrayCommand::SystemColors => {
                 crate::theme::apply(&self.ui(), &self.config.ui);
                 self.publish_appearance();
@@ -1161,6 +1172,11 @@ impl App {
         o.set_ui_corners(Corners::ALL.iter().position(|c| *c == u.corners).unwrap_or(1) as i32);
         o.set_ui_font(UiFont::ALL.iter().position(|f| *f == u.font).unwrap_or(0) as i32);
         o.set_ui_motion(u.motion);
+        o.set_ui_logo_speed(i32::from(u.logo_speed));
+        o.set_ui_logo_reverse(u.logo_reverse);
+        o.set_ui_sound_join(u.sound_join);
+        o.set_ui_sound_leave(u.sound_leave);
+        o.set_ui_sound_share(u.sound_share);
         o.set_ui_tile_names(u.tile_names);
         o.set_ui_sounds(u.sounds);
         o.set_ui_sound_level(i32::from(u.sound_level.min(2)));
@@ -1313,7 +1329,8 @@ impl App {
     /// Sound settings, copied so event handlers can play while they hold
     /// the room state.
     pub fn sounds(&self) -> Sounds {
-        Sounds(self.config.ui.sounds.then_some(usize::from(self.config.ui.sound_level)))
+        let u = &self.config.ui;
+        Sounds(u.sounds.then_some(usize::from(u.sound_level)), [u.sound_join, u.sound_leave, u.sound_share, true])
     }
 
     /// Start-up options for the settings page.
@@ -1525,11 +1542,76 @@ impl App {
             key: display_key(&s.global_share).into(),
             global: true,
         });
+        for (label, key) in [
+            (tr!("Aceitar convite (Orbit Connect)"), &s.invite_accept),
+            (tr!("Recusar convite (Orbit Connect)"), &s.invite_decline),
+        ] {
+            rows.push(crate::ShortcutRow { label: label.into(), key: display_key(key).into(), global: true });
+        }
         let keys: Vec<SharedString> = (0..ROOM_ACTIONS.len()).map(|i| display_key(&room_key(s, i)).into()).collect();
         self.orbit_set(|o| {
+            o.set_connect_accept_key_label(display_key(&s.invite_accept).into());
+            o.set_connect_decline_key_label(display_key(&s.invite_decline).into());
             o.set_shortcut_rows(ModelRc::new(VecModel::from(rows)));
             o.set_keys(ModelRc::new(VecModel::from(keys)));
         });
+    }
+
+    /// On-demand detection only: no active capture, uploads or benchmarking.
+    #[cfg(windows)]
+    fn run_orbit_check(&mut self) {
+        let ui = self.ui();
+        let o = ui.global::<Orbit>();
+        if o.get_check_running() {
+            return;
+        }
+        o.set_check_running(true);
+        o.set_check_rows(ModelRc::default());
+        drop(self.rt.spawn(async {
+            let result = tokio::task::spawn_blocking(|| {
+                let encoders = orbit_video::detect_encoders();
+                let sources = orbit_capture::list_sources().len();
+                let audio = orbit_audio::process_loopback_supported();
+                (encoders, sources, audio)
+            })
+            .await;
+            post(move |app| {
+                app.orbit_set(|o| {
+                    let mut rows = Vec::new();
+                    let mut line = |label: &str, value: String| {
+                        rows.push(crate::DiagLine { label: label.into(), value: value.into() })
+                    };
+                    match result {
+                        Ok((encoders, sources, audio)) => {
+                            line(tr!("Fontes de captura"), sources.to_string());
+                            line(
+                                tr!("Áudio por aplicativo"),
+                                if audio {
+                                    tr!("Disponível")
+                                } else {
+                                    tr!("Não disponível nesta versão do Windows")
+                                }
+                                .into(),
+                            );
+                            let mut names: Vec<_> = encoders.into_iter().map(|e| e.name).collect();
+                            names.sort_unstable();
+                            names.dedup();
+                            line(
+                                tr!("Codificadores detectados"),
+                                if names.is_empty() {
+                                    tr!("Nenhum codificador de hardware encontrado").into()
+                                } else {
+                                    names.join(" · ")
+                                },
+                            );
+                        }
+                        Err(_) => line(tr!("Verificação"), tr!("Não foi possível concluir a verificação.").into()),
+                    }
+                    o.set_check_rows(ModelRc::new(VecModel::from(rows)));
+                    o.set_check_running(false);
+                });
+            });
+        }));
     }
 
     /// Registers the global combination; false if another app owns it.
@@ -1571,6 +1653,9 @@ impl App {
                 }
             }
             let combo = format_global(mods, &key);
+            if combo == self.config.ui.shortcuts.invite_accept || combo == self.config.ui.shortcuts.invite_decline {
+                return error(self, tr!("Esse atalho já é usado para convites."));
+            }
             #[cfg(windows)]
             if !self.register_global(&combo) {
                 let old = self.config.ui.shortcuts.global_share.clone();
@@ -1578,6 +1663,26 @@ impl App {
                 return error(self, &tr!("{} já é usado por outro aplicativo. Escolha outra combinação.", combo));
             }
             self.config.ui.shortcuts.global_share = combo;
+        } else if i == ROOM_ACTIONS.len() + 1 || i == ROOM_ACTIONS.len() + 2 {
+            let mods = (if ctrl { crate::shortcuts::CTRL } else { 0 })
+                | (if alt { crate::shortcuts::ALT } else { 0 })
+                | (if shift { crate::shortcuts::SHIFT } else { 0 });
+            let combo = format_global(mods, &key);
+            if crate::shortcuts::parse_invite(&combo).is_none() {
+                return error(self, tr!("Use F1 a F12 ou uma combinação com Ctrl ou Alt."));
+            }
+            let s = &mut self.config.ui.shortcuts;
+            let accept = i == ROOM_ACTIONS.len() + 1;
+            if combo == s.global_share
+                || combo.as_str() == if accept { s.invite_decline.as_str() } else { s.invite_accept.as_str() }
+            {
+                return error(self, tr!("Esse atalho já está em uso no Orbit."));
+            }
+            if accept {
+                s.invite_accept = combo;
+            } else {
+                s.invite_decline = combo;
+            }
         } else {
             return;
         }
@@ -1877,12 +1982,72 @@ fn wire(o: &Orbit<'_>) {
             o.set_join_error(tr!("A área de transferência não tem um convite do Orbit (orbit://…).").into());
         }),
     });
+    on!(o, on_open_bfxr, |app| {
+        #[cfg(windows)]
+        if std::process::Command::new("explorer").arg("https://www.bfxr.net").spawn().is_err() {
+            app.banner(tr!("Não foi possível abrir o site do Bfxr."), true);
+        }
+        #[cfg(not(windows))]
+        let _ = app;
+    });
     on!(o, on_set_ui_zoom, |app, i| app.set_ui_zoom(i));
     on!(o, on_set_ui_corners, |app, i| app.set_ui_corners(i));
     on!(o, on_set_ui_font, |app, i| app.set_ui_font(i));
     on!(o, on_set_ui_motion, |app, on| {
         app.config.ui.motion = on;
         app.apply_theme();
+    });
+    on!(o, on_set_ui_logo_speed, |app, index| {
+        app.config.ui.logo_speed = index.clamp(0, 2) as u8;
+        app.apply_theme();
+    });
+    on!(o, on_set_ui_logo_reverse, |app, on| {
+        app.config.ui.logo_reverse = on;
+        app.apply_theme();
+    });
+    on!(o, on_set_ui_event_sound, |app, index, on| {
+        match index {
+            0 => app.config.ui.sound_join = on,
+            1 => app.config.ui.sound_leave = on,
+            2 => app.config.ui.sound_share = on,
+            _ => return,
+        }
+        app.publish_appearance();
+        app.persist();
+    });
+    on!(o, on_preview_event_sound, |app, index| {
+        #[cfg(windows)]
+        if let Some(sound) = [SoundKind::Join, SoundKind::Leave, SoundKind::Share].get(index as usize) {
+            crate::sounds::play(*sound, usize::from(app.config.ui.sound_level));
+        }
+        #[cfg(not(windows))]
+        let _ = (app, index);
+    });
+    on!(o, on_copy_theme, |app| {
+        #[cfg(windows)]
+        {
+            let code = crate::theme::export_code(&app.config.ui);
+            app.toast(if crate::clipboard::set_text(&code) {
+                tr!("Tema copiado.")
+            } else {
+                tr!("Não foi possível copiar o tema.")
+            });
+        }
+        #[cfg(not(windows))]
+        let _ = app;
+    });
+    on!(o, on_paste_theme, |app| {
+        #[cfg(windows)]
+        {
+            if crate::clipboard::get_text().is_some_and(|code| crate::theme::import_code(&mut app.config.ui, &code)) {
+                app.apply_theme();
+                app.toast(tr!("Tema importado."));
+            } else {
+                app.toast(tr!("Código de tema inválido ou incompatível."));
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = app;
     });
     on!(o, on_set_ui_sounds, |app, on| {
         app.config.ui.sounds = on;
@@ -1953,6 +2118,41 @@ fn wire(o: &Orbit<'_>) {
 
     #[cfg(windows)]
     {
+        on!(o, on_run_orbit_check, |app| app.run_orbit_check());
+        on!(o, on_connect_set_invite_sound, |app, enabled| {
+            app.config.connect.invite_sound = enabled;
+            app.persist();
+            crate::connect::publish_preferences(app);
+        });
+        on!(o, on_connect_set_invite_hotkeys, |app, enabled| {
+            app.config.connect.invite_hotkeys = enabled;
+            app.persist();
+            crate::connect::publish_preferences(app);
+        });
+        on!(o, on_connect_set_invite_popup, |app, index| {
+            app.config.connect.invite_popup = index.clamp(0, 6) as u8;
+            if index > 0 {
+                app.config.connect.invite_position = app.config.connect.invite_popup;
+            }
+            app.persist();
+            crate::connect::publish_preferences(app);
+        });
+        on!(o, on_connect_set_quiet_fullscreen, |app, enabled| {
+            app.config.connect.quiet_fullscreen = enabled;
+            app.persist();
+            crate::connect::publish_preferences(app);
+        });
+        on!(o, on_connect_set_invite_size, |app, size| {
+            app.config.connect.invite_size = size.clamp(0, 2) as u8;
+            app.persist();
+            crate::connect::publish_preferences(app);
+        });
+        on!(o, on_connect_set_dnd, |app, enabled| crate::connect::set_dnd(app, enabled));
+        on!(o, on_connect_preview_popup, |app| crate::connect::preview_popup(app));
+        on!(o, on_connect_test_contact, |app, index| crate::connect::test_contact(app, index));
+        on!(o, on_connect_preview_sound, |app| {
+            crate::sounds::play(SoundKind::Invite, usize::from(app.config.ui.sound_level));
+        });
         on!(o, on_connect_intro_answer, |app, enable| crate::connect::intro(app, enable));
         on!(o, on_connect_enable, |app, enabled| crate::connect::enable(app, enabled));
         on!(o, on_connect_refresh, |app| crate::connect::refresh(app));
@@ -1970,11 +2170,7 @@ fn wire(o: &Orbit<'_>) {
         on!(o, on_connect_answer, |app, accept| crate::connect::answer(app, accept));
         on!(o, on_create_room, |app| crate::host::create(app));
         on!(o, on_regenerate_invite, |app| crate::host::regenerate_invite(app));
-        on!(o, on_save_favorite_room, |app| crate::favorites::save(app));
-        on!(o, on_select_favorite_room, |app, index| crate::favorites::select(app, index));
-        on!(o, on_remove_favorite_room, |app, index| crate::favorites::remove(app, index));
         on!(o, on_toggle_share, |app| crate::share::toggle(app));
-        on!(o, on_toggle_share_pause, |app| crate::share::toggle_pause(app));
         on!(o, on_room_latency_changed, |app, index| {
             if let Some(latency) =
                 usize::try_from(index).ok().and_then(|i| orbit_config::LatencyMode::ALL.get(i)).copied()
@@ -2013,6 +2209,8 @@ fn wire(o: &Orbit<'_>) {
         on!(o, on_focus_tile, |app, id| crate::stage::focus_tile(app, id));
         on!(o, on_set_layout, |app, grid| crate::stage::set_layout(app, grid));
         on!(o, on_stop_presenter, |app, id| crate::host::stop_presenter(app, id));
+        on!(o, on_lock_room, |app, on| crate::host::lock_room(app, on));
+        on!(o, on_set_single_use_invite, |app, on| crate::host::single_use_invite(app, on));
         on!(o, on_set_guest_sharing, |app, on| crate::host::set_guest_sharing(app, on));
         on!(o, on_remove_participant, |app, id| crate::host::remove(app, id));
         on!(o, on_copy_invite, |app| crate::host::copy_invite(app));

@@ -18,13 +18,13 @@ mod connect;
 #[cfg(windows)]
 mod devmode;
 #[cfg(windows)]
-mod favorites;
-#[cfg(windows)]
 mod fixed_room;
 #[cfg(windows)]
 mod floating;
 #[cfg(windows)]
 mod host;
+#[cfg(windows)]
+mod invite_popup;
 #[cfg(windows)]
 mod pointer;
 #[cfg(windows)]

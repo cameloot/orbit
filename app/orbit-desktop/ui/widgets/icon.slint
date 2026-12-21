@@ -105,7 +105,7 @@ export component OrbitLogo inherits Rectangle {
     in property <length> size: 96px;
     in property <bool> spinning: true;
     property <bool> live: spinning && Theme.motion;
-    property <angle> phase: live ? (animation-tick() / 7s) * 360deg - 45deg : -45deg;
+    property <angle> phase: live ? (animation-tick() / 7s) * 360deg * Theme.logo-speed * (Theme.logo-reverse ? -1 : 1) - 45deg : -45deg;
     property <length> ring: size * 0.84;
     property <length> moon: size * 0.15;
 

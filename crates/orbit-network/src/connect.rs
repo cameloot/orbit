@@ -264,10 +264,16 @@ async fn accept_loop(
                                 last.push((fingerprint, now));
                                 true
                             });
-                        if allow_invite && let Some(invite) = value {
+                        // Reserve the one pending invitation before enqueueing the UI event.
+                        if allow_invite
+                            && let Some(invite) = value
+                            && available.compare_exchange(true, false, Ordering::AcqRel, Ordering::Acquire).is_ok()
+                        {
                             on_invite(ReceivedInvite { from: fingerprint, invite });
+                            true
+                        } else {
+                            false
                         }
-                        allow_invite
                     }
                     _ => false,
                 };

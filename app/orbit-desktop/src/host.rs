@@ -317,8 +317,11 @@ pub fn install_room(
 }
 
 pub fn copy_invite(app: &mut App) {
-    let ui = app.ui();
-    let invite = ui.global::<Orbit>().get_invite();
+    let Some(h) = hosting(app) else { return };
+    if h.room.admission_policy().0 {
+        return app.toast(tr!("A sala está bloqueada para novas entradas."));
+    }
+    let (invite, _) = h.room.invite();
     if !invite.is_empty() && crate::clipboard::set_text(&invite) {
         app.toast(tr!("Convite copiado. Envie por mensagem privada."));
     } else {
@@ -344,6 +347,7 @@ fn health(s: &ViewerStat) -> i32 {
 pub fn refresh(app: &mut App) {
     let Some(h) = hosting(app) else { return };
     let allow = h.room.presenting_allowed();
+    let (locked, single_use, fixed) = h.room.admission_policy();
     let viewers = h.roster.iter().filter(|p| !p.is_host).count();
     let status = if viewers == 0 {
         tr!("Sala aberta em {} · aguardando participantes", h.adapter.name)
@@ -394,6 +398,9 @@ pub fn refresh(app: &mut App) {
     let screens = crate::room::screen_cards(&h.share, &h.stage);
     app.orbit_set(|o| {
         o.set_room(status);
+        o.set_room_locked(locked);
+        o.set_single_use_invite(single_use);
+        o.set_room_fixed(fixed);
         if !crate::app::same(&o.get_participants(), &rows) {
             o.set_participants(ModelRc::new(VecModel::from(rows)));
         }
@@ -522,7 +529,10 @@ fn on_host_event(app: &mut App, e: HostEvent) {
         HostEvent::InternetAddressMoved => {
             app.toast(tr!("O roteador mudou a porta da sala. Envie o convite novo para quem ainda vai entrar."));
         }
-        HostEvent::InviteChanged { invite, expires_unix } => {
+        HostEvent::InviteChanged { .. } => {
+            // Always read current state: a queued event must never display
+            // an older invite if another admission rotated it again.
+            let (invite, expires_unix) = h.room.invite();
             h.invite_expires = expires_unix;
             app.orbit_set(|o| {
                 o.set_invite(invite.into());
@@ -804,5 +814,22 @@ pub fn set_guest_sharing(app: &mut App, allowed: bool) {
     } else {
         tr!("Só você pode compartilhar a tela.")
     });
+    refresh(app);
+}
+
+pub fn lock_room(app: &mut App, locked: bool) {
+    if let Some(h) = hosting(app) {
+        h.room.set_admissions_locked(locked);
+    }
+    if locked {
+        crate::connect::close_panel(app);
+    }
+    refresh(app);
+}
+
+pub fn single_use_invite(app: &mut App, enabled: bool) {
+    if let Some(h) = hosting(app) {
+        h.room.set_single_use_invites(enabled);
+    }
     refresh(app);
 }
