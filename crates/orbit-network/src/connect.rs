@@ -176,7 +176,7 @@ fn transport() -> Arc<quinn::TransportConfig> {
 }
 
 impl ConnectService {
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)] // Explicit identity, scope, contacts and two event sinks.
     pub fn start(
         rt: &tokio::runtime::Handle,
         scope: PrivateScope,

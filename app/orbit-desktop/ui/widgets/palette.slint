@@ -1,0 +1,239 @@
+// Palette editor. Only the selected element owns an RGB draft; no color
+// is sent to the controller until the user explicitly applies it.
+import { Theme } from "../theme.slint";
+import { Orbit, ThemeColor } from "../state.slint";
+import { Button, ButtonKind, ButtonSurface, Notice, NoticeKind, Segmented, Slider, TextField } from "controls.slint";
+import { OrbitLogo } from "icon.slint";
+
+component ColorChip inherits Rectangle {
+    in property <ThemeColor> item;
+    in property <bool> selected;
+    callback clicked();
+    height: 48px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    background: selected ? Theme.surface-pressed : hit.has-hover ? Theme.surface-hover : Theme.surface;
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? Theme.accent : Theme.border;
+    border-radius: Theme.radius-m;
+    accessible-role: button;
+    accessible-label: item.label;
+    HorizontalLayout {
+        padding: 7px;
+        spacing: 8px;
+        Rectangle {
+            width: 28px; height: 28px;
+            border-radius: Theme.radius-s;
+            border-width: 1px; border-color: Theme.border-strong;
+            background: root.item.value;
+        }
+        VerticalLayout {
+            spacing: 1px;
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.item.label;
+                color: Theme.text;
+                font-size: Theme.text-s;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.overridden ? root.item.hex : @tr("Automática");
+                color: Theme.text-muted;
+                font-size: Theme.text-xs;
+            }
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ChannelSlider inherits HorizontalLayout {
+    in property <string> channel;
+    in property <color> channel-color;
+    in-out property <float> value;
+    callback changed();
+    spacing: 8px;
+    Text {
+        width: 18px; text: root.channel; color: root.channel-color;
+        font-size: Theme.text-s; font-weight: 600; vertical-alignment: center;
+    }
+    Slider {
+        horizontal-stretch: 1;
+        value <=> root.value;
+        changed(v) => { root.changed(); }
+    }
+    Text {
+        width: 28px;
+        text: round(root.value * 255);
+        color: Theme.text-muted;
+        font-size: Theme.text-s;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+component ColorEditor inherits Rectangle {
+    in property <ThemeColor> item;
+    property <string> source-hex: item.hex;
+    property <int> source-index: item.index;
+    property <[string]> digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+    property <color> preview: rgb(round(red.value * 255), round(green.value * 255), round(blue.value * 255));
+    function hex-pair(v: int) -> string {
+        return root.digits[floor(v / 16)] + root.digits[mod(v, 16)];
+    }
+    function update-hex() {
+        hex.text = "#" + root.hex-pair(round(red.value * 255)) + root.hex-pair(round(green.value * 255)) + root.hex-pair(round(blue.value * 255));
+    }
+    function load-color(c: color) {
+        red.value = c.red / 255.0;
+        green.value = c.green / 255.0;
+        blue.value = c.blue / 255.0;
+        root.update-hex();
+    }
+    changed source-index => { root.load-color(root.item.value); }
+    changed source-hex => { root.load-color(root.item.value); }
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius-m;
+    VerticalLayout {
+        padding: Theme.space-3;
+        spacing: Theme.space-3;
+        HorizontalLayout {
+            spacing: Theme.space-3;
+            Rectangle {
+                width: 74px; height: 74px;
+                background: root.preview;
+                border-color: Theme.border-strong; border-width: 1px;
+                border-radius: Theme.radius-m;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text { text: root.item.label; color: Theme.text; font-size: Theme.text-m; font-weight: 600; }
+                red := ChannelSlider { channel: "R"; channel-color: #e37070; value: root.item.value.red / 255.0; changed => { root.update-hex(); } }
+                green := ChannelSlider { channel: "G"; channel-color: #68bd91; value: root.item.value.green / 255.0; changed => { root.update-hex(); } }
+                blue := ChannelSlider { channel: "B"; channel-color: #709ce7; value: root.item.value.blue / 255.0; changed => { root.update-hex(); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            for c in Orbit.accent-swatches: Rectangle {
+                height: 20px; horizontal-stretch: 1;
+                background: c.value; border-width: 1px; border-color: Theme.border-strong;
+                border-radius: Theme.radius-s;
+                TouchArea { mouse-cursor: pointer; clicked => { root.load-color(c.value); } }
+            }
+            Rectangle {
+                height: 20px; horizontal-stretch: 1; background: #ffffff;
+                border-width: 1px; border-color: Theme.border-strong; border-radius: Theme.radius-s;
+                TouchArea { mouse-cursor: pointer; clicked => { root.load-color(#ffffff); } }
+            }
+            Rectangle {
+                height: 20px; horizontal-stretch: 1; background: #000000;
+                border-width: 1px; border-color: Theme.border-strong; border-radius: Theme.radius-s;
+                TouchArea { mouse-cursor: pointer; clicked => { root.load-color(#000000); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            hex := TextField {
+                horizontal-stretch: 1; text: root.item.hex; monospace: true;
+                accepted => { Orbit.set-custom-color(root.item.index, self.text); }
+            }
+            Button {
+                text: @tr("Restaurar cor");
+                kind: ButtonKind.secondary;
+                // Even an automatic slot may contain an unapplied draft.
+                clicked => { Orbit.reset-custom-color(root.item.index); root.load-color(root.item.value); }
+            }
+            Button {
+                text: @tr("Aplicar");
+                kind: ButtonKind.primary;
+                clicked => { Orbit.set-custom-color(root.item.index, hex.text); }
+            }
+        }
+        if Orbit.appearance-error != "": Notice { text: Orbit.appearance-error; kind: NoticeKind.error; }
+    }
+}
+
+export component CustomPaletteEditor inherits VerticalLayout {
+    property <int> group: 0;
+    property <[int]> indexes: root.group == 0 ? [1,2,3,4,5,6,37,38,39]
+        : root.group == 1 ? [7,8,9,10,11,33,34]
+        : root.group == 2 ? [0,12,13,14,28,29,30,31,32,41]
+        : root.group == 3 ? [20,21,22,23,24]
+        : root.group == 4 ? [25,26,27] : [15,16,17,18,19,35,36,40];
+    property <int> selected-index: 1;
+    spacing: Theme.space-3;
+    Segmented {
+        options: [@tr("Superfícies"), @tr("Textos e bordas"), @tr("Botões"), @tr("Estados"), @tr("Logo"), @tr("Controles")];
+        selected: root.group;
+        changed(i) => {
+            root.group = i;
+            root.selected-index = root.indexes[0];
+        }
+    }
+    grid := Rectangle {
+        property <int> cols: max(1, min(root.indexes.length, floor((self.width + 8px) / 172px)));
+        property <length> card-width: max(1px, (self.width - (self.cols - 1) * 8px) / self.cols);
+        height: ceil(root.indexes.length / self.cols) * 56px - 8px;
+        min-width: 0px;
+        horizontal-stretch: 1;
+        for id[i] in root.indexes: ColorChip {
+            item: Orbit.custom-colors[id];
+            selected: root.selected-index == id;
+            x: mod(i, grid.cols) * (grid.card-width + 8px);
+            y: floor(i / grid.cols) * 56px;
+            width: grid.card-width;
+            clicked => { root.selected-index = id; }
+        }
+    }
+    if Orbit.custom-colors.length > root.selected-index: ColorEditor { item: Orbit.custom-colors[root.selected-index]; }
+    if Orbit.custom-low-contrast: Notice {
+        kind: NoticeKind.info;
+        text: @tr("Algumas cores de texto têm pouco contraste. Ajuste as cores para manter a interface legível.");
+    }
+}
+
+// A compact, static preview of the actual theme in the app: a video area,
+// panel, text, action button and the customized Orbit logo.
+export component ThemePreview inherits Rectangle {
+    height: 126px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    border-radius: Theme.radius-m;
+    background: Theme.bg;
+    HorizontalLayout {
+        padding: 10px; spacing: 10px;
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.video-bg;
+            border-radius: Theme.radius-s;
+            VerticalLayout {
+                alignment: center; spacing: 5px;
+                OrbitLogo { size: 50px; spinning: false; }
+                Text { text: "ORBIT"; color: #d7d7dc; font-size: Theme.text-xs; horizontal-alignment: center; }
+            }
+        }
+        Rectangle {
+            width: 180px;
+            background: Theme.room-panel;
+            border-color: Theme.border;
+            border-width: 1px;
+            border-radius: Theme.radius-s;
+            VerticalLayout {
+                padding: 9px; spacing: 5px;
+                Text { text: @tr("Participantes"); color: Theme.text; font-weight: 600; font-size: Theme.text-s; }
+                Text { text: @tr("Sua tela"); color: Theme.text-muted; font-size: Theme.text-xs; }
+                ButtonSurface {
+                    height: 28px; fill-color: Theme.accent;
+                    Text { text: @tr("Copiar convite"); color: Theme.on-accent; font-size: Theme.text-s; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                Rectangle { height: 1px; background: Theme.border-strong; }
+                Text { text: @tr("Conexão ativa"); color: Theme.success; font-size: Theme.text-xs; }
+            }
+        }
+    }
+}

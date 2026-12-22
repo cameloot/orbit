@@ -402,7 +402,7 @@ export component ConnectIdSettings inherits VerticalLayout {
         }
         InlineField {
             label: @tr("Notificação fora do Orbit");
-            helper: @tr("Mostra o convite sobre a área de trabalho quando o Orbit não está em foco, sem interromper o aplicativo ativo. Respeita as notificações em Aplicativo.");
+            helper: @tr("Mostra o convite na área de trabalho somente quando o Orbit está minimizado ou oculto. Respeita as notificações em Aplicativo.");
             Toggle {
                 checked: Orbit.connect-invite-popup != 0;
                 toggled(value) => { Orbit.connect-set-invite-popup(value ? Orbit.connect-invite-position : 0); }
@@ -648,7 +648,7 @@ export component ConnectIncoming inherits Rectangle {
         }
     }
     Rectangle {
-        width: min(460px, root.width - 40px);
+        width: min(500px, root.width - 40px);
         height: body.preferred-height;
         background: Theme.surface;
         border-width: 1px;
@@ -663,7 +663,7 @@ export component ConnectIncoming inherits Rectangle {
                     text: @tr("Convite do Orbit Connect");
                     font-size: Theme.text-l;
                     font-weight: 600;
-                    color: Theme.text-muted;
+                    color: Theme.text;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
@@ -698,26 +698,37 @@ export component ConnectIncoming inherits Rectangle {
             }
             Paragraph { text: @tr("Contato autorizado na rede privada. Você só entra se aceitar. O convite expira em 60 segundos."); }
             HorizontalLayout {
-                alignment: end;
                 spacing: Theme.space-2;
-                Button { border-radius: 0px; text: @tr("Recusar"); clicked => { Orbit.connect-answer(false); } }
-                Button { border-radius: 0px; text: @tr("Aceitar"); kind: ButtonKind.primary; clicked => { Orbit.connect-answer(true); } }
-            }
-            Text {
-                text: @tr("Enter para aceitar · Esc para recusar");
-                color: Theme.text-faint;
-                font-size: Theme.text-s;
-                horizontal-alignment: right;
-                wrap: word-wrap;
-            }
-            if Orbit.connect-accept-hotkey || Orbit.connect-decline-hotkey: Text {
-                text: Orbit.connect-accept-hotkey && Orbit.connect-decline-hotkey
-                    ? @tr("Global: {} aceita · {} recusa", Orbit.connect-accept-key-label, Orbit.connect-decline-key-label)
-                    : Orbit.connect-accept-hotkey ? @tr("Global: {} aceita", Orbit.connect-accept-key-label) : @tr("Global: {} recusa", Orbit.connect-decline-key-label);
-                color: Theme.text-faint;
-                font-size: Theme.text-s;
-                horizontal-alignment: right;
-                wrap: word-wrap;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Theme.space-1;
+                    Button {
+                        shape: 1; text: @tr("Recusar"); height: 40px;
+                        clicked => { Orbit.connect-answer(false); }
+                    }
+                    if Orbit.connect-accept-hotkey || Orbit.connect-decline-hotkey: Text {
+                        text: Orbit.connect-decline-hotkey ? @tr("Recusar: {}", Orbit.connect-decline-key-label) : "";
+                        color: Theme.text-muted;
+                        font-size: Theme.text-s;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Theme.space-1;
+                    Button {
+                        shape: 1; text: @tr("Aceitar"); kind: ButtonKind.primary; height: 40px;
+                        clicked => { Orbit.connect-answer(true); }
+                    }
+                    if Orbit.connect-accept-hotkey || Orbit.connect-decline-hotkey: Text {
+                        text: Orbit.connect-accept-hotkey ? @tr("Aceitar: {}", Orbit.connect-accept-key-label) : "";
+                        color: Theme.text-muted;
+                        font-size: Theme.text-s;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
             }
         }
     }
@@ -753,8 +764,8 @@ export component ContactPairIncoming inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
                 spacing: Theme.space-2;
-                Button { border-radius: 0px; text: @tr("Recusar"); clicked => { Orbit.answer-contact(false); } }
-                Button { border-radius: 0px; text: @tr("Aceitar"); kind: ButtonKind.primary; clicked => { Orbit.answer-contact(true); } }
+                Button { shape: 1; text: @tr("Recusar"); clicked => { Orbit.answer-contact(false); } }
+                Button { shape: 1; text: @tr("Aceitar"); kind: ButtonKind.primary; clicked => { Orbit.answer-contact(true); } }
             }
         }
     }

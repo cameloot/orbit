@@ -79,6 +79,17 @@ impl Lists {
         o.set_create_source(selected.map_or(-1, |i| i as i32));
     }
 
+    /// Cancel remaining snapshots and release the picker image models.
+    /// Source metadata stays available; the next open rebuilds thumbnails.
+    pub fn cancel_thumbnails(&mut self, ui: &AppWindow) {
+        self.thumb_gen.fetch_add(1, Ordering::Relaxed);
+        self.screens = Rc::new(VecModel::default());
+        self.windows = Rc::new(VecModel::default());
+        let o = ui.global::<Orbit>();
+        o.set_screen_sources(ModelRc::from(self.screens.clone()));
+        o.set_window_sources(ModelRc::from(self.windows.clone()));
+    }
+
     /// Applies a thumbnail produced by the background snapshot thread.
     pub fn set_thumb(&self, generation: u64, index: usize, thumb: Image) {
         if generation != self.thumb_gen.load(Ordering::Relaxed) {

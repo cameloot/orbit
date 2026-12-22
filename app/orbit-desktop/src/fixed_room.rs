@@ -14,7 +14,7 @@ use crate::app::App;
 
 const FILE: &str = "fixed-room.bin";
 
-fn path(app: &App) -> Option<std::path::PathBuf> {
+pub(crate) fn path(app: &App) -> Option<std::path::PathBuf> {
     app.config_dir().map(|d| d.join(FILE))
 }
 
@@ -33,21 +33,34 @@ pub fn load_or_create(app: &App) -> Option<SavedRoom> {
         Some(room) => Some(room),
         None => {
             let room = SavedRoom::generate()?;
-            save(app, room.to_bytes());
-            Some(room)
+            save_to(path(app), room.to_bytes()).then_some(room)
         }
     }
 }
 
 /// Stores the room (after "Novo convite" changed its secret).
-pub fn save(app: &App, mut plain: Vec<u8>) {
-    let Some(p) = path(app) else { return };
-    if let Some(sealed) = protect(&plain)
-        && let Err(e) = std::fs::write(&p, sealed)
-    {
-        tracing::warn!(error = %e, "could not save the fixed room");
-    }
+pub fn save_to(path: Option<std::path::PathBuf>, mut plain: Vec<u8>) -> bool {
+    use std::io::Write;
+    let sealed = protect(&plain);
     plain.iter_mut().for_each(|b| *b = 0);
+    let (Some(p), Some(sealed)) = (path, sealed) else { return false };
+    let tmp = p.with_extension("tmp");
+    let result = (|| -> std::io::Result<()> {
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&sealed)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, &p)
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(tmp);
+        tracing::warn!(error = %e, "could not save the fixed room");
+        return false;
+    }
+    true
 }
 
 pub fn forget(app: &App) {

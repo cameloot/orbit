@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use orbit_core::{
@@ -110,6 +111,12 @@ impl AppConfig {
             self.ui.language = UiConfig::default().language;
         }
         self.ui.sound_level = self.ui.sound_level.min(2);
+        if parse_theme_hex(&self.ui.custom_accent).is_none() {
+            self.ui.custom_accent = UiConfig::default().custom_accent;
+        }
+        self.ui.custom_colors.retain(|key, value| {
+            key != "accent" && THEME_COLOR_KEYS.contains(&key.as_str()) && parse_theme_hex(value).is_some()
+        });
         self.ui.logo_speed = self.ui.logo_speed.min(2);
         if self.connect.invite_popup > 6 {
             self.connect.invite_popup = ConnectConfig::default().invite_popup;
@@ -450,6 +457,8 @@ pub struct DiagnosticsConfig {
 pub struct UiConfig {
     /// Show the participant panel next to the video.
     pub side_panel: bool,
+    /// Place the local room panel on the left (default: right).
+    pub side_panel_left: bool,
     /// Host: show a local preview of what is being shared.
     pub host_preview: bool,
     /// Host: start broadcasting as soon as the room is created.
@@ -460,6 +469,8 @@ pub struct UiConfig {
     /// Custom theme: accent color `#rrggbb` and light or dark base.
     pub custom_accent: String,
     pub custom_light: bool,
+    /// Optional per-element colors. Keys are stable; missing values remain automatic.
+    pub custom_colors: BTreeMap<String, String>,
     /// Windows' high contrast mode switches Orbit to its high contrast
     /// theme while it is on (the chosen theme stays saved).
     pub follow_system_contrast: bool,
@@ -471,9 +482,13 @@ pub struct UiConfig {
     /// Interface size, percent of the system scale (90-125).
     pub zoom: u16,
     pub corners: Corners,
+    /// Shape of action buttons, independent of the other UI corners.
+    pub button_style: ButtonStyle,
     pub font: UiFont,
     /// Interface animations (the logo, hover fades).
     pub motion: bool,
+    /// Optional continuous animation on the home screen. The intro remains animated.
+    pub home_logo_motion: bool,
     pub logo_speed: u8,
     pub logo_reverse: bool,
     /// Name labels on the screens shown in a room.
@@ -505,20 +520,24 @@ impl Default for UiConfig {
     fn default() -> Self {
         Self {
             side_panel: true,
+            side_panel_left: false,
             host_preview: true,
             auto_start: true,
             window: None,
             theme: ThemeChoice::default(),
             custom_accent: "#3b78e0".into(),
             custom_light: false,
+            custom_colors: BTreeMap::new(),
             follow_system_contrast: true,
             close_to_tray: true,
             skip_leave_confirmation: false,
             shortcuts: Shortcuts::default(),
             zoom: 100,
             corners: Corners::default(),
+            button_style: ButtonStyle::default(),
             font: UiFont::default(),
             motion: true,
+            home_logo_motion: true,
             logo_speed: 1,
             logo_reverse: false,
             tile_names: true,
@@ -536,6 +555,61 @@ impl Default for UiConfig {
             hide_from_share: true,
         }
     }
+}
+
+/// Stable keys for theme-code portability and bounded configuration.
+pub const THEME_COLOR_KEYS: [&str; 42] = [
+    "accent",
+    "background",
+    "surface",
+    "raised",
+    "hover",
+    "pressed",
+    "video",
+    "border",
+    "border_strong",
+    "text",
+    "muted",
+    "faint",
+    "accent_hover",
+    "accent_pressed",
+    "on_accent",
+    "accent_text",
+    "focus",
+    "selection",
+    "accent_subtle",
+    "knob",
+    "danger",
+    "danger_subtle",
+    "success",
+    "warning",
+    "idle",
+    "logo_core",
+    "logo_ring",
+    "logo_satellite",
+    "secondary",
+    "secondary_hover",
+    "secondary_pressed",
+    "secondary_text",
+    "secondary_border",
+    "icon_tint",
+    "icon_hover",
+    "field",
+    "field_border",
+    "title_bar",
+    "room_panel",
+    "room_toolbar",
+    "field_text",
+    "secondary_border_hover",
+];
+
+/// Strict opaque #RRGGBB; malformed preferences cannot affect other settings.
+pub fn parse_theme_hex(s: &str) -> Option<u32> {
+    let hex = s.trim().strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(hex, 16).ok()
 }
 
 impl UiConfig {
@@ -562,6 +636,31 @@ impl Corners {
             Self::Soft => 1.0,
             Self::Round => 2.0,
         }
+    }
+}
+
+/// Local button geometry. The automatic mode preserves classic corners
+/// except for Neon District, which uses asymmetric clipped corners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonStyle {
+    #[default]
+    Auto,
+    Square,
+    Soft,
+    Pill,
+    Chamfered,
+}
+
+impl ButtonStyle {
+    pub const ALL: [Self; 5] = [Self::Auto, Self::Square, Self::Soft, Self::Pill, Self::Chamfered];
+
+    pub fn index(self) -> i32 {
+        Self::ALL.iter().position(|s| *s == self).unwrap_or(0) as i32
+    }
+
+    pub fn effective(self, theme: ThemeChoice) -> Self {
+        if self == Self::Auto && theme == ThemeChoice::NeonDistrict { Self::Chamfered } else { self }
     }
 }
 
@@ -771,5 +870,40 @@ mod tests {
         assert!(config.connect.bind_address.is_none());
         let roundtrip: AppConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
         assert_eq!(roundtrip.connect, config.connect);
+    }
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::*;
+
+    #[test]
+    fn corrupt_colors_do_not_reset_other_preferences() {
+        let mut c = AppConfig::default();
+        c.ui.side_panel_left = true;
+        c.ui.custom_colors.insert("background".into(), "#112233".into());
+        c.ui.custom_colors.insert("text".into(), "invalid".into());
+        c.ui.custom_colors.insert("unknown".into(), "#abcdef".into());
+        c.ui.custom_accent = "#+12345".into();
+        c.normalize_preferences();
+        assert_eq!(c.ui.custom_colors.len(), 1);
+        assert_eq!(c.ui.custom_colors.get("background").map(String::as_str), Some("#112233"));
+        assert_eq!(c.ui.custom_accent, UiConfig::default().custom_accent);
+        assert!(c.ui.side_panel_left);
+    }
+
+    #[test]
+    fn old_preferences_default_new_appearance_options() {
+        let mut ui: UiConfig = toml::from_str("theme = \"neon_district\"\nside_panel_left = true\n").unwrap();
+        assert_eq!(ui.theme, ThemeChoice::NeonDistrict);
+        assert!(ui.side_panel_left);
+        assert_eq!(ui.button_style, ButtonStyle::Auto);
+        assert!(ui.home_logo_motion);
+        assert_eq!(ui.button_style.effective(ui.theme), ButtonStyle::Chamfered);
+        ui.button_style = ButtonStyle::Pill;
+        ui.home_logo_motion = false;
+        assert_eq!(ui.button_style.effective(ui.theme), ButtonStyle::Pill);
+        let encoded = toml::to_string(&ui).unwrap();
+        assert_eq!(toml::from_str::<UiConfig>(&encoded).unwrap(), ui);
     }
 }

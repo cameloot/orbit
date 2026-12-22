@@ -41,12 +41,17 @@ pub struct Request {
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub surface: COLORREF,
-    pub raised: COLORREF,
+    pub secondary: COLORREF,
+    pub secondary_text: COLORREF,
+    pub secondary_border: COLORREF,
     pub border: COLORREF,
     pub text: COLORREF,
     pub muted: COLORREF,
     pub accent: COLORREF,
     pub on_accent: COLORREF,
+    pub logo_core: COLORREF,
+    pub logo_ring: COLORREF,
+    pub logo_satellite: COLORREF,
 }
 
 impl Palette {
@@ -57,12 +62,17 @@ impl Palette {
             |c: slint::Color| COLORREF(u32::from(c.red()) | (u32::from(c.green()) << 8) | (u32::from(c.blue()) << 16));
         Self {
             surface: color(t.get_surface()),
-            raised: color(t.get_surface_raised()),
+            secondary: color(t.get_secondary()),
+            secondary_text: color(t.get_secondary_text()),
+            secondary_border: color(t.get_secondary_border()),
             border: color(t.get_border_strong()),
             text: color(t.get_text()),
             muted: color(t.get_text_muted()),
             accent: color(t.get_accent()),
             on_accent: color(t.get_on_accent()),
+            logo_core: color(t.get_logo_core_start()),
+            logo_ring: color(t.get_logo_ring()),
+            logo_satellite: color(t.get_logo_satellite()),
         }
     }
 }
@@ -202,20 +212,22 @@ pub fn present(shell: HWND, request: Request) -> u8 {
     // shortcuts if the UI thread happens to be busy at expiration.
     unsafe {
         if let Some(hwnd) = hwnd {
-            if SetWindowPos(
-                hwnd,
-                Some(HWND_TOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            )
-            .is_err()
+            if (!request.preview && main_is_open(main))
+                || SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                )
+                .is_err()
             {
                 hide_popup();
             } else if !request.preview {
-                let _ = SetTimer(Some(hwnd), TIMER, 500, None);
+                // Only while a desktop notification exists; no idle polling.
+                let _ = SetTimer(Some(hwnd), TIMER, 250, None);
             }
         }
         let _ = SetTimer(Some(shell), EXPIRY_TIMER, ttl.as_millis() as u32, None);
@@ -274,12 +286,20 @@ fn position(work: RECT, width: i32, height: i32, placement: u8, gap: i32) -> (i3
     (x.clamp(work.left, (work.right - width).max(work.left)), y.clamp(work.top, (work.bottom - height).max(work.top)))
 }
 
+/// Use native visibility as a second guard, including restoration via the
+/// taskbar before Slint has received the window-state change.
+fn main_is_open(main: HWND) -> bool {
+    // SAFETY: read-only Win32 window state queries; an invalid handle is
+    // treated as not open.
+    !main.is_invalid() && unsafe { IsWindowVisible(main).as_bool() && !IsIconic(main).as_bool() }
+}
+
 fn create_popup(request: &Request, main: HWND, bits: u8) -> Option<Popup> {
     // SAFETY: called only on the shell thread; monitor bounds and DPI are
     // queried from live HWNDs. The parent and fonts are RAII-owned on success.
     unsafe {
         let fg = GetForegroundWindow();
-        if fg == main && !request.preview {
+        if !request.preview && main_is_open(main) {
             return None;
         }
         let reference = if fg.is_invalid() { main } else { fg };
@@ -309,8 +329,8 @@ fn create_popup(request: &Request, main: HWND, bits: u8) -> Option<Popup> {
         let work = info.rcWork;
         let (w, h) = match request.size {
             0 => (320, 144),
-            2 => (424, 176),
-            _ => (368, 156),
+            2 => (424, 160),
+            _ => (368, 148),
         };
         let width = px(w).min(work.right - work.left);
         let height = px(h).min(work.bottom - work.top);
@@ -452,17 +472,17 @@ fn paint(p: &Popup, dc: HDC) {
         };
         let cx = pad + p.px(14);
         let cy = p.px(43);
-        disc(cx, cy, p.px(12), p.palette.muted);
+        disc(cx, cy, p.px(12), p.palette.logo_ring);
         disc(cx, cy, p.px(10), p.palette.surface);
-        disc(cx, cy, p.px(5), p.palette.accent);
-        disc(cx - p.px(9), cy - p.px(8), p.px(3), p.palette.accent);
+        disc(cx, cy, p.px(5), p.palette.logo_core);
+        disc(cx - p.px(9), cy - p.px(8), p.px(3), p.palette.logo_satellite);
         text(&p.sender, 1, p.palette.text, rect(pad + p.px(34), p.px(29), p.width - pad, p.px(58)), false);
         text(&p.subtitle, 0, p.palette.muted, rect(pad, p.px(58), p.width - pad, p.px(78)), false);
         for (i, r) in p.buttons().into_iter().enumerate() {
             let primary = i == 0;
-            let fg = if primary { p.palette.on_accent } else { p.palette.text };
-            let bg = if primary { p.palette.accent } else { p.palette.raised };
-            fill(r, if primary { bg } else { p.palette.border });
+            let fg = if primary { p.palette.on_accent } else { p.palette.secondary_text };
+            let bg = if primary { p.palette.accent } else { p.palette.secondary };
+            fill(r, if primary { bg } else { p.palette.secondary_border });
             let inner = rect(r.left + edge, r.top + edge, r.right - edge, r.bottom - edge);
             fill(inner, bg);
             let has_hint = !p.hints[i].is_empty();
@@ -472,7 +492,7 @@ fn paint(p: &Popup, dc: HDC) {
                 text(
                     &p.hints[i],
                     0,
-                    if primary { fg } else { p.palette.muted },
+                    fg,
                     rect(r.left + p.px(5), mid - p.px(3), r.right - p.px(5), r.bottom - p.px(2)),
                     true,
                 );
@@ -552,13 +572,17 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             {
                 return LRESULT(0);
             }
-            let fg = unsafe { GetForegroundWindow() };
-            let (expire, foreground) = ACTIVE.with(|cell| {
-                cell.borrow().as_ref().map_or((true, false), |a| (a.since.elapsed() >= a.ttl, fg == a.main))
+            let (expire, open) = ACTIVE.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .map_or((true, false), |a| (a.since.elapsed() >= a.ttl, !a.preview && main_is_open(a.main)))
             });
             if expire {
                 answer(false);
-            } else if foreground {
+            }
+            // Keep the pending invitation and registered response keys alive;
+            // only the external window goes away when Orbit is restored.
+            else if open {
                 hide_popup();
             }
             LRESULT(0)

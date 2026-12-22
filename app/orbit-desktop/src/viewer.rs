@@ -48,7 +48,7 @@ pub struct Viewing {
 }
 
 struct Takeover {
-    room: orbit_session::HostRoom,
+    room: crate::host::PreparedRoom,
     invite: String,
     ip: std::net::IpAddr,
 }
@@ -62,8 +62,9 @@ impl Viewing {
         self.reconnecting
     }
 
-    pub fn has_joined(&self) -> bool {
-        self.joined_once
+    /// A handover is still a room even while joining the new host.
+    pub fn in_room(&self) -> bool {
+        self.joined_once || self.moved
     }
 }
 
@@ -98,6 +99,10 @@ pub fn join(app: &mut App) {
     let o = ui.global::<Orbit>();
     let fail = |m: &str| ui.global::<Orbit>().set_join_error(m.into());
     if !matches!(app.mode, Mode::Idle) {
+        // A second click on Join must not start a second session.
+        if viewing(app).is_some_and(|v| v.in_room()) {
+            app.navigate(Screen::Room);
+        }
         return;
     }
     let name: DisplayName = match forms::parse_display_name(&o.get_join_name()) {
@@ -251,7 +256,16 @@ fn on_event(app: &mut App, generation: u64, e: ViewerEvent) {
         crate::connect::clear_pairing(app);
     }
     let own_contact = crate::connect::local_pair_route(app);
-    let gpu = app.gpu().ok();
+    let gpu = if matches!(
+        &e,
+        ViewerEvent::StreamStarted { .. }
+            | ViewerEvent::StreamStopped { .. }
+            | ViewerEvent::Joined { resumed: true, .. }
+    ) {
+        app.gpu().ok()
+    } else {
+        None
+    };
     let sounds = app.sounds();
     let Some(v) = viewing(app) else { return };
     match e {
@@ -279,7 +293,7 @@ fn on_event(app: &mut App, generation: u64, e: ViewerEvent) {
             v.reconnecting = false;
             v.can_share = can_present;
             if resumed {
-                v.stage.reconnected();
+                v.stage.reconnected(gpu.as_ref());
             }
             if !can_present && v.share.live() {
                 share::stop(app);
@@ -292,7 +306,11 @@ fn on_event(app: &mut App, generation: u64, e: ViewerEvent) {
                 app.orbit_set(|o| {
                     o.set_join_busy(false);
                     o.set_join_hint(SharedString::new());
-                    o.set_screen(Screen::Room);
+                    o.set_room_active(true);
+                    // A handover may complete while the settings page is open.
+                    if o.get_screen() != Screen::Settings {
+                        o.set_screen(Screen::Room);
+                    }
                 });
                 app.start_tick();
                 if resume {
@@ -400,6 +418,7 @@ fn on_event(app: &mut App, generation: u64, e: ViewerEvent) {
                 crate::connect::availability(app);
                 app.orbit_set(|o| {
                     o.set_join_busy(false);
+                    o.set_join_hint(SharedString::new());
                     o.set_join_error(msg.into());
                 });
             }
@@ -420,7 +439,7 @@ fn take_over(app: &mut App, address: std::net::IpAddr) {
     let Some(v) = viewing(app) else { return };
     match opened {
         Ok(room) => {
-            let (invite, _) = room.invite();
+            let (invite, _) = room.room.invite();
             tracing::info!("room opened to take over");
             v.commands.handover_ready(invite.clone());
             v.takeover = Some(Takeover { room, invite, ip: address });

@@ -4,6 +4,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use orbit_core::DisplayName;
@@ -19,7 +20,17 @@ use crate::share::{self, Share, ShareSink, StreamChoice};
 use crate::stage::{self, Stage};
 use crate::{JoinRequest, Orbit, Participant, Screen, ScreenCard, text};
 
+// A fixed room can reuse the same certificate; the generation distinguishes
+// each local lifetime even when the room ID is identical.
+static HOST_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+pub struct PreparedRoom {
+    pub room: HostRoom,
+    generation: u64,
+}
+
 pub struct Hosting {
+    generation: u64,
     pub room: HostRoom,
     pub share: Share,
     pub stage: Stage,
@@ -82,6 +93,7 @@ fn unix_now() -> u64 {
 
 pub fn create(app: &mut App) {
     if !matches!(app.mode, Mode::Idle) {
+        app.navigate(Screen::Room);
         return;
     }
     let ui = app.ui();
@@ -121,6 +133,7 @@ pub fn create(app: &mut App) {
 /// quality as last time. Falls back to the create screen if anything changed.
 pub fn quick(app: &mut App) {
     if !matches!(app.mode, Mode::Idle) {
+        app.navigate(Screen::Room);
         return;
     }
     let c = &app.config;
@@ -172,9 +185,10 @@ fn start_room(
         share::remember(app, stream, internet);
     }
     let room = open_room(app, &name, adapter.ip, internet)?;
+    app.cancel_source_previews();
     let watch_only = stream.is_none();
     if watch_only {
-        room.set_presenting_allowed(true);
+        room.room.set_presenting_allowed(true);
         // Name, network and approval choice were set above; a sharing room
         // saves them through share::remember, a watch-only room here.
         app.persist();
@@ -203,10 +217,18 @@ fn start_room(
 
 /// Opens the network room on `ip` with the configured port (retrying the
 /// next few ports if it is still held by a room closed a moment ago).
-pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr, internet: bool) -> Result<HostRoom, String> {
+pub fn open_room(
+    app: &mut App,
+    name: &DisplayName,
+    ip: std::net::IpAddr,
+    internet: bool,
+) -> Result<PreparedRoom, String> {
     crate::connect::yield_room_port(app);
     let codecs = app.codec_caps().decode;
     let net = &app.config.network;
+    // A handover is a new session, never an implicit reuse of the viewer's
+    // saved private room. A fixed room cannot silently change its port.
+    let fixed = !internet && net.fixed_room && matches!(app.mode, Mode::Idle);
     let settings = HostSettings {
         bind: SocketAddr::new(ip, net.port),
         host_name: name.clone(),
@@ -217,32 +239,46 @@ pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr, intern
         codecs,
         internet,
         // Only rooms created as fixed on the private network.
-        saved: (!internet && app.config.network.fixed_room)
-            .then(|| crate::fixed_room::load_or_create(app))
-            .flatten()
-            .map(std::sync::Arc::new),
+        saved: if fixed {
+            Some(Arc::new(
+                crate::fixed_room::load_or_create(app)
+                    .ok_or_else(|| tr!("Não foi possível carregar as credenciais da sala fixa.").to_owned())?,
+            ))
+        } else {
+            None
+        },
         approve_all: app.config.network.approve_joins,
     };
     let port = net.port;
+    let generation = HOST_GENERATION.fetch_add(1, Ordering::Relaxed);
     let on_event: Arc<dyn Fn(HostEvent) + Send + Sync> =
-        Arc::new(|e: HostEvent| post(move |app| on_host_event(app, e)));
+        Arc::new(move |e: HostEvent| post(move |app| on_host_event(app, generation, e)));
     let mut attempt = 0u16;
+    let retries = if fixed { 5 } else { 8 };
     let started = loop {
         let mut s = settings.clone();
-        s.bind.set_port(port.wrapping_add(attempt.saturating_sub(4)));
+        // Give a recently closed socket a brief opportunity to release the
+        // configured port. For normal rooms only, try five adjacent ports.
+        let offset = if fixed { 0 } else { attempt.saturating_sub(3) };
+        let Some(candidate) = port.checked_add(offset) else {
+            break Err(HostError::Endpoint(orbit_network::EndpointError::Bind(std::io::Error::from(
+                std::io::ErrorKind::AddrInUse,
+            ))));
+        };
+        s.bind.set_port(candidate);
         match HostRoom::start(app.rt.handle(), s, on_event.clone()) {
             Err(HostError::Endpoint(orbit_network::EndpointError::Bind(e)))
-                if e.kind() == std::io::ErrorKind::AddrInUse && attempt < 9 =>
+                if e.kind() == std::io::ErrorKind::AddrInUse && attempt < retries =>
             {
-                if attempt < 5 {
-                    std::thread::sleep(Duration::from_millis(300));
+                if fixed || attempt < 3 {
+                    std::thread::sleep(Duration::from_millis(100));
                 }
                 attempt += 1;
             }
             r => break r,
         }
     };
-    started.map_err(|e| match e {
+    started.map(|room| PreparedRoom { room, generation }).map_err(|e| match e {
         HostError::Endpoint(orbit_network::EndpointError::Bind(e)) => {
             tracing::warn!(error = %e, "bind failed");
             if e.kind() == std::io::ErrorKind::AddrInUse {
@@ -261,22 +297,24 @@ pub fn open_room(app: &mut App, name: &DisplayName, ip: std::net::IpAddr, intern
 /// Makes `room` this app's room (Host mode) and shows it. Returns the invite.
 pub fn install_room(
     app: &mut App,
-    room: HostRoom,
+    prepared: PreparedRoom,
     name: DisplayName,
     adapter: NetAdapter,
     stream: Option<StreamChoice>,
 ) -> String {
     let ui = app.ui();
     let o = ui.global::<Orbit>();
+    let keep_settings = o.get_room_active() && o.get_screen() == Screen::Settings;
+    let PreparedRoom { room, generation } = prepared;
     let (invite, expires) = room.invite();
     let router = MediaRouter::new();
     room.watch(router.clone());
     let subscribe = {
         // The stage lives inside `Hosting`; it reaches the room through the
         // app state rather than holding a second handle to it.
-        Box::new(|subs| {
+        Box::new(move |subs| {
             post(move |app| {
-                if let Some(h) = hosting(app) {
+                if let Some(h) = hosting(app).filter(|h| h.generation == generation) {
                     h.room.set_local_subscriptions(subs);
                 }
             })
@@ -294,6 +332,7 @@ pub fn install_room(
     );
     let tiles = stage.tiles.clone();
     let h = Hosting {
+        generation,
         room,
         share,
         stage,
@@ -324,17 +363,41 @@ pub fn install_room(
     crate::connect::availability(app);
     refresh(app);
     app.start_tick();
-    o.set_screen(Screen::Room);
+    o.set_room_active(true);
+    if !keep_settings {
+        o.set_screen(Screen::Room);
+    }
     invite
 }
 
-pub fn copy_invite(app: &mut App) {
-    let Some(h) = hosting(app) else { return };
-    if h.room.admission_policy().0 {
-        return app.toast(tr!("A sala está bloqueada para novas entradas."));
+/// Publish and use the same authoritative snapshot, never the UI's cached
+/// string. Expired temporary codes are renewed on demand.
+pub fn current_invite(app: &mut App) -> Option<String> {
+    let h = hosting(app)?;
+    let result = h.room.invite_for_share();
+    match result {
+        Ok((invite, expires)) => {
+            h.invite_expires = expires;
+            app.orbit_set(|o| {
+                o.set_invite(invite.clone().into());
+                o.set_invite_expiry(text::invite_expiry(expires, unix_now()).into());
+            });
+            Some(invite)
+        }
+        Err(HostError::NotAccepting) => {
+            app.toast(tr!("A sala está bloqueada para novas entradas."));
+            None
+        }
+        Err(_) => {
+            app.toast(tr!("Não foi possível preparar o convite. Tente novamente."));
+            None
+        }
     }
-    let (invite, _) = h.room.invite();
-    if !invite.is_empty() && crate::clipboard::set_text(&invite) {
+}
+
+pub fn copy_invite(app: &mut App) {
+    let Some(invite) = current_invite(app) else { return };
+    if crate::clipboard::set_text(&invite) {
         app.toast(tr!("Convite copiado. Envie por mensagem privada."));
     } else {
         app.toast(tr!("Não foi possível acessar a área de transferência."));
@@ -517,7 +580,10 @@ pub fn tick(app: &mut App) {
     refresh(app);
 }
 
-fn on_host_event(app: &mut App, e: HostEvent) {
+fn on_host_event(app: &mut App, generation: u64, e: HostEvent) {
+    if !hosting(app).is_some_and(|h| h.generation == generation) {
+        return;
+    }
     // Presence changes must not initialize a video device or touch the media path.
     if let HostEvent::ContactPeers { room, peers } = e {
         if hosting(app).is_some_and(|h| h.room.room_id() == room) {
@@ -525,7 +591,11 @@ fn on_host_event(app: &mut App, e: HostEvent) {
         }
         return;
     }
-    let gpu = app.gpu().ok();
+    let gpu = if matches!(&e, HostEvent::StreamStarted { .. } | HostEvent::StreamStopped { .. }) {
+        app.gpu().ok()
+    } else {
+        None
+    };
     let sounds = app.sounds();
     let Some(h) = hosting(app) else { return };
     match e {
@@ -590,7 +660,11 @@ fn on_host_event(app: &mut App, e: HostEvent) {
             // Everyone must be able to reach the new host: check from here
             // first (a firewall on the other PC would strand the room).
             orbit_session::probe_room(app.rt.handle(), decoded, Duration::from_secs(5), move |ok| {
-                post(move |app| handover_probed(app, from, invite, ok));
+                post(move |app| {
+                    if hosting(app).is_some_and(|h| h.generation == generation) {
+                        handover_probed(app, from, invite, ok);
+                    }
+                });
             });
         }
         HostEvent::HandoverFailed { from } => {
@@ -696,7 +770,7 @@ fn internet_changed(app: &mut App, status: InternetStatus) {
     let ready = !matches!(status, InternetStatus::Preparing | InternetStatus::Locked);
     let Some(h) = hosting(app) else { return };
     if ready && std::mem::take(&mut h.copy_when_ready) {
-        let invite = app.ui().global::<Orbit>().get_invite();
+        let Some(invite) = current_invite(app) else { return };
         let copied = crate::clipboard::set_text(&invite);
         // "Open" only when a way in exists for sure; IPv6 alone without
         // the router's say-so is the doubtful case.
@@ -794,12 +868,25 @@ fn handover_tick(app: &mut App) {
 }
 
 pub fn regenerate_invite(app: &mut App) {
+    let path = crate::fixed_room::path(app);
     let Some(h) = hosting(app) else { return };
-    if h.room.regenerate_invite().is_ok() {
-        // A fixed room keeps its new secret for next time.
-        if let Some(bytes) = h.room.saved_room() {
-            crate::fixed_room::save(app, bytes);
-        }
+    if h.room.regenerate_invite(|bytes| crate::fixed_room::save_to(path, bytes)).is_err() {
+        return app.toast(tr!("Não foi possível preparar o convite. Tente novamente."));
+    }
+    let (invite, expires) = h.room.invite();
+    h.invite_expires = expires;
+    let locked = h.room.admission_policy().0;
+    // Update the displayed value in the same UI action, before the queued
+    // InviteChanged callback. Also replace the stale clipboard automatically.
+    app.orbit_set(|o| {
+        o.set_invite(invite.clone().into());
+        o.set_invite_expiry(text::invite_expiry(expires, unix_now()).into());
+    });
+    if locked {
+        app.toast(tr!("Novo convite gerado. Desbloqueie a sala antes de enviar."));
+    } else if crate::clipboard::set_text(&invite) {
+        app.toast(tr!("Novo convite gerado e copiado. O anterior foi invalidado."));
+    } else {
         app.toast(tr!("Novo convite gerado. O anterior não serve mais para novas entradas."));
     }
 }

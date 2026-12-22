@@ -31,7 +31,7 @@ component TitleButton inherits Rectangle {
     Icon {
         source: root.icon;
         size: 16px;
-        color: touch.has-hover && root.danger ? #ffffff : touch.has-hover ? Theme.text : Theme.text-muted;
+        color: touch.has-hover && root.danger ? #ffffff : touch.has-hover ? Theme.icon-hover : Theme.icon-tint;
     }
     touch := TouchArea {
         clicked => { root.clicked(); }
@@ -42,7 +42,7 @@ component TitleButton inherits Rectangle {
 // double-click to maximize, Windows snap still works.
 component TitleBar inherits Rectangle {
     height: Theme.topbar-height;
-    background: Theme.bg;
+    background: Theme.title-bar;
 
     // Home and welcome show the big logo: the bar stays empty there.
     property <bool> bare: Orbit.screen == Screen.home || Orbit.screen == Screen.welcome;
@@ -93,7 +93,7 @@ component TitleBar inherits Rectangle {
                 }
             }
 
-            if Orbit.screen == Screen.create-room || Orbit.screen == Screen.join-room: VerticalLayout {
+            if Orbit.screen == Screen.create-room || Orbit.screen == Screen.join-room || Orbit.screen == Screen.room: VerticalLayout {
                 alignment: center;
                 IconButton {
                     icon: Icons.gear;
@@ -338,7 +338,7 @@ export component AppWindow inherits Window {
                 Orbit.help-open = !Orbit.help-open;
                 return accept;
             }
-            if (e.modifiers.control && (e.text == "s" || e.text == "S") && Orbit.screen == Screen.settings && Orbit.settings-page < 9) {
+            if (e.modifiers.control && (e.text == "s" || e.text == "S") && Orbit.screen == Screen.settings && Orbit.settings-dirty) {
                 Orbit.save-settings();
                 return accept;
             }
@@ -351,7 +351,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 vertical-stretch: 1;
                 if Orbit.screen == Screen.welcome: WelcomeScreen { }
-                if Orbit.screen == Screen.home: HomeScreen { }
+                if Orbit.screen == Screen.home: HomeScreen { allow-logo-motion: !root.minimized; }
                 if Orbit.screen == Screen.create-room: CreateRoomScreen { }
                 if Orbit.screen == Screen.join-room: JoinRoomScreen { }
                 if Orbit.screen == Screen.room: RoomScreen {

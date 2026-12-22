@@ -211,6 +211,7 @@ component ActionRow inherits Rectangle {
 }
 
 export component HomeScreen inherits Rectangle {
+    in property <bool> allow-logo-motion: true;
     Text {
         x: parent.width - self.width - 14px;
         y: parent.height - self.height - 10px;
@@ -238,7 +239,7 @@ export component HomeScreen inherits Rectangle {
                         spacing: Theme.space-3;
                         HorizontalLayout {
                             alignment: center;
-                            OrbitLogo { size: 112px; }
+                            OrbitLogo { size: 112px; spinning: root.allow-logo-motion && Orbit.ui-home-logo-motion && !Orbit.brand-intro && !Orbit.confirm-open && !Orbit.help-open && !Orbit.connect-intro && !Orbit.firewall-prompt && !Orbit.startup-prompt && !Orbit.connect-incoming && !Orbit.contact-request-incoming; }
                         }
                         Text {
                             text: "ORBIT";

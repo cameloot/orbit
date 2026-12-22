@@ -446,7 +446,7 @@ fn start_inner(app: &mut App) {
         frame_rate: if video.text { FrameRate::Fps30 } else { video.frame_rate },
         gpu_budget: video.gpu_budget,
         bitrate: video.bitrate,
-        encoder,
+        encoder: if sh.recovery_level > 0 { orbit_core::EncoderPreference::Auto } else { encoder },
         codec,
         profile: choice.video.profile,
         text_mode: choice.video.text,
@@ -490,6 +490,13 @@ fn start_inner(app: &mut App) {
                 stage.show_self(false, true);
                 stage.clear_self_frame();
                 stage.apply();
+            }
+            let retry = matches!(&e, VideoError::NoEncoder | VideoError::Api(_));
+            if retry {
+                let reset = app.gpu_lost();
+                if schedule_recovery(app, reset) {
+                    return crate::room::refresh(app);
+                }
             }
             app.toast(msg);
             return crate::room::refresh(app);
@@ -661,35 +668,34 @@ fn on_video_event(app: &mut App, generation: u64, e: PipelineEvent) {
             stop(app);
             // Retry any capture/encoder failure, not only a driver reset.
             // Each retry lowers the workload; no endless restart loop.
-            let retry_token = share_mut(app).and_then(|s| {
-                s.reset_restarts.retain(|t| t.elapsed() < RESET_WINDOW);
-                if s.choice.is_none() || s.recovery_level >= 2 || s.reset_restarts.len() >= MAX_RESET_RESTARTS {
-                    return None;
-                }
-                s.recovery_level += 1;
-                s.compatibility_codec = true;
-                s.reset_restarts.push(std::time::Instant::now());
-                Some(s.generation)
-            });
-            if let Some(token) = retry_token {
-                app.toast(tr!("Falha de vídeo. Retomando em modo de compatibilidade…"));
-                slint::Timer::single_shot(
-                    if reset { RESET_RESTART_DELAY } else { std::time::Duration::from_secs(1) },
-                    move || {
-                        crate::app::with_app(|app| {
-                            if share_mut(app)
-                                .is_some_and(|s| s.generation == token && !s.live() && !s.busy && s.choice.is_some())
-                            {
-                                start_inner(app);
-                            }
-                        });
-                    },
-                );
-            } else {
+            if !schedule_recovery(app, reset) {
                 app.toast(tr!("O compartilhamento parou após tentativas de recuperação. Detalhes em orbit.log."));
             }
         }
     }
+}
+
+fn schedule_recovery(app: &mut App, reset: bool) -> bool {
+    let retry_token = share_mut(app).and_then(|s| {
+        s.reset_restarts.retain(|t| t.elapsed() < RESET_WINDOW);
+        if s.choice.is_none() || s.recovery_level >= 2 || s.reset_restarts.len() >= MAX_RESET_RESTARTS {
+            return None;
+        }
+        s.recovery_level += 1;
+        s.compatibility_codec = true;
+        s.reset_restarts.push(std::time::Instant::now());
+        Some(s.generation)
+    });
+    let Some(token) = retry_token else { return false };
+    app.toast(tr!("Falha de vídeo. Retomando em modo de compatibilidade…"));
+    slint::Timer::single_shot(if reset { RESET_RESTART_DELAY } else { std::time::Duration::from_secs(1) }, move || {
+        crate::app::with_app(|app| {
+            if share_mut(app).is_some_and(|s| s.generation == token && !s.live() && !s.busy && s.choice.is_some()) {
+                start_inner(app);
+            }
+        });
+    });
+    true
 }
 
 /// Opens the share sheet (source, quality, audio) with the last choice.
@@ -749,7 +755,7 @@ pub fn apply_settings(app: &mut App) {
     let Some(sh) = share_mut(app) else { return };
     let was_live = sh.live();
     sh.choice = Some(choice);
-    app.orbit_set(|o| o.set_stream_settings_open(false));
+    app.close_stream_settings();
     if was_live && let Some(sh) = share_mut(app) {
         sh.halt(false);
     }

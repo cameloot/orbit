@@ -265,8 +265,16 @@ impl Stage {
     }
 
     /// Give recovered subscriptions a fresh first-frame deadline and keyframe.
-    pub fn reconnected(&mut self) {
+    pub fn reconnected(&mut self, gpu: Option<&GpuDevice>) {
+        if let Some(gpu) = gpu {
+            let retry: Vec<u32> =
+                self.watched.iter().filter(|(_, w)| w.failed || w.terminal).map(|(&id, _)| id).collect();
+            for id in retry {
+                self.retry_playback(gpu, id, 0);
+            }
+        }
         for (&id, w) in &mut self.watched {
+            w.failed |= w.terminal;
             w.started = Instant::now();
             w.received_frame = false;
             w.requested_key = true;
@@ -308,7 +316,11 @@ impl Stage {
         if !v.is_finite() {
             return;
         }
-        self.master = v.clamp(0.0, 1.0);
+        let v = v.clamp(0.0, 1.0);
+        if self.master == v {
+            return;
+        }
+        self.master = v;
         for (s, w) in &self.watched {
             w.volume.store(orbit_audio::volume_bits(self.master * self.own_volume(*s)), Ordering::Relaxed);
         }
@@ -324,7 +336,11 @@ impl Stage {
             return;
         }
         let v = v.clamp(0.0, 1.0);
-        let was_on = self.own_volume(stream) > MUTED;
+        let old = self.own_volume(stream);
+        if old == v {
+            return;
+        }
+        let was_on = old > MUTED;
         self.tile_volume.insert(stream, v);
         if was_on != (v > MUTED) {
             self.apply();
@@ -644,6 +660,7 @@ impl Stage {
                 let (tx, rx) = sync_channel(AUDIO_QUEUE);
                 self.router.set_audio(*stream, Some(tx));
                 let s = *stream;
+                let generation = w.generation;
                 w.audio = Some(AudioPlayback::start(
                     rx,
                     w.clock.clone(),
@@ -654,6 +671,7 @@ impl Stage {
                         post(move |app| {
                             if let Some(stage) = stage_mut(app)
                                 && let Some(w) = stage.watched.get_mut(&s)
+                                && w.generation == generation
                             {
                                 w.audio_stats = st;
                             }
@@ -1025,9 +1043,12 @@ pub fn retry_tile(app: &mut App, stream: i32) {
 // ----------------------------------------------------------- UI actions
 
 pub fn toggle_watch(app: &mut App, id: i32) {
-    let gpu = app.gpu().ok();
+    // Closing a tile or showing the existing own-preview does not require
+    // creating/probing a GPU device (particularly after a driver reset).
+    let Some(watching) = stage_mut(app).map(|stage| stage.is_watching(id)) else { return };
+    let gpu = if !watching && id != SELF_TILE { app.gpu().ok() } else { None };
     let Some(stage) = stage_mut(app) else { return };
-    if stage.is_watching(id) {
+    if watching {
         stage.unwatch(id);
     } else if id == SELF_TILE {
         stage.show_self(true, false);

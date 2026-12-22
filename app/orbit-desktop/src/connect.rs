@@ -994,7 +994,8 @@ pub fn open_panel(app: &mut App) {
         });
     };
     let Some((_, scope)) = selected(app) else { return };
-    let invite = app.ui().global::<Orbit>().get_invite();
+    let Mode::Host(host) = &app.mode else { return };
+    let (invite, _) = host.room.invite();
     if !orbit_security::Invite::decode(&invite).is_ok_and(|i| i.addrs.iter().any(|a| a.ip() == IpAddr::V4(scope.local)))
     {
         return app.orbit_set(|o| {
@@ -1051,11 +1052,7 @@ pub fn invite(app: &mut App, index: i32) {
     if app.connect.send_task.is_some() {
         return;
     }
-    let Some(host) = crate::host::hosting(app) else { return };
-    if host.room.admission_policy().0 {
-        return;
-    }
-    let (invite, _) = host.room.invite();
+    let Some(invite) = crate::host::current_invite(app) else { return };
     let Ok(i) = usize::try_from(index) else { return };
     if !app.connect.found.contains(&i) {
         return;
@@ -1071,10 +1068,13 @@ pub fn invite(app: &mut App, index: i32) {
         post(move |app| {
             if app.connect.probe_generation == generation {
                 app.connect.send_task = None;
+                let changed = crate::host::hosting(app).is_some_and(|h| h.room.invite().0 != invite);
                 app.orbit_set(|o| {
                     o.set_connect_sending(false);
                     o.set_connect_panel_status(
-                        if ok {
+                        if ok && changed {
+                            tr!("O código mudou após o envio. Se o contato não entrar, envie novamente.")
+                        } else if ok {
                             tr!("Convite enviado. Aguarde a pessoa aceitar.")
                         } else {
                             tr!("O contato não está mais disponível. Tente novamente.")
@@ -1118,12 +1118,15 @@ fn receive(app: &mut App, generation: u64, invite: ReceivedInvite) {
     }
     let ui = app.ui();
     let in_front = crate::shell::in_front(&ui);
+    // The in-app dialog is already visible whenever the main window is open.
+    // Merely losing focus (another app or monitor) must not spawn a duplicate.
+    let desktop_popup = !ui.window().is_visible() || ui.window().is_minimized();
     let prefs = &app.config.connect;
     let bits = crate::shell::present_invite(crate::invite_popup::Request {
         id,
         sender: label.clone(),
         main: crate::shell::main_hwnd(&ui).map_or(0, |h| h.0 as isize),
-        position: if !in_front && app.config.ui.notifications { prefs.invite_popup } else { 0 },
+        position: if desktop_popup && app.config.ui.notifications { prefs.invite_popup } else { 0 },
         hotkeys: prefs.invite_hotkeys,
         shortcuts: [app.config.ui.shortcuts.invite_accept.clone(), app.config.ui.shortcuts.invite_decline.clone()],
         size: prefs.invite_size,

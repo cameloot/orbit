@@ -306,7 +306,7 @@ component InviteCard inherits VerticalLayout {
     Text {
         text: Orbit.room-locked ? @tr("Sala bloqueada. Quem já estava na sala pode reconectar.")
             : Orbit.single-use-invite ? @tr("O código muda após cada nova entrada. Envie um convite por vez.")
-            : @tr("Envie por mensagem privada. Quem tiver o convite pode entrar até ele expirar; “Novo” invalida o anterior.");
+            : @tr("Envie por mensagem privada. Copiar renova um convite expirado; “Novo” gera e copia outro, invalidando o anterior.");
         color: Theme.text-faint;
         font-size: Theme.text-xs;
         wrap: word-wrap;
@@ -585,31 +585,29 @@ component Controls inherits HorizontalLayout {
                     padding: Theme.space-1;
                     spacing: Theme.space-1;
                     VerticalLayout {
-                        for t[i] in [
-                            { label: @tr("Escuro"), tint: #3b78e0 },
-                            { label: @tr("Rosa e branco"), tint: #e0679a },
-                            { label: @tr("Azul"), tint: #3d8bfd },
-                            { label: @tr("Vermelho"), tint: #e04a4a },
-                            { label: @tr("Personalizado"), tint: Orbit.custom-tint },
+                        for t in [
+                            { label: @tr("Personalizado"), tint: Orbit.custom-tint, index: 4 },
+                            { label: @tr("Escuro"), tint: #3b78e0, index: 0 },
+                            { label: @tr("Azul"), tint: #3d8bfd, index: 2 },
+                            { label: @tr("Vermelho"), tint: #e04a4a, index: 3 },
+                            { label: @tr("Distrito Neon"), tint: #f5df39, index: 6 },
                         ]: ThemeItem {
-                            label: t.label;
-                            tint: t.tint;
-                            active: Orbit.theme-index == i;
-                            picked => { Orbit.set-theme(i); }
+                            label: t.label; tint: t.tint;
+                            active: Orbit.theme-index == t.index;
+                            picked => { Orbit.set-theme(t.index); }
                         }
                     }
                     VerticalLayout {
-                        for t[i] in [
-                            { label: @tr("Alto contraste"), tint: #ffd600 },
-                            { label: @tr("Distrito Neon"), tint: #f5df39 },
-                            { label: @tr("Floresta"), tint: #70d6a3 },
-                            { label: @tr("Grafite"), tint: #b7b7bf },
-                            { label: @tr("Ártico"), tint: #1e749b },
+                        for t in [
+                            { label: @tr("Floresta"), tint: #70d6a3, index: 7 },
+                            { label: @tr("Grafite"), tint: #b7b7bf, index: 8 },
+                            { label: @tr("Rosa e branco"), tint: #e0679a, index: 1 },
+                            { label: @tr("Ártico"), tint: #1e749b, index: 9 },
+                            { label: @tr("Alto contraste"), tint: #ffd600, index: 5 },
                         ]: ThemeItem {
-                            label: t.label;
-                            tint: t.tint;
-                            active: Orbit.theme-index == i + 5;
-                            picked => { Orbit.set-theme(i + 5); }
+                            label: t.label; tint: t.tint;
+                            active: Orbit.theme-index == t.index;
+                            picked => { Orbit.set-theme(t.index); }
                         }
                     }
                 }
@@ -698,7 +696,7 @@ component StreamSettingsSheet inherits Rectangle {
                 IconButton {
                     icon: Icons.close;
                     tooltip: @tr("Fechar");
-                    clicked => { Orbit.stream-settings-open = false; }
+                    clicked => { Orbit.close-stream-settings(); }
                 }
             }
             Rectangle { height: 1px; background: Theme.border; }
@@ -750,7 +748,7 @@ component StreamSettingsSheet inherits Rectangle {
                 Button {
                     text: @tr("Cancelar");
                     kind: ButtonKind.ghost;
-                    clicked => { Orbit.stream-settings-open = false; }
+                    clicked => { Orbit.close-stream-settings(); }
                 }
                 Button {
                     text: Orbit.room.live ? @tr("Aplicar") : @tr("Compartilhar");
@@ -1318,6 +1316,9 @@ component ScreenRow inherits Rectangle {
 
 export component RoomScreen inherits Rectangle {
     public function grab-focus() { keys.focus(); }
+    // One panel instance, positioned independently from the stage. The
+    // local preference never changes the layout of other participants.
+    property <length> panel-width: !Orbit.immersive && Orbit.panel-visible ? min(300px, root.width * 0.45) : 0px;
     property <bool> sheet-open: Orbit.stream-settings-open;
     changed sheet-open => { if (!self.sheet-open) { keys.focus(); } }
 
@@ -1373,9 +1374,13 @@ export component RoomScreen inherits Rectangle {
             return reject;
         }
 
-        HorizontalLayout {
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
             VerticalLayout {
-                horizontal-stretch: 1;
+                x: Orbit.panel-left ? root.panel-width : 0px;
+                width: parent.width - root.panel-width;
+                height: parent.height;
 
                 stage := Rectangle {
                     vertical-stretch: 1;
@@ -1503,7 +1508,7 @@ export component RoomScreen inherits Rectangle {
 
                 if !Orbit.immersive: Rectangle {
                     height: 52px;
-                    background: Theme.surface;
+                    background: Theme.room-toolbar;
                     Rectangle {
                         y: 0;
                         height: 1px;
@@ -1514,18 +1519,21 @@ export component RoomScreen inherits Rectangle {
             }
 
             if !Orbit.immersive && Orbit.panel-visible: Rectangle {
-                width: 300px;
-                background: Theme.surface;
+                x: Orbit.panel-left ? 0px : parent.width - root.panel-width;
+                width: root.panel-width;
+                height: parent.height;
+                background: Theme.room-panel;
                 Rectangle {
-                    x: 0;
+                    x: Orbit.panel-left ? parent.width - 1px : 0px;
                     width: 1px;
                     background: Theme.border;
                 }
 
                 // Top part scrolls; "SUA TELA" stays pinned at the bottom.
                 VerticalLayout {
-                x: 1px;
+                x: Orbit.panel-left ? 0px : 1px;
                 width: parent.width - 1px;
+                height: parent.height;
                 Flickable {
                 content-height: panel.preferred-height;
                 panel := VerticalLayout {
@@ -1534,6 +1542,15 @@ export component RoomScreen inherits Rectangle {
                     alignment: start;
                     
 
+                    HorizontalLayout {
+                        PanelLabel { text: @tr("PAINEL DA SALA"); horizontal-stretch: 1; vertical-alignment: center; }
+                        IconButton {
+                            icon: Icons.sidebar;
+                            tooltip: Orbit.panel-left ? @tr("Mover painel para a direita") : @tr("Mover painel para a esquerda");
+                            size: 24px;
+                            clicked => { Orbit.set-panel-left(!Orbit.panel-left); }
+                        }
+                    }
                     if Orbit.room.is-host: InviteCard { }
                     PanelLabel { text: @tr("REPRODUÇÃO"); }
                     Segmented {

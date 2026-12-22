@@ -121,13 +121,21 @@ impl Reorder {
         self.drain(now, out);
     }
 
-    /// Call periodically so a gap is resolved even without new frames.
-    pub fn tick(&mut self, now: Instant, out: &mut Vec<Step>) {
+    /// Wake only for an actual unresolved gap. In-order traffic and
+    /// an idle connection need no periodic reordering timer.
+    pub fn deadline(&self) -> Option<Instant> {
+        let since = self.gap_since?;
         let arriving = self.epoch.zip(self.next).is_some_and(|key| self.inflight.contains(&key));
-        let limit = if arriving { INFLIGHT_TIMEOUT } else { GAP_TIMEOUT };
-        if let Some(since) = self.gap_since
-            && now.saturating_duration_since(since) >= limit
-        {
+        Some(since + if arriving { INFLIGHT_TIMEOUT } else { GAP_TIMEOUT })
+    }
+
+    pub fn epoch(&self) -> Option<u32> {
+        self.epoch
+    }
+
+    /// Resolve a gap even without new frames.
+    pub fn tick(&mut self, now: Instant, out: &mut Vec<Step>) {
+        if self.deadline().is_some_and(|deadline| now >= deadline) {
             self.gap_since = None;
             if !self.skip_to_keyframe() {
                 out.push(Step::NeedKeyframe);
@@ -285,6 +293,25 @@ mod tests {
             assert!(r.pending_bytes <= MAX_PENDING_BYTES);
         }
         assert!(out.iter().any(|s| matches!(s, Step::NeedKeyframe)));
+    }
+
+    #[test]
+    fn deadline_exists_only_while_a_gap_is_pending() {
+        let now = Instant::now();
+        let mut r = Reorder::new();
+        let mut out = Vec::new();
+        assert_eq!(r.deadline(), None);
+        r.push(frame(1, 0, true), now, &mut out);
+        assert_eq!(r.deadline(), None);
+        r.push(frame(1, 2, false), now, &mut out);
+        assert_eq!(r.deadline(), Some(now + GAP_TIMEOUT));
+        r.started(1, 1);
+        assert_eq!(r.deadline(), Some(now + INFLIGHT_TIMEOUT));
+        r.failed(1, 1);
+        assert_eq!(r.deadline(), Some(now + GAP_TIMEOUT));
+        r.push(frame(1, 1, false), now, &mut out);
+        assert_eq!(r.deadline(), None);
+        assert_eq!(delivered(&out), vec![0, 1, 2]);
     }
 
     #[test]

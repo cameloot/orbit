@@ -99,9 +99,12 @@ pub fn end_reason(r: &EndReason, reach: InviteReach) -> (String, bool) {
             (tr!("Convite inválido ou substituído. Peça o convite atual ao anfitrião."), true)
         }
         EndReason::Timeout => (no_answer(reach), true),
-        EndReason::WrongRoom => {
-            (tr!("Este convite é de outra sala (talvez uma antiga). Peça o convite atual ao anfitrião."), true)
-        }
+        EndReason::WrongRoom => (
+            tr!(
+                "Não foi possível confirmar a identidade da sala. Confira o convite atual com o anfitrião e tente novamente."
+            ),
+            true,
+        ),
         EndReason::Unreachable if reach.internet => (no_answer(reach), true),
         EndReason::Unreachable => (
             tr!(

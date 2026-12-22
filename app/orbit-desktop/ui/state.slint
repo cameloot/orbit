@@ -2,6 +2,15 @@
 
 export enum Screen { home, welcome, create-room, join-room, room, settings }
 
+export struct ThemeColor {
+    index: int,
+    label: string,
+    group: int,
+    hex: string,
+    value: color,
+    overridden: bool,
+}
+
 export enum SourceKind { monitor, window }
 
 export struct CaptureSource {
@@ -327,6 +336,9 @@ export global Orbit {
     in-out property <float> volume: 0.8;
     callback volume-changed(float);
     callback toggle-fullscreen();
+    in property <bool> room-active;
+    in property <bool> panel-left;
+    callback set-panel-left(bool);
     in-out property <bool> panel-visible: true;
     callback panel-toggled(bool);
     in-out property <bool> diagnostics-visible;
@@ -365,6 +377,8 @@ export global Orbit {
     in-out property <int> ui-corners: 1;
     in-out property <int> ui-font;
     in-out property <bool> ui-motion: true;
+    in property <bool> ui-home-logo-motion: true;
+    callback set-ui-home-logo-motion(bool);
     in-out property <bool> ui-tile-names: true;
     callback set-ui-zoom(int);
     callback set-ui-corners(int);
@@ -441,7 +455,18 @@ export global Orbit {
     in property <bool> av1-missing;
     // Appearance (applied and saved immediately)
     in-out property <int> theme-index;
-    in property <string> custom-accent: "#3b78e0";
+    in property <int> ui-button-style;
+    callback set-ui-button-style(int);
+    callback customize-current-theme();
+    callback reset-custom-theme();
+    in property <[ThemeColor]> custom-colors;
+    in property <color> custom-background: #111214;
+    in property <bool> custom-low-contrast;
+    in property <string> appearance-error;
+    in property <string> appearance-status;
+    callback set-custom-color(int, string);
+    callback reset-custom-color(int);
+
     in property <color> custom-tint: #3b78e0;
     in-out property <bool> custom-light;
     in-out property <bool> follow-contrast;
@@ -450,7 +475,6 @@ export global Orbit {
     callback set-follow-contrast(bool);
     in property <[Swatch]> accent-swatches;
     callback set-theme(int);
-    callback set-custom-accent(string);
     callback set-custom-light(bool);
     in-out property <int> set-codec;
     in-out property <bool> set-close-to-tray: true;
@@ -495,6 +519,8 @@ export global Orbit {
 
     // Settings
     in-out property <int> settings-page: 0;
+    callback settings-page-opened(int);
+    callback close-stream-settings();
     in-out property <int> set-resolution: 1;
     in-out property <int> set-fps: 1;
     in-out property <int> set-bitrate: 1;
@@ -522,5 +548,39 @@ export global Orbit {
     in property <string> gpu-name;
     in property <string> settings-error;
     in property <string> settings-status;
+    // A reactive draft signature avoids polling or serializing the config
+    // just to know whether the user changed a staged setting.
+    out property <string> settings-signature: "" + set-resolution + "|"
+        + set-fps + "|"
+        + set-bitrate + "|"
+        + set-custom-mbps.character-count + ":" + set-custom-mbps + "|"
+        + set-profile + "|"
+        + set-gpu-budget + "|"
+        + set-encoder + "|"
+        + (set-share-audio ? "1" : "0") + "|"
+        + (set-audio-automatic ? "1" : "0") + "|"
+        + set-audio-bitrate + "|"
+        + set-port.character-count + ":" + set-port + "|"
+        + set-max-viewers.character-count + ":" + set-max-viewers + "|"
+        + set-invite-lifetime + "|"
+        + set-timeout.character-count + ":" + set-timeout + "|"
+        + (set-overlay ? "1" : "0") + "|"
+        + (set-developer ? "1" : "0") + "|"
+        + (set-preview ? "1" : "0") + "|"
+        + set-latency + "|"
+        + set-codec + "|"
+        + (set-close-to-tray ? "1" : "0") + "|"
+        + (set-skip-leave-confirmation ? "1" : "0") + "|"
+        + (set-internet-option ? "1" : "0") + "|"
+        + (set-balance ? "1" : "0") + "|"
+        + (set-keep-awake ? "1" : "0") + "|"
+        + (set-notifications ? "1" : "0") + "|"
+        + (set-pointer-overlay ? "1" : "0") + "|"
+        + (set-allow-pointing ? "1" : "0") + "|"
+        + (set-hide-from-share ? "1" : "0") + "|";
+    in property <string> settings-baseline;
+    out property <bool> settings-dirty: settings-signature != settings-baseline;
+    callback reset-settings-draft();
+    callback clear-settings-message();
     callback save-settings();
 }

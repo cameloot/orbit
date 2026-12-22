@@ -2474,9 +2474,6 @@ msgstr "Right"
 msgid "Embaixo"
 msgstr "Bottom"
 
-msgid "Enter para aceitar · Esc para recusar"
-msgstr "Enter to accept · Esc to decline"
-
 msgid "Esquerda"
 msgstr "Left"
 
@@ -2492,8 +2489,8 @@ msgstr "Global: Ctrl+Alt+Y accepts"
 msgid "Global: Ctrl+Alt+Y aceita · Ctrl+Alt+N recusa"
 msgstr "Global: Ctrl+Alt+Y accepts · Ctrl+Alt+N declines"
 
-msgid "Mostra o convite sobre a área de trabalho quando o Orbit não está em foco, sem interromper o aplicativo ativo. Respeita as notificações em Aplicativo."
-msgstr "Shows the invitation on the desktop when Orbit is not focused, without interrupting the active app. Respects the notification setting in Application."
+msgid "Mostra o convite na área de trabalho somente quando o Orbit está minimizado ou oculto. Respeita as notificações em Aplicativo."
+msgstr "Shows the invitation on the desktop only when Orbit is minimized or hidden. Respects the notification setting in Application."
 
 msgid "Notificação fora do Orbit"
 msgstr "Notification outside Orbit"
@@ -2584,15 +2581,6 @@ msgstr "This shortcut is already used for invitations."
 
 msgid "Fontes de captura"
 msgstr "Capture sources"
-
-msgid "Global: {} aceita"
-msgstr "Global: {} accepts"
-
-msgid "Global: {} aceita · {} recusa"
-msgstr "Global: {} accepts · {} declines"
-
-msgid "Global: {} recusa"
-msgstr "Global: {} declines"
 
 msgid "Grande"
 msgstr "Large"
@@ -2773,3 +2761,309 @@ msgstr "{} added to contacts."
 
 msgid "Adicione contatos pelo código ou pela mesma sala e VPN."
 msgstr "Add contacts by code or in the same room and VPN."
+
+msgid "O código mudou após o envio. Se o contato não entrar, envie novamente."
+msgstr "The code changed after sending. If your contact cannot join, send a new invite."
+
+msgid "Não foi possível carregar as credenciais da sala fixa."
+msgstr "Could not load the fixed room credentials."
+
+msgid "Não foi possível preparar o convite. Tente novamente."
+msgstr "Could not prepare the invite. Please try again."
+
+msgid "Novo convite gerado. Desbloqueie a sala antes de enviar."
+msgstr "New invite generated. Unlock the room before sending it."
+
+msgid "Novo convite gerado e copiado. O anterior foi invalidado."
+msgstr "New invite generated and copied. The previous one has been revoked."
+
+msgid "Não foi possível confirmar a identidade da sala. Confira o convite atual com o anfitrião e tente novamente."
+msgstr "Could not verify the room identity. Check the current invite with the host and try again."
+
+msgid "Envie por mensagem privada. Copiar renova um convite expirado; “Novo” gera e copia outro, invalidando o anterior."
+msgstr "Send privately. Copy renews an expired invite; “New” generates and copies a new one, revoking the previous code."
+
+msgid "PAINEL DA SALA"
+msgstr "ROOM PANEL"
+
+msgid "Mover painel para a direita"
+msgstr "Move panel to the right"
+
+msgid "Mover painel para a esquerda"
+msgstr "Move panel to the left"
+
+msgid "Sala ativa"
+msgstr "Room active"
+
+msgid "Lado do painel da sala"
+msgstr "Room panel position"
+
+msgid "A posição é salva só neste computador."
+msgstr "The position is saved only on this computer."
+
+msgid "Acessibilidade"
+msgstr "Accessibility"
+
+msgid "Animar logo na tela inicial"
+msgstr "Animate logo on the home screen"
+
+msgid "Base do tema"
+msgstr "Theme base"
+
+msgid "Botão principal"
+msgstr "Primary button"
+
+msgid "Botão secundário"
+msgstr "Secondary button"
+
+msgid "Botões"
+msgstr "Buttons"
+
+msgid "Cantos dos painéis"
+msgstr "Panel corners"
+
+msgid "Chanfrados"
+msgstr "Chamfered"
+
+msgid "Clara"
+msgstr "Light"
+
+msgid "Cápsula"
+msgstr "Pill"
+
+msgid "Desligado, a tela inicial permanece estática e não precisa redesenhar continuamente."
+msgstr "When off, the home screen stays static and does not need continuous redraws."
+
+msgid "Do tema"
+msgstr "Theme default"
+
+msgid "ESTILO DOS BOTÕES"
+msgstr "BUTTON STYLE"
+
+msgid "Escura"
+msgstr "Dark"
+
+msgid "Formato dos botões"
+msgstr "Button shape"
+
+msgid "Interface"
+msgstr "Interface"
+
+msgid "LAYOUT DA SALA"
+msgstr "ROOM LAYOUT"
+
+msgid "O modo Do tema usa cantos chanfrados no Distrito Neon. Os outros formatos podem ser usados em qualquer tema."
+msgstr "Theme default uses chamfered corners in Neon District. Other shapes work with any theme."
+
+msgid "Restaurar cores"
+msgstr "Reset colors"
+
+msgid "Sala"
+msgstr "Room"
+
+msgid "Temas"
+msgstr "Themes"
+
+msgid "Temas claros"
+msgstr "Light themes"
+
+msgid "Temas escuros"
+msgstr "Dark themes"
+
+msgid "Usar cor do tema selecionado"
+msgstr "Use selected theme color"
+
+msgid "Algumas cores de texto têm pouco contraste. Ajuste as cores para manter a interface legível."
+msgstr "Some text colors have low contrast. Adjust the colors to keep the interface readable."
+
+msgid "Alterações não salvas"
+msgstr "Unsaved changes"
+
+msgid "Aplicação imediata"
+msgstr "Applied immediately"
+
+msgid "As alterações ainda não salvas serão descartadas. As preferências aplicadas imediatamente serão mantidas."
+msgstr "Unsaved changes will be discarded. Preferences that apply immediately will be kept."
+
+msgid "Atenção"
+msgstr "Warning"
+
+msgid "Automática"
+msgstr "Automatic"
+
+msgid "Bordas destacadas"
+msgstr "Strong borders"
+
+msgid "Bordas discretas"
+msgstr "Subtle borders"
+
+msgid "Botão principal pressionado"
+msgstr "Primary button pressed"
+
+msgid "Botão principal sob o cursor"
+msgstr "Primary button hover"
+
+msgid "Cartões e campos"
+msgstr "Cards and fields"
+
+msgid "Conexão ativa"
+msgstr "Active connection"
+
+msgid "Controle deslizante"
+msgstr "Slider knob"
+
+msgid "Controles"
+msgstr "Controls"
+
+msgid "Cores por elemento"
+msgstr "Element colors"
+
+msgid "Descartar"
+msgstr "Discard"
+
+msgid "Descartar alterações?"
+msgstr "Discard changes?"
+
+msgid "Erros e alertas críticos"
+msgstr "Errors and critical alerts"
+
+msgid "Estado inativo"
+msgstr "Idle status"
+
+msgid "Estados"
+msgstr "Statuses"
+
+msgid "Foco do teclado"
+msgstr "Keyboard focus"
+
+msgid "Fundo da transmissão"
+msgstr "Video background"
+
+msgid "Fundo de alerta"
+msgstr "Alert background"
+
+msgid "Fundo de destaque suave"
+msgstr "Subtle accent background"
+
+msgid "Fundo do aplicativo"
+msgstr "App background"
+
+msgid "Logo"
+msgstr "Logo"
+
+msgid "O alto contraste do Windows está ativo. As cores personalizadas serão usadas quando ele for desligado."
+msgstr "Windows high contrast is active. Custom colors will be used when it is turned off."
+
+msgid "PREFERÊNCIAS"
+msgstr "PREFERENCES"
+
+msgid "Painel selecionado"
+msgstr "Selected panel"
+
+msgid "Painel sob o cursor"
+msgstr "Panel hover"
+
+msgid "Painéis"
+msgstr "Panels"
+
+msgid "Participantes"
+msgstr "Participants"
+
+msgid "Personalizar tema atual"
+msgstr "Customize current theme"
+
+msgid "Planeta da logo"
+msgstr "Logo planet"
+
+msgid "Restaurar cor"
+msgstr "Reset color"
+
+msgid "Restaurar todas as cores"
+msgstr "Reset all colors"
+
+msgid "SUPORTE"
+msgstr "SUPPORT"
+
+msgid "Satélite da logo"
+msgstr "Logo satellite"
+
+msgid "Selecione um elemento, ajuste os canais RGB ou o código hexadecimal e aplique. As cores automáticas acompanham a base e o destaque."
+msgstr "Select an element, adjust RGB or the hex code, then apply. Automatic colors follow the base and accent."
+
+msgid "Seleção de texto"
+msgstr "Text selection"
+
+msgid "Sucesso"
+msgstr "Success"
+
+msgid "Superfícies"
+msgstr "Surfaces"
+
+msgid "TRANSMISSÃO"
+msgstr "STREAMING"
+
+msgid "Texto auxiliar"
+msgstr "Hint text"
+
+msgid "Texto de destaque"
+msgstr "Accent text"
+
+msgid "Texto do botão principal"
+msgstr "Primary button text"
+
+msgid "Texto principal"
+msgstr "Primary text"
+
+msgid "Texto secundário"
+msgstr "Secondary text"
+
+msgid "Textos e bordas"
+msgstr "Text and borders"
+
+msgid "Órbita da logo"
+msgstr "Logo orbit"
+
+msgid "Botão secundário sob o cursor"
+msgstr "Secondary button hover"
+
+msgid "Botão secundário pressionado"
+msgstr "Secondary button pressed"
+
+msgid "Texto do botão secundário"
+msgstr "Secondary button text"
+
+msgid "Borda do botão secundário"
+msgstr "Secondary button border"
+
+msgid "Ícones"
+msgstr "Icons"
+
+msgid "Ícones sob o cursor"
+msgstr "Icon hover"
+
+msgid "Fundo dos campos"
+msgstr "Input background"
+
+msgid "Borda dos campos"
+msgstr "Input border"
+
+msgid "Barra de título"
+msgstr "Title bar"
+
+msgid "Painel da sala"
+msgstr "Room panel"
+
+msgid "Barra de controles da sala"
+msgstr "Room toolbar"
+
+msgid "Texto dos campos"
+msgstr "Input text"
+
+msgid "Borda do botão sob o cursor"
+msgstr "Button border hover"
+
+msgid "Aceitar: {}"
+msgstr "Accept: {}"
+
+msgid "Recusar: {}"
+msgstr "Decline: {}"

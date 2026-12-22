@@ -10,7 +10,7 @@ use orbit_gpu::{ColorSpace, GpuDevice, Readback, Rect, VideoConverter};
 use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_R8G8B8A8_UNORM};
 use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_LITE, MFShutdown, MFStartup};
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 use crate::decoder::{DecodedFrame, H264Decoder};
 use crate::{PlaybackEvent, PlaybackStats, ViewportSize};
@@ -36,6 +36,25 @@ const EARLY_TOLERANCE_US: i64 = 8_000;
 /// Beyond this distance from the clock, the timeline is considered broken.
 const DISCONTINUITY_US: i64 = 1_500_000;
 
+// COM must be balanced even when Media Foundation fails to start.
+struct PlaybackCom(bool);
+impl PlaybackCom {
+    fn init() -> Self {
+        // SAFETY: per-thread COM initialization; Drop runs on this thread.
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() })
+    }
+}
+impl Drop for PlaybackCom {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: only after a successful initialization on this thread.
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
 pub struct VideoPlayback {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -55,55 +74,61 @@ impl VideoPlayback {
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
-        let thread = std::thread::Builder::new()
-            .name("orbit-playback".into())
-            .spawn(move || {
-                // SAFETY: per-thread COM/MF initialization, balanced below;
-                // the priority call only affects this thread.
-                unsafe {
-                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-                    // Frames are due on a clock: stay ahead of ordinary work
-                    // (a game running alongside) like the capture side does.
-                    let _ = windows::Win32::System::Threading::SetThreadPriority(
-                        windows::Win32::System::Threading::GetCurrentThread(),
-                        windows::Win32::System::Threading::THREAD_PRIORITY_ABOVE_NORMAL,
-                    );
+        let failure = events.clone();
+        let thread = std::thread::Builder::new().name("orbit-playback".into()).spawn(move || {
+            // SAFETY: per-thread COM/MF initialization, balanced below;
+            // the priority call only affects this thread.
+            let _com = PlaybackCom::init();
+            unsafe {
+                // Frames are due on a clock: stay ahead of ordinary work
+                // (a game running alongside) like the capture side does.
+                let _ = windows::Win32::System::Threading::SetThreadPriority(
+                    windows::Win32::System::Threading::GetCurrentThread(),
+                    windows::Win32::System::Threading::THREAD_PRIORITY_ABOVE_NORMAL,
+                );
+            }
+            let _mmcss = Mmcss::join();
+            // SAFETY: as above.
+            unsafe {
+                if MFStartup(MF_VERSION, MFSTARTUP_LITE).is_err() {
+                    events(PlaybackEvent::Failed("Media Foundation indisponível".into()));
+                    return;
                 }
-                let _mmcss = Mmcss::join();
-                // SAFETY: as above.
-                unsafe {
-                    if MFStartup(MF_VERSION, MFSTARTUP_LITE).is_err() {
-                        events(PlaybackEvent::Failed("Media Foundation indisponível".into()));
-                        return;
-                    }
-                }
-                let mut p = Player {
-                    gpu,
-                    decoder: None,
-                    converter: None,
-                    target: None,
-                    readback: None,
-                    queue: VecDeque::new(),
-                    pending: VecDeque::new(),
-                    pending_bytes: 0,
-                    waiting_for_keyframe: true,
-                    clock,
-                    viewport,
-                    present,
-                    request_keyframe,
-                    events: events.clone(),
-                    epoch: None,
-                    codec,
-                };
-                p.run(&frames, &s);
-                drop(p);
-                // SAFETY: balanced with MFStartup above.
-                unsafe {
-                    let _ = MFShutdown();
-                }
-            })
-            .expect("spawn playback thread");
-        Self { stop, thread: Some(thread) }
+            }
+            let mut p = Player {
+                gpu,
+                decoder: None,
+                converter: None,
+                target: None,
+                readback: None,
+                queue: VecDeque::new(),
+                pending: VecDeque::new(),
+                pending_bytes: 0,
+                waiting_for_keyframe: true,
+                clock,
+                viewport,
+                present,
+                request_keyframe,
+                events: events.clone(),
+                epoch: None,
+                codec,
+            };
+            p.run(&frames, &s);
+            drop(p);
+            // SAFETY: balanced with MFStartup above.
+            unsafe {
+                let _ = MFShutdown();
+            }
+        });
+        let thread = match thread {
+            Ok(thread) => Some(thread),
+            Err(e) => {
+                tracing::warn!(error = %e, "could not start playback worker");
+                failure(PlaybackEvent::Failed(e.to_string()));
+                None
+            }
+        };
+        Self { stop, thread }
     }
 
     pub fn stop(&mut self) {
@@ -152,6 +177,7 @@ impl Player {
         let mut decoded = Vec::new();
         // decoded, presented, decode ms sum, late
         let mut stats = (0u32, 0u32, 0f32, 0u32);
+        let mut last_size = (0, 0);
         let mut stats_at = Instant::now();
         let mut log_at = Instant::now();
         let mut late_streak = 0u32;
@@ -166,7 +192,13 @@ impl Player {
             match frames.recv_timeout(wait) {
                 Ok(f) => {
                     self.accept(f);
-                    while let Ok(f) = frames.try_recv() {
+                    // A burst must not indefinitely postpone decoding and
+                    // presentation while the producer refills the channel.
+                    for _ in 0..31 {
+                        if stop.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        let Ok(f) = frames.try_recv() else { break };
                         self.accept(f);
                     }
                 }
@@ -209,6 +241,9 @@ impl Player {
                     break;
                 }
                 stats.0 += decoded.len() as u32;
+                if let Some(last) = decoded.last() {
+                    last_size = (last.width, last.height);
+                }
                 self.queue.extend(decoded.drain(..));
             }
 
@@ -251,7 +286,7 @@ impl Player {
                     tracing::info!(extra_ms = self.clock.extra_ms(), "playout delay reduced");
                 }
                 let s = el.as_secs_f32();
-                let (w, h) = self.queue.back().map(|f| (f.width, f.height)).unwrap_or_default();
+                let (w, h) = last_size;
                 let st = PlaybackStats {
                     decoded_fps: stats.0 as f32 / s,
                     presented_fps: stats.1 as f32 / s,

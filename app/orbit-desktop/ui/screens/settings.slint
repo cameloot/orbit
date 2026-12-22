@@ -1,11 +1,12 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Icons } from "../widgets/icon.slint";
+import { Icon, Icons } from "../widgets/icon.slint";
 import { Orbit, Screen } from "../state.slint";
-import { Button, ButtonKind, IconButton, Notice, NoticeKind, Segmented, TextField, Toggle } from "../widgets/controls.slint";
+import { Button, ButtonKind, ButtonSurface, IconButton, Notice, NoticeKind, Segmented, TextField, Toggle } from "../widgets/controls.slint";
 import { PageHeader, Section, Field, InlineField, ReadOnlyValue } from "../widgets/layout.slint";
 import { VideoFields } from "../widgets/video-fields.slint";
 import { ConnectIdSettings, ConnectContactsSettings } from "../widgets/connect.slint";
+import { CustomPaletteEditor, ThemePreview } from "../widgets/palette.slint";
 
 component NavItem inherits Rectangle {
     in property <string> text;
@@ -30,35 +31,55 @@ component NavItem inherits Rectangle {
     }
 }
 
+// One card catalogue, with responsive column count derived only from its
+// allocated width. No fixed three-column cap or duplicated theme controls.
+struct ThemeOption {
+    label: string,
+    base: color,
+    tint: color,
+    index: int,
+}
+
 component ThemeCard inherits Rectangle {
     in property <string> label;
     in property <color> base;
     in property <color> tint;
     in property <int> index;
     property <bool> active: Orbit.theme-index == root.index;
-
-    width: 112px;
-    height: 86px;
+    height: 92px;
+    horizontal-stretch: 1;
     border-radius: Theme.radius-m;
     background: Theme.surface;
     border-width: root.active ? 2px : 1px;
     border-color: root.active ? Theme.accent : touch.has-hover ? Theme.border-strong : Theme.border;
+    accessible-role: button;
+    accessible-label: root.label;
     VerticalLayout {
         padding: 8px;
         spacing: 6px;
         Rectangle {
-            height: 42px;
+            height: 48px;
             border-radius: 4px;
             background: root.base;
             border-width: 1px;
-            border-color: #8080802e;
+            border-color: #80808048;
+            // Tiny example of the palette, rather than a flat color bar.
             Rectangle {
-                x: 8px;
-                y: parent.height - 14px;
-                width: 36px;
-                height: 6px;
-                border-radius: 3px;
-                background: root.tint;
+                x: 8px; y: 8px; width: 6px; height: 6px;
+                border-radius: 3px; background: root.tint;
+            }
+            Rectangle {
+                x: 20px; y: 9px; width: min(44px, parent.width - 30px); height: 4px;
+                border-radius: 2px; background: #80808096;
+            }
+            ButtonSurface {
+                x: 8px; y: 24px; width: min(64px, parent.width - 16px); height: 13px;
+                shape: root.index == 6 ? 4 : 2;
+                fill-color: root.tint;
+            }
+            if root.active: Icon {
+                x: parent.width - 20px; y: 5px; size: 13px;
+                source: Icons.check; color: root.tint;
             }
         }
         Text {
@@ -73,6 +94,123 @@ component ThemeCard inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { Orbit.set-theme(root.index); }
     }
+}
+
+component ThemeGrid inherits Rectangle {
+    in property <[ThemeOption]> items;
+    property <length> gap: 8px;
+    property <length> card-height: 92px;
+    property <int> cols: max(1, min(items.length, floor((root.width + gap) / (118px + gap))));
+    property <int> rows: ceil(items.length / cols);
+    property <length> card-width: max(1px, (root.width - (cols - 1) * gap) / cols);
+    horizontal-stretch: 1;
+    min-width: 0px;
+    height: rows * card-height + max(0, rows - 1) * gap;
+    for item[i] in root.items: ThemeCard {
+        x: mod(i, root.cols) * (root.card-width + root.gap);
+        y: floor(i / root.cols) * (root.card-height + root.gap);
+        width: root.card-width;
+        height: root.card-height;
+        label: item.label; base: item.base; tint: item.tint; index: item.index;
+    }
+}
+
+// Miniature room layouts: a single video stage with the participant panel
+// on the chosen side. All geometry is static and follows the active theme.
+component RoomSideCard inherits Rectangle {
+    in property <bool> left;
+    in property <length> preview-height: 180px;
+    property <bool> active: Orbit.panel-left == left;
+    height: root.preview-height + 38px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    border-radius: Theme.radius-m;
+    border-width: root.active ? 2px : 1px;
+    border-color: root.active ? Theme.accent : hit.has-hover ? Theme.border-strong : Theme.border;
+    background: Theme.surface;
+    accessible-role: button;
+    accessible-label: root.left ? @tr("Esquerda") : @tr("Direita");
+    VerticalLayout {
+        padding: 8px;
+        spacing: 5px;
+        Rectangle {
+            height: root.preview-height;
+            background: Theme.video-bg;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            clip: true;
+            Rectangle {
+                x: 1px; y: 1px; width: parent.width - 2px; height: parent.height * 0.10;
+                background: Theme.title-bar;
+                Rectangle { x: 6px; y: (parent.height - self.height) / 2; width: 6px; height: 6px; border-radius: 3px; background: Theme.accent; }
+                Rectangle { x: 16px; y: (parent.height - self.height) / 2; width: 28px; height: 4px; background: Theme.text-faint; border-radius: 2px; }
+            }
+            Rectangle {
+                x: root.left ? 1px : parent.width - self.width - 1px;
+                y: parent.height * 0.10 + 1px;
+                width: parent.width * 0.32;
+                height: parent.height * 0.80 - 2px;
+                background: Theme.room-panel;
+                border-width: 1px;
+                border-color: root.active ? Theme.accent : Theme.border-strong;
+                Rectangle { x: 8px; y: parent.height * 0.10; width: max(0px, min(56px, parent.width - 16px)); height: 4px; border-radius: 2px; background: Theme.text-muted; }
+                Rectangle { x: 8px; y: parent.height * 0.20; width: max(0px, parent.width - 16px); height: parent.height * 0.14; border-radius: 2px; background: root.active ? Theme.accent : Theme.surface-pressed; }
+                for i in [0, 1, 2]: Rectangle {
+                    x: 8px; y: parent.height * (0.46 + i * 0.15);
+                    width: 9px; height: 9px; border-radius: 4.5px; background: Theme.text-faint;
+                    Rectangle {
+                        x: 13px; y: 3px; width: 22px; height: 3px; border-radius: 1.5px; background: Theme.text-faint;
+                    }
+                }
+            }
+            Icon {
+                source: Icons.monitor;
+                color: Theme.icon-tint;
+                size: 32px;
+                x: (parent.width - self.width) / 2 + (root.left ? 1 : -1) * parent.width * 0.16;
+                y: (parent.height - self.height) / 2;
+            }
+            Rectangle {
+                x: 1px; y: parent.height - self.height - 1px;
+                width: parent.width - 2px; height: parent.height * 0.10;
+                background: Theme.room-toolbar;
+                for i in [0, 1, 2, 3]: Rectangle {
+                    x: parent.width / 2 - 24px + i * 13px; y: (parent.height - self.height) / 2;
+                    width: 8px; height: 5px; border-radius: 1px; background: Theme.icon-tint;
+                }
+            }
+        }
+        HorizontalLayout {
+            Text { text: root.left ? @tr("Esquerda") : @tr("Direita"); color: root.active ? Theme.text : Theme.text-muted; font-size: Theme.text-m; font-weight: root.active ? 600 : 400; horizontal-stretch: 1; }
+            if root.active: Icon { size: 14px; source: Icons.check; color: Theme.accent; }
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { Orbit.set-panel-left(root.left); } }
+}
+
+component StyleCard inherits Rectangle {
+    in property <int> index;
+    in property <string> label;
+    property <bool> active: Orbit.ui-button-style == index;
+    height: 66px;
+    border-radius: Theme.radius-m;
+    background: Theme.surface;
+    border-width: root.active ? 2px : 1px;
+    border-color: root.active ? Theme.accent : hit.has-hover ? Theme.border-strong : Theme.border;
+    accessible-role: button;
+    accessible-label: root.label;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 5px;
+        ButtonSurface {
+            height: 21px;
+            shape: root.index == 0 ? (Orbit.system-contrast ? 1 : Orbit.theme-index == 6 ? 4 : 0) : root.index;
+            fill-color: root.active ? Theme.accent : Theme.text-faint;
+        }
+        Text { text: root.label; color: root.active ? Theme.text : Theme.text-muted; font-size: Theme.text-s; horizontal-alignment: center; overflow: elide; }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { Orbit.set-ui-button-style(root.index); } }
 }
 
 component KeyButton inherits Rectangle {
@@ -98,6 +236,20 @@ component KeyButton inherits Rectangle {
     }
 }
 
+component NavHeading inherits Text {
+    color: Theme.text-muted;
+    font-size: Theme.text-m;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    horizontal-alignment: left;
+    vertical-alignment: center;
+    height: 24px;
+}
+struct SettingsNavPage {
+    label: string,
+    index: int,
+}
+
 component AboutText inherits VerticalLayout {
     in property <string> title;
     in property <string> text;
@@ -117,10 +269,30 @@ component AboutText inherits VerticalLayout {
 }
 
 export component SettingsScreen inherits Rectangle {
-    property <[string]> pages: [@tr("Vídeo"), @tr("Codificador"), @tr("Áudio"), @tr("Na sala"), @tr("Rede"), @tr("Aparência"), @tr("Atalhos"), @tr("Aplicativo")];
+    property <[string]> pages: [@tr("Vídeo"), @tr("Codificador"), @tr("Áudio"), @tr("Na sala"), @tr("Rede"), @tr("Aparência"), @tr("Atalhos"), @tr("Aplicativo"), @tr("Diagnóstico"), @tr("Sobre"), @tr("Contatos"), "ID"];
+    property <[SettingsNavPage]> media-pages: [
+        { label: @tr("Vídeo"), index: 0 }, { label: @tr("Codificador"), index: 1 },
+        { label: @tr("Áudio"), index: 2 }, { label: @tr("Na sala"), index: 3 }, { label: @tr("Rede"), index: 4 }
+    ];
+    property <[SettingsNavPage]> prefs-pages: [
+        { label: @tr("Aparência"), index: 5 }, { label: @tr("Atalhos"), index: 6 }, { label: @tr("Aplicativo"), index: 7 }
+    ];
+    property <[SettingsNavPage]> support-pages: [
+        { label: @tr("Diagnóstico"), index: 8 }, { label: @tr("Sobre"), index: 9 }
+    ];
     property <int> current-page: Orbit.settings-page;
-    changed current-page => { settings-content.viewport-y = 0px; }
-    property <[string]> more-pages: [@tr("Diagnóstico"), @tr("Sobre")];
+    changed current-page => {
+        settings-content.viewport-y = 0px;
+        Orbit.settings-page-opened(self.current-page);
+    }
+    property <length> body-width: min(1120px, root.width - 2 * Theme.space-6);
+    property <length> nav-width: 180px;
+    // Allocate the column from the available window space, not the intrinsic
+    // width of whichever settings page (or conditional editor) is mounted.
+    property <length> settings-width: max(1px, body-width - nav-width - Theme.space-6);
+    property <length> room-preview-height: max(96px, min(240px, (settings-width - Theme.space-3 - 32px) * 9 / 32));
+    property <int> appearance-tab: 0;
+
 
     VerticalLayout {
         HorizontalLayout {
@@ -128,18 +300,19 @@ export component SettingsScreen inherits Rectangle {
             alignment: center;
 
             HorizontalLayout {
-                width: min(860px, root.width - 2 * Theme.space-6);
+                width: root.body-width;
                 spacing: Theme.space-6;
 
                 // Navigation
                 VerticalLayout {
-                    width: 180px;
+                    width: root.nav-width;
                     padding-top: Theme.space-5;
                     spacing: Theme.space-5;
                     alignment: start;
                     PageHeader {
                         title: @tr("Configurações");
-                        back => { Orbit.navigate(Screen.home); }
+                        subtitle: Orbit.room-active ? @tr("Sala ativa") : "";
+                        back => { Orbit.navigate(Orbit.room-active ? Screen.room : Screen.home); }
                     }
                     Flickable {
                         vertical-stretch: 1;
@@ -149,12 +322,7 @@ export component SettingsScreen inherits Rectangle {
                             alignment: start;
                             HorizontalLayout {
                                 padding-left: Theme.space-3;
-                                Text {
-                                    text: "ORBIT CONNECT";
-                                    color: Theme.text-faint;
-                                    font-weight: 600;
-                                    font-size: Theme.text-s;
-                                }
+                                NavHeading { text: "ORBIT CONNECT"; }
                             }
                             NavItem {
                                 text: "ID";
@@ -166,17 +334,35 @@ export component SettingsScreen inherits Rectangle {
                                 active: Orbit.settings-page == 10;
                                 clicked => { if (Orbit.settings-page != 10) { Orbit.settings-page = 10; Orbit.connect-open-settings(); } }
                             }
-                            Rectangle { height: Theme.space-4; }
-                            for name[index] in root.pages: NavItem {
-                                text: name;
-                                active: index == Orbit.settings-page;
-                                clicked => { if (Orbit.settings-page == 10) { Orbit.connect-clear-edit(); } Orbit.settings-page = index; }
+                            Rectangle { height: Theme.space-3; }
+                            HorizontalLayout {
+                                padding-left: Theme.space-3;
+                                NavHeading { text: @tr("TRANSMISSÃO"); }
                             }
-                            Rectangle { height: Theme.space-4; }
-                            for name[index] in root.more-pages: NavItem {
-                                text: name;
-                                active: index + root.pages.length == Orbit.settings-page;
-                                clicked => { if (Orbit.settings-page == 10) { Orbit.connect-clear-edit(); } Orbit.settings-page = index + root.pages.length; }
+                            for page in root.media-pages: NavItem {
+                                text: page.label;
+                                active: page.index == Orbit.settings-page;
+                                clicked => { if (Orbit.settings-page == 10) { Orbit.connect-clear-edit(); } Orbit.settings-page = page.index; }
+                            }
+                            Rectangle { height: Theme.space-3; }
+                            HorizontalLayout {
+                                padding-left: Theme.space-3;
+                                NavHeading { text: @tr("PREFERÊNCIAS"); }
+                            }
+                            for page in root.prefs-pages: NavItem {
+                                text: page.label;
+                                active: page.index == Orbit.settings-page;
+                                clicked => { if (Orbit.settings-page == 10) { Orbit.connect-clear-edit(); } Orbit.settings-page = page.index; }
+                            }
+                            Rectangle { height: Theme.space-3; }
+                            HorizontalLayout {
+                                padding-left: Theme.space-3;
+                                NavHeading { text: @tr("SUPORTE"); }
+                            }
+                            for page in root.support-pages: NavItem {
+                                text: page.label;
+                                active: page.index == Orbit.settings-page;
+                                clicked => { if (Orbit.settings-page == 10) { Orbit.connect-clear-edit(); } Orbit.settings-page = page.index; }
                             }
                             HorizontalLayout {
                                 padding-top: Theme.space-2;
@@ -191,709 +377,800 @@ export component SettingsScreen inherits Rectangle {
                     }
                 }
 
-                // Content
-                settings-content := Flickable {
-                    horizontal-stretch: 1;
-                    content-height: content.preferred-height;
-                    content := VerticalLayout {
-                        // Aligns the first section with the header row.
-                        padding-top: Theme.space-5 + 7px;
-                        padding-bottom: Theme.space-6;
-                        spacing: Theme.space-5;
-                        alignment: start;
-
-                        if Orbit.settings-page == 0: Section {
-                            title: @tr("PADRÕES DE VÍDEO");
-                            first: true;
-                            Text {
-                                text: @tr("Valores iniciais ao criar uma sala. Podem ser alterados em cada sala.");
-                                color: Theme.text-muted;
-                                font-size: Theme.text-m;
-                                wrap: word-wrap;
-                            }
-                            VideoFields {
-                                settings-mode: true;
-                                resolution <=> Orbit.set-resolution;
-                                fps <=> Orbit.set-fps;
-                                bitrate <=> Orbit.set-bitrate;
-                                custom-mbps <=> Orbit.set-custom-mbps;
-                            profile <=> Orbit.set-profile;
-                            gpu-budget <=> Orbit.set-gpu-budget;
-                            }
+                // Category stays visible as its settings are scrolled.
+                VerticalLayout {
+                    width: root.settings-width;
+                    padding-top: Theme.space-5;
+                    spacing: Theme.space-3;
+                    HorizontalLayout {
+                        Text {
+                            text: root.pages[Orbit.settings-page];
+                            color: Theme.text; font-size: Theme.text-xl; font-weight: 600;
+                            horizontal-stretch: 1;
                         }
+                        if Orbit.settings-page == 5 || Orbit.settings-page >= 10: Text {
+                            text: @tr("Aplicação imediata");
+                            color: Theme.text-faint; font-size: Theme.text-xs; vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.border; }
+                    settings-content := Flickable {
+                        width: root.settings-width;
+                        vertical-stretch: 1;
+                        // This is a vertical scroller: never infer its width
+                        // from the custom palette editor's preferred size.
+                        content-width: root.settings-width;
+                        content-height: content.preferred-height;
+                        content := VerticalLayout {
+                            width: root.settings-width;
+                            padding-top: 4px;
+                            padding-bottom: Theme.space-6;
+                            spacing: Theme.space-5;
+                            alignment: start;
 
-                        if Orbit.settings-page == 1: Section {
-                            title: @tr("CODIFICADOR DE VÍDEO");
-                            first: true;
-                            Field {
-                                label: @tr("Preferência de hardware");
-                                helper: @tr("Se o codificador escolhido não estiver disponível, o Orbit usa outro compatível e informa qual está ativo.");
-                                Segmented {
-                                    options: [@tr("Automático"), "NVIDIA NVENC", "AMD AMF", "Intel Quick Sync"];
-                                    selected <=> Orbit.set-encoder;
-                                }
-                            }
-                            Field {
-                                label: "Codec";
-                                helper: @tr("Automático usa o melhor que sua placa codifica e todos na sala decodificam: AV1, depois HEVC, depois H.264. Com a mesma internet, AV1 e HEVC deixam a imagem bem mais nítida.");
-                                Segmented {
-                                    options: [@tr("Automático"), @tr("Até HEVC"), @tr("Sempre H.264")];
-                                    selected <=> Orbit.set-codec;
-                                }
-                            }
-                            if Orbit.av1-missing: InlineField {
-                                label: @tr("Falta o decodificador AV1 do Windows");
-                                helper: @tr("Sua placa decodifica AV1, mas a extensão gratuita da Microsoft não está instalada. Instale e reinicie o Orbit.");
-                                Button {
-                                    text: @tr("Abrir na Store");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.open-av1-store(); }
-                                }
-                            }
-                            if Orbit.hevc-missing: InlineField {
-                                label: @tr("Este PC não decodifica HEVC");
-                                helper: @tr("Por isso as salas com você usam H.264. Se sua placa suporta HEVC, instale as extensões gratuitas da Microsoft Store e reinicie o Orbit.");
-                                Button {
-                                    text: @tr("Abrir na Store");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.open-hevc-store(); }
-                                }
-                            }
-                            InlineField {
-                                label: "GPU";
-                                ReadOnlyValue { text: Orbit.gpu-name != "" ? Orbit.gpu-name : @tr("Não detectada"); }
-                            }
-                            Field {
-                                label: @tr("Codificadores de hardware detectados");
-                                if Orbit.encoders.length == 0: Notice {
-                                    text: @tr("Nenhum codificador H.264 de hardware encontrado. A transmissão requer NVENC, AMF ou Quick Sync.");
-                                }
-                                for e in Orbit.encoders: Text {
-                                    text: "• " + e;
+                            if Orbit.settings-page == 0: Section {
+                                title: @tr("PADRÕES DE VÍDEO");
+                                first: true;
+                                Text {
+                                    text: @tr("Valores iniciais ao criar uma sala. Podem ser alterados em cada sala.");
                                     color: Theme.text-muted;
                                     font-size: Theme.text-m;
-                                }
-                            }
-                        }
-
-                        if Orbit.settings-page == 2: Section {
-                            title: @tr("ÁUDIO DO CONTEÚDO");
-                            first: true;
-                            InlineField {
-                                label: @tr("Transmitir áudio por padrão");
-                                helper: @tr("Ativa o áudio do conteúdo ao compartilhar a tela.");
-                                Toggle { checked <=> Orbit.set-share-audio; }
-                            }
-                            InlineField {
-                                label: @tr("Selecionar áudio automaticamente");
-                                helper: @tr("Inclui aplicativos com áudio, exceto apps de conversa reconhecidos. Chamadas no navegador podem ser incluídas.");
-                                Toggle { checked <=> Orbit.set-audio-automatic; }
-                            }
-                            Field {
-                                label: @tr("Qualidade");
-                                Segmented {
-                                    options: ["96 kbps", "128 kbps", "160 kbps", "256 kbps"];
-                                    selected <=> Orbit.set-audio-bitrate;
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Formato");
-                                ReadOnlyValue { text: @tr("Opus · 48 kHz · estéreo"); }
-                            }
-                        }
-
-                        if Orbit.settings-page == 3: Section {
-                            title: @tr("AO ASSISTIR");
-                            first: true;
-                            InlineField {
-                                label: @tr("Equilibrar volume entre telas");
-                                helper: @tr("Deixa um jogo alto e um vídeo baixo no mesmo nível, aos poucos e sem cortar o som. Seus volumes continuam valendo por cima.");
-                                Toggle { checked <=> Orbit.set-balance; }
-                            }
-                            InlineField {
-                                label: @tr("Volume de cada amigo");
-                                helper: Orbit.remembered-volumes == 0
-                                    ? @tr("Quando você muda o volume da tela de alguém, o Orbit lembra na próxima sala.")
-                                    : @tr("O Orbit lembra o volume de {} pessoa(s) para as próximas salas.", Orbit.remembered-volumes);
-                                Button {
-                                    text: @tr("Esquecer");
-                                    kind: ButtonKind.secondary;
-                                    enabled: Orbit.remembered-volumes > 0;
-                                    clicked => { Orbit.forget-volumes(); }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Manter a tela ligada ao assistir");
-                                helper: @tr("O monitor não apaga nem o PC dorme enquanto você assiste com o Orbit aberto. Ao compartilhar, a tela fica sempre ligada (senão a captura para).");
-                                Toggle { checked <=> Orbit.set-keep-awake; }
-                            }
-                        }
-                        if Orbit.settings-page == 3: Section {
-                            title: @tr("AO COMPARTILHAR");
-                            InlineField {
-                                label: @tr("Deixar apontarem na minha tela");
-                                helper: @tr("Desligado, ninguém consegue marcar pontos na tela que você compartilha. Dá para mudar na sala enquanto compartilha.");
-                                Toggle { checked <=> Orbit.set-allow-pointing; }
-                            }
-                            InlineField {
-                                label: @tr("Mostrar marcações na minha tela");
-                                helper: @tr("Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. No Windows 11 ele não entra na transmissão; no Windows 10 vai junto, no mesmo lugar que todos já veem.");
-                                Toggle { checked <=> Orbit.set-pointer-overlay; }
-                            }
-                            InlineField {
-                                label: @tr("Esconder o Orbit da transmissão");
-                                helper: @tr("Ao compartilhar um monitor inteiro, a janela do Orbit não aparece para quem assiste: nada de efeito espelho nem do convite à mostra. Desligado, ela aparece como qualquer outra janela. Não muda desempenho nem qualidade.");
-                                Toggle { checked <=> Orbit.set-hide-from-share; }
-                            }
-                        }
-                        if Orbit.settings-page == 4: Section {
-                            title: @tr("REDE");
-                            first: true;
-                            HorizontalLayout {
-                                spacing: Theme.space-4;
-                                Field {
-                                    horizontal-stretch: 1;
-                                    label: @tr("Porta UDP");
-                                    TextField {
-                                        text <=> Orbit.set-port;
-                                        input-type: number;
-                                        max-length: 5;
-                                    }
-                                }
-                                Field {
-                                    horizontal-stretch: 1;
-                                    label: @tr("Máximo de espectadores");
-                                    TextField {
-                                        text <=> Orbit.set-max-viewers;
-                                        input-type: number;
-                                        max-length: 1;
-                                    }
-                                }
-                                Field {
-                                    horizontal-stretch: 1;
-                                    label: @tr("Tempo limite (s)");
-                                    TextField {
-                                        text <=> Orbit.set-timeout;
-                                        input-type: number;
-                                        max-length: 2;
-                                    }
-                                }
-                            }
-                            Field {
-                                label: @tr("Validade do convite");
-                                helper: @tr("Após esse prazo o convite deixa de funcionar. Encerrar a sala também o invalida.");
-                                Segmented {
-                                    options: ["15 min", @tr("1 hora"), @tr("4 horas"), @tr("24 horas")];
-                                    selected <=> Orbit.set-invite-lifetime;
-                                }
-                            }
-                            Field {
-                                label: @tr("Atraso ao assistir");
-                                helper: Orbit.set-latency == 3 ? @tr("Buffer mínimo. Pode causar cortes em conexões instáveis.") : Orbit.set-latency == 0 ? @tr("Menor atraso. Use em redes estáveis.") : Orbit.set-latency == 1 ? @tr("Equilíbrio entre atraso e estabilidade. Recomendado.") : @tr("Mais tolerante a oscilações (Radmin com perda, Wi-Fi). Um pouco mais de atraso.");
-                                Segmented {
-                                    options: [@tr("Baixo"), @tr("Equilibrado"), @tr("Estável"), @tr("Ultrabaixo")];
-                                    selected <=> Orbit.set-latency;
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Firewall do Windows");
-                                helper: Orbit.firewall-ok
-                                    ? @tr("Liberado: seus amigos conseguem entrar nas suas salas.")
-                                    : @tr("Permite que amigos entrem nas suas salas. Pede confirmação de administrador uma vez.");
-                                Button {
-                                    text: Orbit.firewall-ok ? @tr("Liberar de novo") : @tr("Liberar no Firewall");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.allow-firewall(); }
-                                }
-                            }
-                            if Orbit.firewall-note != "": Notice {
-                                kind: Orbit.firewall-blocked ? NoticeKind.error : NoticeKind.info;
-                                text: Orbit.firewall-note;
-                            }
-                            if Orbit.fixed-room-saved: InlineField {
-                                label: @tr("Sala fixa salva");
-                                helper: @tr("O certificado e o segredo do seu convite fixo ficam neste PC, criptografados para o seu usuário do Windows. Esquecer faz o convite antigo parar de funcionar.");
-                                Button {
-                                    text: @tr("Esquecer");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.forget-fixed-room(); }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Oferecer acesso pela internet");
-                                helper: @tr("Mostra ao criar a sala a opção de deixar amigos entrarem sem VPN. Desligado, o Orbit só usa a rede privada.");
-                                Toggle { checked <=> Orbit.set-internet-option; }
-                            }
-                            Notice {
-                                text: @tr("A rede (Radmin VPN, Tailscale…) é escolhida ao criar a sala. O Orbit só aceita conexões enquanto uma sala estiver aberta.");
-                            }
-                        }
-
-                        if Orbit.settings-page == 8: Section {
-                            title: @tr("DIAGNÓSTICO");
-                            first: true;
-                            InlineField {
-                                label: "Orbit Check";
-                                helper: @tr("Verifica dispositivos e codificadores disponíveis, sem iniciar uma transmissão nem enviar dados.");
-                                Button {
-                                    text: Orbit.check-running ? @tr("Verificando…") : @tr("Verificar agora");
-                                    enabled: !Orbit.check-running;
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.run-orbit-check(); }
-                                }
-                            }
-                            for line in Orbit.check-rows: Field {
-                                label: line.label;
-                                Text { text: line.value; color: Theme.text-muted; font-size: Theme.text-s; wrap: word-wrap; }
-                            }
-                            InlineField {
-                                label: @tr("Mostrar painel de diagnóstico na sala");
-                                helper: @tr("FPS real, taxa de bits, latência, perda de pacotes e quadros descartados.");
-                                Toggle { checked <=> Orbit.set-overlay; }
-                            }
-                            InlineField {
-                                label: @tr("Relatório para quem for ajudar");
-                                helper: @tr("Copia versões, placa de vídeo, redes (sem endereços) e o fim do orbit.log. Nada é enviado: você decide onde colar.");
-                                Button {
-                                    text: @tr("Copiar relatório");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.copy-report(); }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Registros (orbit.log)");
-                                helper: @tr("Ficam em %APPDATA%\\Orbit, junto com as configurações. Envie-os ao relatar um problema.");
-                                Button {
-                                    text: @tr("Abrir pasta");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.open-app-folder(); }
-                                }
-                            }
-                            Notice {
-                                text: @tr("As métricas exibidas são sempre medições reais da sessão. Atalho na sala: {}.", Orbit.keys[5]);
-                            }
-                        }
-
-                        if Orbit.settings-page == 8: Section {
-                            title: @tr("COMPATIBILIDADE DE VÍDEO");
-                            InlineField {
-                                label: @tr("Sobreposição de planos do Windows (MPO)");
-                                helper: Orbit.mpo-off
-                                    ? @tr("Desativada. Se o jogo ou o PC travava ao compartilhar, isso costuma resolver. Vale depois de reiniciar o PC.")
-                                    : @tr("Ativada (padrão do Windows). Se o jogo ou o PC trava enquanto você compartilha (comum em placas AMD), desative. Pede permissão de administrador e vale depois de reiniciar o PC; dá para reativar aqui.");
-                                Button {
-                                    text: Orbit.mpo-off ? @tr("Reativar") : @tr("Desativar");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.toggle-mpo(); }
-                                }
-                            }
-                        }
-
-                        if Orbit.settings-page == 8: Section {
-                            title: @tr("MODO DESENVOLVEDOR");
-                            InlineField {
-                                label: @tr("Registrar a saúde do Orbit");
-                                helper: @tr("A cada 5 segundos grava memória, memória de vídeo, handles, CPU, travadas da interface e métricas da sala, procura vazamentos e deixa o relatório completo (firewall, antivírus, drivers, portas reservadas). Fica só neste PC, sem endereços nem nomes.");
-                                Toggle { checked <=> Orbit.set-developer; }
-                            }
-                            if Orbit.developer-active: VerticalLayout {
-                                spacing: Theme.space-2;
-                                for line in Orbit.dev-readout: HorizontalLayout {
-                                    spacing: Theme.space-3;
-                                    Text {
-                                        text: line.label;
-                                        width: 160px;
-                                        color: Theme.text-muted;
-                                        font-size: Theme.text-s;
-                                    }
-                                    Text {
-                                        text: line.value;
-                                        color: Theme.text;
-                                        font-size: Theme.text-s;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                    }
-                                }
-                            }
-                            if Orbit.developer-active && Orbit.dev-warning != "": Notice {
-                                text: Orbit.dev-warning;
-                                kind: NoticeKind.error;
-                            }
-                            if Orbit.developer-active: InlineField {
-                                label: @tr("Registros do modo desenvolvedor");
-                                helper: @tr("samples.csv (abre no Excel) e environment.txt, na pasta diagnostics.");
-                                Button {
-                                    text: @tr("Abrir pasta");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.open-dev-folder(); }
-                                }
-                            }
-                        }
-
-                        if Orbit.settings-page == 5: Section {
-                            title: @tr("TEMA");
-                            first: true;
-                            // Three cards per row, including the new compact color palettes.
-                            VerticalLayout {
-                                spacing: Theme.space-3;
-                                HorizontalLayout {
-                                    spacing: Theme.space-3;
-                                    alignment: start;
-                                    ThemeCard { label: @tr("Escuro"); base: #17181b; tint: #3b78e0; index: 0; }
-                                    ThemeCard { label: @tr("Rosa e branco"); base: #ffffff; tint: #e0679a; index: 1; }
-                                    ThemeCard { label: @tr("Azul"); base: #121b2a; tint: #3d8bfd; index: 2; }
-                                }
-                                HorizontalLayout {
-                                    spacing: Theme.space-3;
-                                    alignment: start;
-                                    ThemeCard { label: @tr("Vermelho"); base: #1b1517; tint: #e04a4a; index: 3; }
-                                    ThemeCard {
-                                        label: @tr("Personalizado");
-                                        base: Orbit.custom-light ? #ffffff : #17181b;
-                                        tint: Theme.accent;
-                                        index: 4;
-                                    }
-                                    ThemeCard { label: @tr("Alto contraste"); base: #000000; tint: #ffd600; index: 5; }
-                                }
-                                HorizontalLayout {
-                                    spacing: Theme.space-3;
-                                    alignment: start;
-                                    ThemeCard { label: @tr("Distrito Neon"); base: #181923; tint: #f5df39; index: 6; }
-                                    ThemeCard { label: @tr("Floresta"); base: #15221d; tint: #70d6a3; index: 7; }
-                                    ThemeCard { label: @tr("Grafite"); base: #1a1a1a; tint: #b7b7bf; index: 8; }
-                                }
-                                HorizontalLayout {
-                                    spacing: Theme.space-3;
-                                    alignment: start;
-                                    ThemeCard { label: @tr("Ártico"); base: #ffffff; tint: #1e749b; index: 9; }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Seguir o alto contraste do Windows");
-                                helper: Orbit.system-contrast
-                                    ? @tr("O alto contraste do Windows está ligado: o Orbit usa o tema Alto contraste enquanto ele estiver ativo.")
-                                    : @tr("Quando o alto contraste do Windows (Configurações › Acessibilidade) for ligado, o Orbit muda junto.");
-                                Toggle {
-                                    checked: Orbit.follow-contrast;
-                                    toggled(on) => { Orbit.set-follow-contrast(on); }
-                                }
-                            }
-                            if Orbit.theme-index == 4: Field {
-                                label: @tr("Cor de destaque");
-                                helper: @tr("Escolha uma cor ou digite um código #rrggbb e pressione Enter.");
-                                HorizontalLayout {
-                                    spacing: Theme.space-2;
-                                    alignment: start;
-                                    for c in Orbit.accent-swatches: Rectangle {
-                                        width: 28px;
-                                        height: 28px;
-                                        border-radius: 14px;
-                                        background: Theme.surface-raised;
-                                        border-width: c.hex == Orbit.custom-accent ? 2px : 0px;
-                                        border-color: Theme.text;
-                                        Rectangle {
-                                            width: 20px;
-                                            height: 20px;
-                                            border-radius: 10px;
-                                            background: c.value;
-                                        }
-                                        TouchArea {
-                                            mouse-cursor: pointer;
-                                            clicked => { Orbit.set-custom-accent(c.hex); }
-                                        }
-                                    }
-                                    hex := TextField {
-                                        width: 110px;
-                                        text: Orbit.custom-accent;
-                                        accepted => { Orbit.set-custom-accent(self.text); }
-                                    }
-                                }
-                            }
-                            if Orbit.theme-index == 4: InlineField {
-                                label: @tr("Base clara");
-                                helper: @tr("Fundo claro com a sua cor de destaque.");
-                                Toggle {
-                                    checked: Orbit.custom-light;
-                                    toggled(on) => { Orbit.set-custom-light(on); }
-                                }
-                            }
-                            HorizontalLayout {
-                                spacing: Theme.space-2;
-                                Button { text: @tr("Copiar tema"); kind: ButtonKind.secondary; clicked => { Orbit.copy-theme(); } }
-                                Button { text: @tr("Colar tema"); kind: ButtonKind.secondary; clicked => { Orbit.paste-theme(); } }
-                            }
-                            Notice { text: @tr("O tema é aplicado e salvo na hora. O vídeo sempre fica sobre fundo escuro."); }
-                        }
-
-                        if Orbit.settings-page == 5: Section {
-                            title: @tr("INTERFACE");
-                            Field {
-                                label: @tr("Idioma");
-                                helper: @tr("Automático segue o idioma do Windows.");
-                                Segmented {
-                                    options: [@tr("Automático"), "Português", "English"];
-                                    selected: Orbit.ui-language;
-                                    changed(i) => { Orbit.set-ui-language(i); }
-                                }
-                            }
-                            Field {
-                                label: @tr("Tamanho");
-                                helper: @tr("Escala de textos e controles, além da escala do Windows.");
-                                Segmented {
-                                    options: ["90%", "100%", "110%", "125%"];
-                                    selected: Orbit.ui-zoom;
-                                    changed(i) => { Orbit.set-ui-zoom(i); }
-                                }
-                            }
-                            Field {
-                                label: @tr("Cantos");
-                                Segmented {
-                                    options: [@tr("Retos"), @tr("Suaves"), @tr("Arredondados")];
-                                    selected: Orbit.ui-corners;
-                                    changed(i) => { Orbit.set-ui-corners(i); }
-                                }
-                            }
-                            Field {
-                                label: @tr("Fonte");
-                                Segmented {
-                                    options: ["Segoe UI", "Bahnschrift", "Trebuchet"];
-                                    selected: Orbit.ui-font;
-                                    changed(i) => { Orbit.set-ui-font(i); }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Animações");
-                                helper: @tr("Logo girando e transições suaves. Desligue para uma interface mais quieta.");
-                                Toggle {
-                                    checked: Orbit.ui-motion;
-                                    toggled(on) => { Orbit.set-ui-motion(on); }
-                                }
-                            }
-                            if Orbit.ui-motion: Field {
-                                label: @tr("Velocidade da órbita");
-                                Segmented {
-                                    options: [@tr("Lenta"), @tr("Normal"), @tr("Rápida")];
-                                    selected: Orbit.ui-logo-speed;
-                                    changed(i) => { Orbit.set-ui-logo-speed(i); }
-                                }
-                            }
-                            if Orbit.ui-motion: InlineField {
-                                label: @tr("Inverter direção da órbita");
-                                Toggle { checked: Orbit.ui-logo-reverse; toggled(on) => { Orbit.set-ui-logo-reverse(on); } }
-                            }
-                            InlineField {
-                                label: @tr("Sons da sala");
-                                helper: @tr("Quando alguém entra, sai ou começa a compartilhar. Só você ouve.");
-                                Toggle {
-                                    checked: Orbit.ui-sounds;
-                                    toggled(on) => { Orbit.set-ui-sounds(on); }
-                                }
-                            }
-                            if Orbit.ui-sounds: Field {
-                                label: @tr("Volume dos sons");
-                                Segmented {
-                                    options: [@tr("Baixo"), @tr("Médio"), @tr("Alto")];
-                                    selected: Orbit.ui-sound-level;
-                                    changed(i) => { Orbit.set-ui-sound-level(i); }
-                                }
-                            }
-                            if Orbit.ui-sounds: Field {
-                                label: @tr("Sons por evento");
-                                for kind[i] in [@tr("Entrada"), @tr("Saída"), @tr("Início da transmissão")]: InlineField {
-                                    label: kind;
-                                    HorizontalLayout {
-                                        spacing: Theme.space-2;
-                                        IconButton { icon: Icons.volume; tooltip: @tr("Ouvir som"); clicked => { Orbit.preview-event-sound(i); } }
-                                        Toggle {
-                                            checked: i == 0 ? Orbit.ui-sound-join : i == 1 ? Orbit.ui-sound-leave : Orbit.ui-sound-share;
-                                            toggled(on) => { Orbit.set-ui-event-sound(i, on); }
-                                        }
-                                    }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Nomes sobre as telas");
-                                helper: @tr("Desligado, o nome aparece só ao passar o mouse.");
-                                Toggle {
-                                    checked: Orbit.ui-tile-names;
-                                    toggled(on) => { Orbit.set-ui-tile-names(on); }
-                                }
-                            }
-                        }
-
-                        if Orbit.settings-page == 6: Section {
-                            title: @tr("ATALHOS");
-                            first: true;
-                            capture := FocusScope {
-                                height: 0px;
-                                key-pressed(event) => {
-                                    if (Orbit.capturing-shortcut < 0) { return reject; }
-                                    if (event.text == Key.Escape) {
-                                        Orbit.capturing-shortcut = -1;
-                                        return accept;
-                                    }
-                                    // Modifiers alone wait for the actual key.
-                                    if (event.text == Key.Control || event.text == Key.Alt || event.text == Key.Shift
-                                        || event.text == Key.Meta || event.text == Key.AltGr) {
-                                        return accept;
-                                    }
-                                    Orbit.shortcut-captured(Orbit.capturing-shortcut, event.text,
-                                        event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
-                                    return accept;
-                                }
-                            }
-                            for row[i] in Orbit.shortcut-rows: InlineField {
-                                label: row.label;
-                                helper: i >= 9 ? @tr("Somente durante um convite pendente. Use F1 a F12 ou Ctrl/Alt + tecla.") : row.global ? @tr("Funciona com o Orbit minimizado ou na bandeja. Use Ctrl e/ou Alt + tecla.") : "";
-                                KeyButton {
-                                    text: Orbit.capturing-shortcut == i ? @tr("Pressione…") : row.key;
-                                    active: Orbit.capturing-shortcut == i;
-                                    clicked => {
-                                        Orbit.capturing-shortcut = i;
-                                        capture.focus();
-                                    }
-                                }
-                            }
-                            if Orbit.shortcut-error != "": Notice {
-                                kind: NoticeKind.error;
-                                text: Orbit.shortcut-error;
-                            }
-                            HorizontalLayout {
-                                alignment: start;
-                                Button {
-                                    text: @tr("Restaurar padrões");
-                                    kind: ButtonKind.secondary;
-                                    clicked => { Orbit.reset-shortcuts(); }
-                                }
-                            }
-                            Notice { text: @tr("Clique numa tecla e pressione a nova. Esc cancela. Os atalhos são salvos na hora. Na sala, as setas ajustam o volume e 1 a 9 destacam a tela correspondente."); }
-                        }
-
-                        if Orbit.settings-page == 7: Section {
-                            title: @tr("APLICATIVO");
-                            first: true;
-                            InlineField {
-                                label: @tr("Fechar minimiza para a bandeja");
-                                helper: @tr("Durante uma sala, fechar a janela mantém o Orbit rodando no ícone perto do relógio.");
-                                Toggle { checked <=> Orbit.set-close-to-tray; }
-                            }
-                            InlineField {
-                                label: @tr("Não perguntar ao sair da sala");
-                                helper: @tr("Quando você não é o host, sai imediatamente sem confirmar. Desativado por padrão.");
-                                Toggle { checked <=> Orbit.set-skip-leave-confirmation; }
-                            }
-                            InlineField {
-                                label: @tr("Avisos do Windows");
-                                helper: @tr("Com o Orbit atrás de outra janela ou na bandeja, avisa quando alguém pede para entrar. O botão na barra de tarefas pisca de qualquer jeito.");
-                                Toggle { checked <=> Orbit.set-notifications; }
-                            }
-                            InlineField {
-                                label: @tr("Abrir junto com o Orbit");
-                                helper: Orbit.startup-program != ""
-                                    ? @tr("{} abre com o Orbit (se ainda não estiver aberto).", Orbit.startup-program)
-                                    : @tr("Ex.: o Radmin VPN ou outro programa de rede privada.");
-                                HorizontalLayout {
-                                    spacing: Theme.space-2;
-                                    Button {
-                                        text: Orbit.startup-program != "" ? @tr("Trocar…") : @tr("Escolher…");
-                                        kind: ButtonKind.secondary;
-                                        clicked => { Orbit.startup-pick(); }
-                                    }
-                                    if Orbit.startup-program != "": Button {
-                                        text: @tr("Remover");
-                                        kind: ButtonKind.ghost;
-                                        clicked => { Orbit.startup-clear(); }
-                                    }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Iniciar com o Windows");
-                                helper: @tr("Abre na bandeja ao ligar o PC, pronto para entrar ou criar uma sala.");
-                                Toggle {
-                                    checked: Orbit.start-with-windows;
-                                    toggled(on) => { Orbit.set-start-with-windows(on); }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Procurar atualizações ao abrir");
-                                helper: @tr("Só ao abrir o Orbit, ele pergunta ao GitHub se há versão nova. É a única conexão fora das salas, e cada atualização é verificada pela assinatura antes de instalar.");
-                                Toggle {
-                                    checked: Orbit.check-updates;
-                                    toggled(on) => { Orbit.set-check-updates(on); }
-                                }
-                            }
-                            InlineField {
-                                label: @tr("Pré-visualização para o anfitrião");
-                                helper: @tr("Mostra o que está sendo transmitido, no tamanho da área de vídeo. Desative para economizar recursos.");
-                                Toggle { checked <=> Orbit.set-preview; }
-                            }
-                            InlineField {
-                                label: @tr("Versão");
-                                ReadOnlyValue { text: Orbit.version; }
-                            }
-                            Field {
-                                label: @tr("Arquivo de configuração");
-                                Text {
-                                    text: Orbit.config-path;
-                                    color: Theme.text-muted;
-                                    font-size: Theme.text-s;
-                                    font-family: "Cascadia Mono";
                                     wrap: word-wrap;
                                 }
+                                VideoFields {
+                                    settings-mode: true;
+                                    resolution <=> Orbit.set-resolution;
+                                    fps <=> Orbit.set-fps;
+                                    bitrate <=> Orbit.set-bitrate;
+                                    custom-mbps <=> Orbit.set-custom-mbps;
+                                profile <=> Orbit.set-profile;
+                                gpu-budget <=> Orbit.set-gpu-budget;
+                                }
                             }
-                        }
 
-                        if Orbit.settings-page == 10: ConnectContactsSettings { }
-                        if Orbit.settings-page == 11: ConnectIdSettings { }
-                        if Orbit.settings-page == 9: Section {
-                            title: @tr("SOBRE O ORBIT");
-                            first: true;
-                            AboutText {
-                                text: @tr("O Orbit serve para uma coisa só: assistir à tela de um amigo, com o som dela, como se estivessem lado a lado. A conexão é direta entre os computadores da sala (P2P), sem conta, sem servidor e sem intermediários.");
-                            }
-                            AboutText {
-                                title: @tr("O que ele faz");
-                                text: @tr("• Compartilha uma tela, janela ou jogo, com o som de um aplicativo escolhido ou do sistema.\n• Deixa assistir várias telas ao mesmo tempo, cada uma com seu volume.\n• Ajusta a qualidade sozinho conforme a rede de cada pessoa.");
-                            }
-                            AboutText {
-                                title: @tr("O que ele nunca faz");
-                                text: @tr("• Não tem chat de voz: nunca usa nem pede acesso ao microfone.\n• Só transmite o som da fonte que você escolheu. Se não der para isolá-la, ele avisa em vez de capturar mais.\n• Não envia dados de uso (telemetria) e não guarda nada fora do seu PC. A única conexão fora das salas é, ao abrir, perguntar ao GitHub se há versão nova (dá para desligar em Configurações › Aplicativo).\n• Não permite controle remoto: quem assiste só vê e ouve.");
-                            }
-                            AboutText {
-                                title: @tr("Segurança");
-                                text: @tr("Tudo é criptografado de ponta a ponta com TLS 1.3 (QUIC). O convite carrega a identidade do anfitrião, então ninguém consegue se passar pela sala. Só entra quem tem o convite, e o anfitrião pode remover qualquer pessoa. Compartilhe convites apenas com quem você conhece.");
-                            }
-                            AboutText {
-                                title: @tr("Uso responsável");
-                                text: @tr("Compartilhe só o que você tem direito de mostrar. Conteúdo protegido (DRM) não é burlado: o Orbit apenas avisa quando um app bloqueia a captura.");
-                            }
-                            HorizontalLayout {
-                                spacing: Theme.space-4;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    alignment: center;
-                                    spacing: Theme.space-3;
-                                    AboutText {
-                                        title: @tr("Feito com");
-                                        text: @tr("Rust • interface com Slint (slint.dev) • rede QUIC (quinn) e TLS (rustls) • áudio Opus.");
-                                    }
-                                    AboutText {
-                                        title: @tr("Versão");
-                                        text: Orbit.version;
-                                    }
-                                    AboutText {
-                                        title: @tr("Créditos de áudio");
-                                        text: @tr("Os efeitos sonoros do Orbit foram criados com Bfxr.");
-                                    }
-                                    Button {
-                                        text: "bfxr.net";
-                                        kind: ButtonKind.ghost;
-                                        clicked => { Orbit.open-bfxr(); }
+                            if Orbit.settings-page == 1: Section {
+                                title: @tr("CODIFICADOR DE VÍDEO");
+                                first: true;
+                                Field {
+                                    label: @tr("Preferência de hardware");
+                                    helper: @tr("Se o codificador escolhido não estiver disponível, o Orbit usa outro compatível e informa qual está ativo.");
+                                    Segmented {
+                                        options: [@tr("Automático"), "NVIDIA NVENC", "AMD AMF", "Intel Quick Sync"];
+                                        selected <=> Orbit.set-encoder;
                                     }
                                 }
-                                VerticalLayout {
-                                    alignment: center;
-                                    AboutSlint { width: 150px; }
+                                Field {
+                                    label: "Codec";
+                                    helper: @tr("Automático usa o melhor que sua placa codifica e todos na sala decodificam: AV1, depois HEVC, depois H.264. Com a mesma internet, AV1 e HEVC deixam a imagem bem mais nítida.");
+                                    Segmented {
+                                        options: [@tr("Automático"), @tr("Até HEVC"), @tr("Sempre H.264")];
+                                        selected <=> Orbit.set-codec;
+                                    }
+                                }
+                                if Orbit.av1-missing: InlineField {
+                                    label: @tr("Falta o decodificador AV1 do Windows");
+                                    helper: @tr("Sua placa decodifica AV1, mas a extensão gratuita da Microsoft não está instalada. Instale e reinicie o Orbit.");
+                                    Button {
+                                        text: @tr("Abrir na Store");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.open-av1-store(); }
+                                    }
+                                }
+                                if Orbit.hevc-missing: InlineField {
+                                    label: @tr("Este PC não decodifica HEVC");
+                                    helper: @tr("Por isso as salas com você usam H.264. Se sua placa suporta HEVC, instale as extensões gratuitas da Microsoft Store e reinicie o Orbit.");
+                                    Button {
+                                        text: @tr("Abrir na Store");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.open-hevc-store(); }
+                                    }
+                                }
+                                InlineField {
+                                    label: "GPU";
+                                    ReadOnlyValue { text: Orbit.gpu-name != "" ? Orbit.gpu-name : @tr("Não detectada"); }
+                                }
+                                Field {
+                                    label: @tr("Codificadores de hardware detectados");
+                                    if Orbit.encoders.length == 0: Notice {
+                                        text: @tr("Nenhum codificador H.264 de hardware encontrado. A transmissão requer NVENC, AMF ou Quick Sync.");
+                                    }
+                                    for e in Orbit.encoders: Text {
+                                        text: "• " + e;
+                                        color: Theme.text-muted;
+                                        font-size: Theme.text-m;
+                                    }
+                                }
+                            }
+
+                            if Orbit.settings-page == 2: Section {
+                                title: @tr("ÁUDIO DO CONTEÚDO");
+                                first: true;
+                                InlineField {
+                                    label: @tr("Transmitir áudio por padrão");
+                                    helper: @tr("Ativa o áudio do conteúdo ao compartilhar a tela.");
+                                    Toggle { checked <=> Orbit.set-share-audio; }
+                                }
+                                InlineField {
+                                    label: @tr("Selecionar áudio automaticamente");
+                                    helper: @tr("Inclui aplicativos com áudio, exceto apps de conversa reconhecidos. Chamadas no navegador podem ser incluídas.");
+                                    Toggle { checked <=> Orbit.set-audio-automatic; }
+                                }
+                                Field {
+                                    label: @tr("Qualidade");
+                                    Segmented {
+                                        options: ["96 kbps", "128 kbps", "160 kbps", "256 kbps"];
+                                        selected <=> Orbit.set-audio-bitrate;
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Formato");
+                                    ReadOnlyValue { text: @tr("Opus · 48 kHz · estéreo"); }
+                                }
+                            }
+
+                            if Orbit.settings-page == 3: Section {
+                                title: @tr("AO ASSISTIR");
+                                first: true;
+                                InlineField {
+                                    label: @tr("Equilibrar volume entre telas");
+                                    helper: @tr("Deixa um jogo alto e um vídeo baixo no mesmo nível, aos poucos e sem cortar o som. Seus volumes continuam valendo por cima.");
+                                    Toggle { checked <=> Orbit.set-balance; }
+                                }
+                                InlineField {
+                                    label: @tr("Volume de cada amigo");
+                                    helper: Orbit.remembered-volumes == 0
+                                        ? @tr("Quando você muda o volume da tela de alguém, o Orbit lembra na próxima sala.")
+                                        : @tr("O Orbit lembra o volume de {} pessoa(s) para as próximas salas.", Orbit.remembered-volumes);
+                                    Button {
+                                        text: @tr("Esquecer");
+                                        kind: ButtonKind.secondary;
+                                        enabled: Orbit.remembered-volumes > 0;
+                                        clicked => { Orbit.forget-volumes(); }
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Manter a tela ligada ao assistir");
+                                    helper: @tr("O monitor não apaga nem o PC dorme enquanto você assiste com o Orbit aberto. Ao compartilhar, a tela fica sempre ligada (senão a captura para).");
+                                    Toggle { checked <=> Orbit.set-keep-awake; }
+                                }
+                            }
+                            if Orbit.settings-page == 3: Section {
+                                title: @tr("AO COMPARTILHAR");
+                                InlineField {
+                                    label: @tr("Deixar apontarem na minha tela");
+                                    helper: @tr("Desligado, ninguém consegue marcar pontos na tela que você compartilha. Dá para mudar na sala enquanto compartilha.");
+                                    Toggle { checked <=> Orbit.set-allow-pointing; }
+                                }
+                                InlineField {
+                                    label: @tr("Mostrar marcações na minha tela");
+                                    helper: @tr("Quando alguém clica com o botão direito na sua tela compartilhada, um círculo com o nome aparece no seu monitor por 2 segundos. No Windows 11 ele não entra na transmissão; no Windows 10 vai junto, no mesmo lugar que todos já veem.");
+                                    Toggle { checked <=> Orbit.set-pointer-overlay; }
+                                }
+                                InlineField {
+                                    label: @tr("Esconder o Orbit da transmissão");
+                                    helper: @tr("Ao compartilhar um monitor inteiro, a janela do Orbit não aparece para quem assiste: nada de efeito espelho nem do convite à mostra. Desligado, ela aparece como qualquer outra janela. Não muda desempenho nem qualidade.");
+                                    Toggle { checked <=> Orbit.set-hide-from-share; }
+                                }
+                            }
+                            if Orbit.settings-page == 4: Section {
+                                title: @tr("REDE");
+                                first: true;
+                                HorizontalLayout {
+                                    spacing: Theme.space-4;
+                                    Field {
+                                        horizontal-stretch: 1;
+                                        label: @tr("Porta UDP");
+                                        TextField {
+                                            text <=> Orbit.set-port;
+                                            input-type: number;
+                                            max-length: 5;
+                                        }
+                                    }
+                                    Field {
+                                        horizontal-stretch: 1;
+                                        label: @tr("Máximo de espectadores");
+                                        TextField {
+                                            text <=> Orbit.set-max-viewers;
+                                            input-type: number;
+                                            max-length: 1;
+                                        }
+                                    }
+                                    Field {
+                                        horizontal-stretch: 1;
+                                        label: @tr("Tempo limite (s)");
+                                        TextField {
+                                            text <=> Orbit.set-timeout;
+                                            input-type: number;
+                                            max-length: 2;
+                                        }
+                                    }
+                                }
+                                Field {
+                                    label: @tr("Validade do convite");
+                                    helper: @tr("Após esse prazo o convite deixa de funcionar. Encerrar a sala também o invalida.");
+                                    Segmented {
+                                        options: ["15 min", @tr("1 hora"), @tr("4 horas"), @tr("24 horas")];
+                                        selected <=> Orbit.set-invite-lifetime;
+                                    }
+                                }
+                                Field {
+                                    label: @tr("Atraso ao assistir");
+                                    helper: Orbit.set-latency == 3 ? @tr("Buffer mínimo. Pode causar cortes em conexões instáveis.") : Orbit.set-latency == 0 ? @tr("Menor atraso. Use em redes estáveis.") : Orbit.set-latency == 1 ? @tr("Equilíbrio entre atraso e estabilidade. Recomendado.") : @tr("Mais tolerante a oscilações (Radmin com perda, Wi-Fi). Um pouco mais de atraso.");
+                                    Segmented {
+                                        options: [@tr("Baixo"), @tr("Equilibrado"), @tr("Estável"), @tr("Ultrabaixo")];
+                                        selected <=> Orbit.set-latency;
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Firewall do Windows");
+                                    helper: Orbit.firewall-ok
+                                        ? @tr("Liberado: seus amigos conseguem entrar nas suas salas.")
+                                        : @tr("Permite que amigos entrem nas suas salas. Pede confirmação de administrador uma vez.");
+                                    Button {
+                                        text: Orbit.firewall-ok ? @tr("Liberar de novo") : @tr("Liberar no Firewall");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.allow-firewall(); }
+                                    }
+                                }
+                                if Orbit.firewall-note != "": Notice {
+                                    kind: Orbit.firewall-blocked ? NoticeKind.error : NoticeKind.info;
+                                    text: Orbit.firewall-note;
+                                }
+                                if Orbit.fixed-room-saved: InlineField {
+                                    label: @tr("Sala fixa salva");
+                                    helper: @tr("O certificado e o segredo do seu convite fixo ficam neste PC, criptografados para o seu usuário do Windows. Esquecer faz o convite antigo parar de funcionar.");
+                                    Button {
+                                        text: @tr("Esquecer");
+                                        kind: ButtonKind.secondary;
+                                        enabled: !(Orbit.room-active && Orbit.room-fixed);
+                                        clicked => { Orbit.forget-fixed-room(); }
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Oferecer acesso pela internet");
+                                    helper: @tr("Mostra ao criar a sala a opção de deixar amigos entrarem sem VPN. Desligado, o Orbit só usa a rede privada.");
+                                    Toggle { checked <=> Orbit.set-internet-option; }
+                                }
+                                Notice {
+                                    text: @tr("A rede (Radmin VPN, Tailscale…) é escolhida ao criar a sala. O Orbit só aceita conexões enquanto uma sala estiver aberta.");
+                                }
+                            }
+
+                            if Orbit.settings-page == 8: Section {
+                                title: @tr("DIAGNÓSTICO");
+                                first: true;
+                                InlineField {
+                                    label: "Orbit Check";
+                                    helper: @tr("Verifica dispositivos e codificadores disponíveis, sem iniciar uma transmissão nem enviar dados.");
+                                    Button {
+                                        text: Orbit.check-running ? @tr("Verificando…") : @tr("Verificar agora");
+                                        enabled: !Orbit.check-running;
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.run-orbit-check(); }
+                                    }
+                                }
+                                for line in Orbit.check-rows: Field {
+                                    label: line.label;
+                                    Text { text: line.value; color: Theme.text-muted; font-size: Theme.text-s; wrap: word-wrap; }
+                                }
+                                InlineField {
+                                    label: @tr("Mostrar painel de diagnóstico na sala");
+                                    helper: @tr("FPS real, taxa de bits, latência, perda de pacotes e quadros descartados.");
+                                    Toggle { checked <=> Orbit.set-overlay; }
+                                }
+                                InlineField {
+                                    label: @tr("Relatório para quem for ajudar");
+                                    helper: @tr("Copia versões, placa de vídeo, redes (sem endereços) e o fim do orbit.log. Nada é enviado: você decide onde colar.");
+                                    Button {
+                                        text: @tr("Copiar relatório");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.copy-report(); }
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Registros (orbit.log)");
+                                    helper: @tr("Ficam em %APPDATA%\\Orbit, junto com as configurações. Envie-os ao relatar um problema.");
+                                    Button {
+                                        text: @tr("Abrir pasta");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.open-app-folder(); }
+                                    }
+                                }
+                                Notice {
+                                    text: @tr("As métricas exibidas são sempre medições reais da sessão. Atalho na sala: {}.", Orbit.keys[5]);
+                                }
+                            }
+
+                            if Orbit.settings-page == 8: Section {
+                                title: @tr("COMPATIBILIDADE DE VÍDEO");
+                                InlineField {
+                                    label: @tr("Sobreposição de planos do Windows (MPO)");
+                                    helper: Orbit.mpo-off
+                                        ? @tr("Desativada. Se o jogo ou o PC travava ao compartilhar, isso costuma resolver. Vale depois de reiniciar o PC.")
+                                        : @tr("Ativada (padrão do Windows). Se o jogo ou o PC trava enquanto você compartilha (comum em placas AMD), desative. Pede permissão de administrador e vale depois de reiniciar o PC; dá para reativar aqui.");
+                                    Button {
+                                        text: Orbit.mpo-off ? @tr("Reativar") : @tr("Desativar");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.toggle-mpo(); }
+                                    }
+                                }
+                            }
+
+                            if Orbit.settings-page == 8: Section {
+                                title: @tr("MODO DESENVOLVEDOR");
+                                InlineField {
+                                    label: @tr("Registrar a saúde do Orbit");
+                                    helper: @tr("A cada 5 segundos grava memória, memória de vídeo, handles, CPU, travadas da interface e métricas da sala, procura vazamentos e deixa o relatório completo (firewall, antivírus, drivers, portas reservadas). Fica só neste PC, sem endereços nem nomes.");
+                                    Toggle { checked <=> Orbit.set-developer; }
+                                }
+                                if Orbit.developer-active: VerticalLayout {
+                                    spacing: Theme.space-2;
+                                    for line in Orbit.dev-readout: HorizontalLayout {
+                                        spacing: Theme.space-3;
+                                        Text {
+                                            text: line.label;
+                                            width: 160px;
+                                            color: Theme.text-muted;
+                                            font-size: Theme.text-s;
+                                        }
+                                        Text {
+                                            text: line.value;
+                                            color: Theme.text;
+                                            font-size: Theme.text-s;
+                                            wrap: word-wrap;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                }
+                                if Orbit.developer-active && Orbit.dev-warning != "": Notice {
+                                    text: Orbit.dev-warning;
+                                    kind: NoticeKind.error;
+                                }
+                                if Orbit.developer-active: InlineField {
+                                    label: @tr("Registros do modo desenvolvedor");
+                                    helper: @tr("samples.csv (abre no Excel) e environment.txt, na pasta diagnostics.");
+                                    Button {
+                                        text: @tr("Abrir pasta");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.open-dev-folder(); }
+                                    }
+                                }
+                            }
+
+                            if Orbit.settings-page == 5: Segmented {
+                                options: [@tr("Temas"), @tr("Botões"), @tr("Sala"), @tr("Interface")];
+                                selected: root.appearance-tab;
+                                changed(i) => { root.appearance-tab = i; settings-content.viewport-y = 0px; }
+                            }
+
+                            if Orbit.settings-page == 5 && root.appearance-tab == 0: Section {
+                                width: root.settings-width;
+                                title: @tr("TEMA");
+                                first: true;
+                                HorizontalLayout {
+                                    spacing: Theme.space-3;
+                                    ThemeCard {
+                                        width: 160px;
+                                        label: @tr("Personalizado");
+                                        base: Orbit.custom-background;
+                                        tint: Orbit.custom-tint;
+                                        index: 4;
+                                    }
+                                    if Orbit.theme-index != 4: VerticalLayout {
+                                        alignment: center;
+                                        horizontal-stretch: 1;
+                                        Button {
+                                            text: @tr("Personalizar tema atual");
+                                            kind: ButtonKind.secondary;
+                                            icon: Icons.sliders;
+                                            clicked => { Orbit.customize-current-theme(); }
+                                        }
+                                    }
+                                    if Orbit.theme-index == 4: Rectangle { horizontal-stretch: 1; }
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-2;
+                                    Button { text: @tr("Copiar tema"); kind: ButtonKind.secondary; clicked => { Orbit.copy-theme(); } }
+                                    Button { text: @tr("Colar tema"); kind: ButtonKind.secondary; clicked => { Orbit.paste-theme(); } }
+                                }
+                                if Orbit.theme-index == 4: Field {
+                                    label: @tr("Base do tema");
+                                    Segmented {
+                                        options: [@tr("Escura"), @tr("Clara")];
+                                        selected: Orbit.custom-light ? 1 : 0;
+                                        changed(i) => { Orbit.set-custom-light(i == 1); }
+                                    }
+                                }
+                                if Orbit.theme-index == 4: Field {
+                                    width: root.settings-width;
+                                    label: @tr("Cores por elemento");
+                                    helper: @tr("Selecione um elemento, ajuste os canais RGB ou o código hexadecimal e aplique. As cores automáticas acompanham a base e o destaque.");
+                                    if Orbit.custom-colors.length > 0: CustomPaletteEditor { width: root.settings-width; }
+                                    ThemePreview { width: root.settings-width; }
+                                    Button {
+                                        text: @tr("Restaurar todas as cores");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.reset-custom-theme(); }
+                                    }
+                                }
+                                if Orbit.system-contrast: Notice {
+                                    text: @tr("O alto contraste do Windows está ativo. As cores personalizadas serão usadas quando ele for desligado.");
+                                }
+                                if Orbit.theme-index != 4 && Orbit.appearance-error != "": Notice { kind: NoticeKind.error; text: Orbit.appearance-error; }
+                                if Orbit.appearance-error == "" && Orbit.appearance-status != "": Notice { text: Orbit.appearance-status; }
+                                Field {
+                                    label: @tr("Temas escuros");
+                                    ThemeGrid {
+                                        items: [
+                                            { label: @tr("Escuro"), base: #17181b, tint: #3b78e0, index: 0 },
+                                            { label: @tr("Azul"), base: #121b2a, tint: #3d8bfd, index: 2 },
+                                            { label: @tr("Vermelho"), base: #1b1517, tint: #e04a4a, index: 3 },
+                                            { label: @tr("Distrito Neon"), base: #181923, tint: #f5df39, index: 6 },
+                                            { label: @tr("Floresta"), base: #15221d, tint: #70d6a3, index: 7 },
+                                            { label: @tr("Grafite"), base: #1a1a1a, tint: #b7b7bf, index: 8 }
+                                        ];
+                                    }
+                                }
+                                Field {
+                                    label: @tr("Temas claros");
+                                    ThemeGrid {
+                                        items: [
+                                            { label: @tr("Rosa e branco"), base: #ffffff, tint: #e0679a, index: 1 },
+                                            { label: @tr("Ártico"), base: #eff4f7, tint: #1e749b, index: 9 }
+                                        ];
+                                    }
+                                }
+                                Field {
+                                    label: @tr("Acessibilidade");
+                                    ThemeCard { label: @tr("Alto contraste"); base: #000000; tint: #ffd600; index: 5; }
+                                    InlineField {
+                                        label: @tr("Seguir o alto contraste do Windows");
+                                        helper: Orbit.system-contrast
+                                            ? @tr("O alto contraste do Windows está ligado: o Orbit usa o tema Alto contraste enquanto ele estiver ativo.")
+                                            : @tr("Quando o alto contraste do Windows (Configurações › Acessibilidade) for ligado, o Orbit muda junto.");
+                                        Toggle {
+                                            checked: Orbit.follow-contrast;
+                                            toggled(on) => { Orbit.set-follow-contrast(on); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if Orbit.settings-page == 5 && root.appearance-tab == 2: Section {
+                                width: root.settings-width;
+                                title: @tr("LAYOUT DA SALA");
+                                first: true;
+                                Field {
+                                    width: root.settings-width;
+                                    label: @tr("Lado do painel da sala");
+                                    helper: @tr("A posição é salva só neste computador.");
+                                    HorizontalLayout {
+                                        spacing: Theme.space-3;
+                                        RoomSideCard { left: true; preview-height: root.room-preview-height; }
+                                        RoomSideCard { left: false; preview-height: root.room-preview-height; }
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Nomes sobre as telas");
+                                    helper: @tr("Desligado, o nome aparece só ao passar o mouse.");
+                                    Toggle {
+                                        checked: Orbit.ui-tile-names;
+                                        toggled(on) => { Orbit.set-ui-tile-names(on); }
+                                    }
+                                }
+                            }
+
+                            if Orbit.settings-page == 5 && root.appearance-tab == 1: Section {
+                                title: @tr("ESTILO DOS BOTÕES");
+                                first: true;
+                                Field {
+                                    label: @tr("Formato dos botões");
+                                    helper: @tr("O modo Do tema usa cantos chanfrados no Distrito Neon. Os outros formatos podem ser usados em qualquer tema.");
+                                    style-grid := Rectangle {
+                                        property <int> cols: max(1, min(5, floor((self.width + 8px) / 114px)));
+                                        property <length> cell-width: max(1px, (self.width - (self.cols - 1) * 8px) / self.cols);
+                                        height: ceil(5 / self.cols) * 74px - 8px;
+                                        horizontal-stretch: 1;
+                                        for option-name[i] in [@tr("Do tema"), @tr("Retos"), @tr("Suaves"), @tr("Cápsula"), @tr("Chanfrados")]: StyleCard {
+                                            index: i; label: option-name;
+                                            x: mod(i, style-grid.cols) * (style-grid.cell-width + 8px);
+                                            y: floor(i / style-grid.cols) * 74px;
+                                            width: style-grid.cell-width;
+                                        }
+                                    }
+                                }
+                                Field {
+                                    label: @tr("Prévia");
+                                    HorizontalLayout {
+                                        spacing: Theme.space-3;
+                                        ButtonSurface {
+                                            height: 36px; horizontal-stretch: 1; fill-color: Theme.accent;
+                                            Text { text: @tr("Botão principal"); color: Theme.on-accent; horizontal-alignment: center; vertical-alignment: center; }
+                                        }
+                                        ButtonSurface {
+                                            height: 36px; horizontal-stretch: 1; outlined: true; fill-color: Theme.secondary; outline-color: Theme.secondary-border;
+                                            Text { text: @tr("Botão secundário"); color: Theme.secondary-text; horizontal-alignment: center; vertical-alignment: center; }
+                                        }
+                                        ButtonSurface {
+                                            height: 36px; horizontal-stretch: 1; fill-color: #d93a32;
+                                            Text { text: @tr("Parar de compartilhar"); color: #ffffff; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if Orbit.settings-page == 5 && root.appearance-tab == 3: Section {
+                                title: @tr("INTERFACE");
+                                first: true;
+                                Field {
+                                    label: @tr("Idioma");
+                                    helper: @tr("Automático segue o idioma do Windows.");
+                                    Segmented {
+                                        options: [@tr("Automático"), "Português", "English"];
+                                        selected: Orbit.ui-language;
+                                        changed(i) => { Orbit.set-ui-language(i); }
+                                    }
+                                }
+                                Field {
+                                    label: @tr("Tamanho");
+                                    helper: @tr("Escala de textos e controles, além da escala do Windows.");
+                                    Segmented {
+                                        options: ["90%", "100%", "110%", "125%"];
+                                        selected: Orbit.ui-zoom;
+                                        changed(i) => { Orbit.set-ui-zoom(i); }
+                                    }
+                                }
+                                Field {
+                                    label: @tr("Cantos dos painéis");
+                                    Segmented {
+                                        options: [@tr("Retos"), @tr("Suaves"), @tr("Arredondados")];
+                                        selected: Orbit.ui-corners;
+                                        changed(i) => { Orbit.set-ui-corners(i); }
+                                    }
+                                }
+                                Field {
+                                    label: @tr("Fonte");
+                                    Segmented {
+                                        options: ["Segoe UI", "Bahnschrift", "Trebuchet"];
+                                        selected: Orbit.ui-font;
+                                        changed(i) => { Orbit.set-ui-font(i); }
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Animações");
+                                    helper: @tr("Logo girando e transições suaves. Desligue para uma interface mais quieta.");
+                                    Toggle {
+                                        checked: Orbit.ui-motion;
+                                        toggled(on) => { Orbit.set-ui-motion(on); }
+                                    }
+                                }
+                                if Orbit.ui-motion: InlineField {
+                                    label: @tr("Animar logo na tela inicial");
+                                    helper: @tr("Desligado, a tela inicial permanece estática e não precisa redesenhar continuamente.");
+                                    Toggle {
+                                        checked: Orbit.ui-home-logo-motion;
+                                        toggled(on) => { Orbit.set-ui-home-logo-motion(on); }
+                                    }
+                                }
+                                if Orbit.ui-motion: Field {
+                                    label: @tr("Velocidade da órbita");
+                                    Segmented {
+                                        options: [@tr("Lenta"), @tr("Normal"), @tr("Rápida")];
+                                        selected: Orbit.ui-logo-speed;
+                                        changed(i) => { Orbit.set-ui-logo-speed(i); }
+                                    }
+                                }
+                                if Orbit.ui-motion: InlineField {
+                                    label: @tr("Inverter direção da órbita");
+                                    Toggle { checked: Orbit.ui-logo-reverse; toggled(on) => { Orbit.set-ui-logo-reverse(on); } }
+                                }
+                                InlineField {
+                                    label: @tr("Sons da sala");
+                                    helper: @tr("Quando alguém entra, sai ou começa a compartilhar. Só você ouve.");
+                                    Toggle {
+                                        checked: Orbit.ui-sounds;
+                                        toggled(on) => { Orbit.set-ui-sounds(on); }
+                                    }
+                                }
+                                if Orbit.ui-sounds: Field {
+                                    label: @tr("Volume dos sons");
+                                    Segmented {
+                                        options: [@tr("Baixo"), @tr("Médio"), @tr("Alto")];
+                                        selected: Orbit.ui-sound-level;
+                                        changed(i) => { Orbit.set-ui-sound-level(i); }
+                                    }
+                                }
+                                if Orbit.ui-sounds: Field {
+                                    label: @tr("Sons por evento");
+                                    for kind[i] in [@tr("Entrada"), @tr("Saída"), @tr("Início da transmissão")]: InlineField {
+                                        label: kind;
+                                        HorizontalLayout {
+                                            spacing: Theme.space-2;
+                                            IconButton { icon: Icons.volume; tooltip: @tr("Ouvir som"); clicked => { Orbit.preview-event-sound(i); } }
+                                            Toggle {
+                                                checked: i == 0 ? Orbit.ui-sound-join : i == 1 ? Orbit.ui-sound-leave : Orbit.ui-sound-share;
+                                                toggled(on) => { Orbit.set-ui-event-sound(i, on); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                            }
+
+                            if Orbit.settings-page == 6: Section {
+                                title: @tr("ATALHOS");
+                                first: true;
+                                capture := FocusScope {
+                                    height: 0px;
+                                    key-pressed(event) => {
+                                        if (Orbit.capturing-shortcut < 0) { return reject; }
+                                        if (event.text == Key.Escape) {
+                                            Orbit.capturing-shortcut = -1;
+                                            return accept;
+                                        }
+                                        // Modifiers alone wait for the actual key.
+                                        if (event.text == Key.Control || event.text == Key.Alt || event.text == Key.Shift
+                                            || event.text == Key.Meta || event.text == Key.AltGr) {
+                                            return accept;
+                                        }
+                                        Orbit.shortcut-captured(Orbit.capturing-shortcut, event.text,
+                                            event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                        return accept;
+                                    }
+                                }
+                                for row[i] in Orbit.shortcut-rows: InlineField {
+                                    label: row.label;
+                                    helper: i >= 9 ? @tr("Somente durante um convite pendente. Use F1 a F12 ou Ctrl/Alt + tecla.") : row.global ? @tr("Funciona com o Orbit minimizado ou na bandeja. Use Ctrl e/ou Alt + tecla.") : "";
+                                    KeyButton {
+                                        text: Orbit.capturing-shortcut == i ? @tr("Pressione…") : row.key;
+                                        active: Orbit.capturing-shortcut == i;
+                                        clicked => {
+                                            Orbit.capturing-shortcut = i;
+                                            capture.focus();
+                                        }
+                                    }
+                                }
+                                if Orbit.shortcut-error != "": Notice {
+                                    kind: NoticeKind.error;
+                                    text: Orbit.shortcut-error;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    Button {
+                                        text: @tr("Restaurar padrões");
+                                        kind: ButtonKind.secondary;
+                                        clicked => { Orbit.reset-shortcuts(); }
+                                    }
+                                }
+                                Notice { text: @tr("Clique numa tecla e pressione a nova. Esc cancela. Os atalhos são salvos na hora. Na sala, as setas ajustam o volume e 1 a 9 destacam a tela correspondente."); }
+                            }
+
+                            if Orbit.settings-page == 7: Section {
+                                title: @tr("APLICATIVO");
+                                first: true;
+                                InlineField {
+                                    label: @tr("Fechar minimiza para a bandeja");
+                                    helper: @tr("Durante uma sala, fechar a janela mantém o Orbit rodando no ícone perto do relógio.");
+                                    Toggle { checked <=> Orbit.set-close-to-tray; }
+                                }
+                                InlineField {
+                                    label: @tr("Não perguntar ao sair da sala");
+                                    helper: @tr("Quando você não é o host, sai imediatamente sem confirmar. Desativado por padrão.");
+                                    Toggle { checked <=> Orbit.set-skip-leave-confirmation; }
+                                }
+                                InlineField {
+                                    label: @tr("Avisos do Windows");
+                                    helper: @tr("Com o Orbit atrás de outra janela ou na bandeja, avisa quando alguém pede para entrar. O botão na barra de tarefas pisca de qualquer jeito.");
+                                    Toggle { checked <=> Orbit.set-notifications; }
+                                }
+                                InlineField {
+                                    label: @tr("Abrir junto com o Orbit");
+                                    helper: Orbit.startup-program != ""
+                                        ? @tr("{} abre com o Orbit (se ainda não estiver aberto).", Orbit.startup-program)
+                                        : @tr("Ex.: o Radmin VPN ou outro programa de rede privada.");
+                                    HorizontalLayout {
+                                        spacing: Theme.space-2;
+                                        Button {
+                                            text: Orbit.startup-program != "" ? @tr("Trocar…") : @tr("Escolher…");
+                                            kind: ButtonKind.secondary;
+                                            clicked => { Orbit.startup-pick(); }
+                                        }
+                                        if Orbit.startup-program != "": Button {
+                                            text: @tr("Remover");
+                                            kind: ButtonKind.ghost;
+                                            clicked => { Orbit.startup-clear(); }
+                                        }
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Iniciar com o Windows");
+                                    helper: @tr("Abre na bandeja ao ligar o PC, pronto para entrar ou criar uma sala.");
+                                    Toggle {
+                                        checked: Orbit.start-with-windows;
+                                        toggled(on) => { Orbit.set-start-with-windows(on); }
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Procurar atualizações ao abrir");
+                                    helper: @tr("Só ao abrir o Orbit, ele pergunta ao GitHub se há versão nova. É a única conexão fora das salas, e cada atualização é verificada pela assinatura antes de instalar.");
+                                    Toggle {
+                                        checked: Orbit.check-updates;
+                                        toggled(on) => { Orbit.set-check-updates(on); }
+                                    }
+                                }
+                                InlineField {
+                                    label: @tr("Pré-visualização para o anfitrião");
+                                    helper: @tr("Mostra o que está sendo transmitido, no tamanho da área de vídeo. Desative para economizar recursos.");
+                                    Toggle { checked <=> Orbit.set-preview; }
+                                }
+                                InlineField {
+                                    label: @tr("Versão");
+                                    ReadOnlyValue { text: Orbit.version; }
+                                }
+                                Field {
+                                    label: @tr("Arquivo de configuração");
+                                    Text {
+                                        text: Orbit.config-path;
+                                        color: Theme.text-muted;
+                                        font-size: Theme.text-s;
+                                        font-family: "Cascadia Mono";
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            if Orbit.settings-page == 10: ConnectContactsSettings { }
+                            if Orbit.settings-page == 11: ConnectIdSettings { }
+                            if Orbit.settings-page == 9: Section {
+                                title: @tr("SOBRE O ORBIT");
+                                first: true;
+                                AboutText {
+                                    text: @tr("O Orbit serve para uma coisa só: assistir à tela de um amigo, com o som dela, como se estivessem lado a lado. A conexão é direta entre os computadores da sala (P2P), sem conta, sem servidor e sem intermediários.");
+                                }
+                                AboutText {
+                                    title: @tr("O que ele faz");
+                                    text: @tr("• Compartilha uma tela, janela ou jogo, com o som de um aplicativo escolhido ou do sistema.\n• Deixa assistir várias telas ao mesmo tempo, cada uma com seu volume.\n• Ajusta a qualidade sozinho conforme a rede de cada pessoa.");
+                                }
+                                AboutText {
+                                    title: @tr("O que ele nunca faz");
+                                    text: @tr("• Não tem chat de voz: nunca usa nem pede acesso ao microfone.\n• Só transmite o som da fonte que você escolheu. Se não der para isolá-la, ele avisa em vez de capturar mais.\n• Não envia dados de uso (telemetria) e não guarda nada fora do seu PC. A única conexão fora das salas é, ao abrir, perguntar ao GitHub se há versão nova (dá para desligar em Configurações › Aplicativo).\n• Não permite controle remoto: quem assiste só vê e ouve.");
+                                }
+                                AboutText {
+                                    title: @tr("Segurança");
+                                    text: @tr("Tudo é criptografado de ponta a ponta com TLS 1.3 (QUIC). O convite carrega a identidade do anfitrião, então ninguém consegue se passar pela sala. Só entra quem tem o convite, e o anfitrião pode remover qualquer pessoa. Compartilhe convites apenas com quem você conhece.");
+                                }
+                                AboutText {
+                                    title: @tr("Uso responsável");
+                                    text: @tr("Compartilhe só o que você tem direito de mostrar. Conteúdo protegido (DRM) não é burlado: o Orbit apenas avisa quando um app bloqueia a captura.");
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-4;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: Theme.space-3;
+                                        AboutText {
+                                            title: @tr("Feito com");
+                                            text: @tr("Rust • interface com Slint (slint.dev) • rede QUIC (quinn) e TLS (rustls) • áudio Opus.");
+                                        }
+                                        AboutText {
+                                            title: @tr("Versão");
+                                            text: Orbit.version;
+                                        }
+                                        AboutText {
+                                            title: @tr("Créditos de áudio");
+                                            text: @tr("Os efeitos sonoros do Orbit foram criados com Bfxr.");
+                                        }
+                                        Button {
+                                            text: "bfxr.net";
+                                            kind: ButtonKind.ghost;
+                                            clicked => { Orbit.open-bfxr(); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        AboutSlint { width: 150px; }
+                                    }
                                 }
                             }
                         }
@@ -902,33 +1179,40 @@ export component SettingsScreen inherits Rectangle {
             }
         }
 
-        // Save bar (nothing to save in Sobre)
-        if Orbit.settings-page != 9 && Orbit.settings-page != 10 && Orbit.settings-page != 11: Rectangle {
-            height: 64px;
-            Rectangle {
-                y: 0;
-                height: 1px;
-                background: Theme.border;
-            }
+        // Pending staged changes stay visible across every category.
+        if Orbit.settings-dirty || Orbit.settings-error != "" || Orbit.settings-status != "": Rectangle {
+            height: 56px;
+            background: Theme.surface;
+            Rectangle { y: 0; height: 1px; background: Theme.border; }
             HorizontalLayout {
                 alignment: center;
                 HorizontalLayout {
-                    width: min(860px, root.width - 2 * Theme.space-6);
+                    width: root.body-width;
                     spacing: Theme.space-3;
-                    padding-top: (64px - Theme.control-height) / 2;
-                    padding-bottom: (64px - Theme.control-height) / 2;
+                    padding-top: (56px - Theme.control-height) / 2;
+                    padding-bottom: (56px - Theme.control-height) / 2;
                     Text {
-                        text: Orbit.settings-error != "" ? Orbit.settings-error : Orbit.settings-status;
-                        color: Orbit.settings-error != "" ? Theme.danger : Theme.text-faint;
+                        text: Orbit.settings-error != "" ? Orbit.settings-error : Orbit.settings-dirty ? @tr("Alterações não salvas") : Orbit.settings-status;
+                        color: Orbit.settings-error != "" ? Theme.danger : Theme.text-muted;
                         font-size: Theme.text-s;
                         vertical-alignment: center;
                         overflow: elide;
                         horizontal-stretch: 1;
                     }
-                    Button {
+                    if Orbit.settings-dirty: Button {
+                        text: @tr("Descartar");
+                        kind: ButtonKind.secondary;
+                        clicked => { Orbit.reset-settings-draft(); }
+                    }
+                    if Orbit.settings-dirty: Button {
                         text: @tr("Salvar");
                         kind: ButtonKind.primary;
                         clicked => { Orbit.save-settings(); }
+                    }
+                    if !Orbit.settings-dirty: IconButton {
+                        icon: Icons.close;
+                        tooltip: @tr("Dispensar");
+                        clicked => { Orbit.clear-settings-message(); }
                     }
                 }
             }

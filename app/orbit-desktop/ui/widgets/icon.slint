@@ -125,14 +125,14 @@ export component OrbitLogo inherits Rectangle {
         height: self.width;
         border-radius: self.width / 2;
         border-width: max(1.5px, root.size * 0.018);
-        border-color: Theme.border-strong;
+        border-color: Theme.logo-ring;
     }
     // Planet.
     Rectangle {
         width: root.size * 0.34;
         height: self.width;
         border-radius: self.width / 2;
-        background: @linear-gradient(135deg, Theme.accent-hover 0%, Theme.accent-pressed 100%);
+        background: @linear-gradient(135deg, Theme.logo-core-start 0%, Theme.logo-core-end 100%);
         drop-shadow-blur: root.size * 0.12;
         drop-shadow-color: Theme.selection;
     }
@@ -148,7 +148,7 @@ export component OrbitLogo inherits Rectangle {
             width: root.moon;
             height: self.width;
             border-radius: self.width / 2;
-            background: Theme.accent;
+            background: Theme.logo-satellite;
         }
     }
 }

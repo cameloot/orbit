@@ -146,7 +146,8 @@ struct Probe {
 
 pub struct DevMode {
     _timer: slint::Timer,
-    writer: mpsc::Sender<String>,
+    writer: mpsc::SyncSender<String>,
+    sample_count: u64,
     probe: Arc<Probe>,
     history: VecDeque<Sample>,
     /// Last CPU time reading: when, and process CPU time in 100 ns units.
@@ -184,7 +185,7 @@ pub fn apply(app: &mut App) {
 fn start(app: &App) -> Option<DevMode> {
     let dir = app.config_dir()?.join("diagnostics");
     std::fs::create_dir_all(&dir).ok()?;
-    let (writer, rx) = mpsc::channel();
+    let (writer, rx) = mpsc::sync_channel(120);
     let port = app.config.network.port;
     let out = dir.clone();
     std::thread::Builder::new().name("orbit-devmode".into()).spawn(move || write_loop(&out, &rx, port)).ok()?;
@@ -199,6 +200,7 @@ fn start(app: &App) -> Option<DevMode> {
     Some(DevMode {
         _timer: timer,
         writer,
+        sample_count: 0,
         probe,
         history: VecDeque::with_capacity(HISTORY),
         cpu: process_cpu().map(|c| (Instant::now(), c)),
@@ -235,8 +237,10 @@ fn sample(app: &mut App) {
         dev.history.pop_front();
     }
     dev.history.push_back(s);
-    let _ = dev.writer.send(s.csv());
-    if dev.history.len() % 12 == 0 {
+    // A slow or full disk must not block the UI or accumulate samples forever.
+    let _ = dev.writer.try_send(s.csv());
+    dev.sample_count = dev.sample_count.wrapping_add(1);
+    if dev.sample_count.is_multiple_of(12) {
         tracing::info!(
             private_mb = s.private_mb as u32,
             gpu_mb = s.gpu_mb as u32,

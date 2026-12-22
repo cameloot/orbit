@@ -4,20 +4,60 @@ import { Icon, Icons } from "icon.slint";
 // `stop`: solid red, always (ending your own share must be unmistakable).
 export enum ButtonKind { primary, secondary, ghost, danger, stop }
 
+component ChamferShape inherits Path {
+    in property <color> fill-color;
+    in property <color> outline-color;
+    in property <bool> outlined;
+    property <float> w: max(1, self.width / 1px);
+    property <float> h: max(1, self.height / 1px);
+    property <float> cut: min(10, min(self.w, self.h) / 3);
+    viewbox-width: self.w;
+    viewbox-height: self.h;
+    fill: root.fill-color;
+    stroke: root.outlined ? root.outline-color : transparent;
+    stroke-width: root.outlined ? 1px : 0px;
+    MoveTo { x: 0.5; y: 0.5; }
+    LineTo { x: root.w - root.cut; y: 0.5; }
+    LineTo { x: root.w - 0.5; y: root.cut; }
+    LineTo { x: root.w - 0.5; y: root.h - 0.5; }
+    LineTo { x: root.cut; y: root.h - 0.5; }
+    LineTo { x: 0.5; y: root.h - root.cut; }
+    Close { }
+}
+
+// Native Slint shapes, not raster masks or animated shaders. Only the
+// chamfered style instantiates a path; all others are ordinary rectangles.
+export component ButtonSurface inherits Rectangle {
+    in property <int> shape: Theme.button-style;
+    in property <color> fill-color: Theme.surface-raised;
+    in property <color> outline-color: Theme.border;
+    in property <bool> outlined;
+    border-radius: shape == 1 ? 0px : shape == 2 ? 6px : shape == 3 ? self.height / 2 : Theme.radius-m;
+    background: shape == 4 ? transparent : fill-color;
+    border-width: shape != 4 && outlined ? 1px : 0px;
+    border-color: outline-color;
+
+    if root.shape == 4: ChamferShape {
+        width: parent.width;
+        height: parent.height;
+        fill-color: root.fill-color;
+        outlined: root.outlined;
+        outline-color: root.outline-color;
+    }
+}
+
 export component Button inherits Rectangle {
     in property <string> text;
     in property <string> icon;
     in property <ButtonKind> kind: ButtonKind.secondary;
     in property <bool> enabled: true;
+    in property <int> shape: Theme.button-style;
     callback clicked;
 
     min-width: content.preferred-width + 2 * Theme.space-4;
     height: Theme.control-height;
-    border-radius: Theme.radius-m;
-    border-width: kind == ButtonKind.secondary ? 1px : 0px;
-    border-color: touch.has-hover && enabled ? Theme.border-strong : Theme.border;
     opacity: enabled ? 1.0 : 0.45;
-    background: {
+    property <color> button-fill: {
         if (kind == ButtonKind.primary) {
             return !enabled ? Theme.accent : touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hover : Theme.accent;
         }
@@ -30,13 +70,19 @@ export component Button inherits Rectangle {
         if (kind == ButtonKind.ghost) {
             return !enabled ? transparent : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : transparent;
         }
-        return !enabled ? Theme.surface-raised : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : Theme.surface-raised;
+        return !enabled ? Theme.secondary : touch.pressed ? Theme.secondary-pressed : touch.has-hover ? Theme.secondary-hover : Theme.secondary;
     }
-    animate background { duration: Theme.quick; }
+    animate button-fill { duration: Theme.quick; }
+    ButtonSurface {
+        shape: root.shape;
+        fill-color: root.button-fill;
+        outlined: root.kind == ButtonKind.secondary;
+        outline-color: touch.has-hover && root.enabled ? Theme.secondary-border-hover : Theme.secondary-border;
+    }
     accessible-role: button;
     accessible-label: text;
 
-    property <color> fg: kind == ButtonKind.primary ? Theme.on-accent : kind == ButtonKind.stop ? #ffffff : kind == ButtonKind.danger ? Theme.danger : Theme.text;
+    property <color> fg: kind == ButtonKind.primary ? Theme.on-accent : kind == ButtonKind.stop ? #ffffff : kind == ButtonKind.danger ? Theme.danger : kind == ButtonKind.secondary ? Theme.secondary-text : Theme.text;
 
     content := HorizontalLayout {
         alignment: center;
@@ -69,7 +115,7 @@ export component IconButton inherits Rectangle {
     in property <string> icon;
     in property <string> tooltip;
     in property <bool> enabled: true;
-    in property <color> icon-color: Theme.text-muted;
+    in property <color> icon-color: Theme.icon-tint;
     // Solid red with a white icon (stop sharing).
     in property <bool> alert;
     in property <length> size: 32px;
@@ -81,17 +127,19 @@ export component IconButton inherits Rectangle {
 
     width: size;
     height: size;
-    border-radius: Theme.radius-m;
     opacity: enabled ? 1.0 : 0.4;
-    background: root.alert ? (touch.pressed ? #ad2b25 : touch.has-hover ? #c5322b : #d93a32)
+    property <color> button-fill: root.alert ? (touch.pressed ? #ad2b25 : touch.has-hover ? #c5322b : #d93a32)
         : !enabled ? transparent : touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : transparent;
-    animate background { duration: Theme.quick; }
+    animate button-fill { duration: Theme.quick; }
+    if root.alert || root.button-fill != transparent: ButtonSurface {
+        fill-color: root.button-fill;
+    }
     accessible-role: button;
     accessible-label: tooltip;
 
     Icon {
         source: root.icon;
-        color: root.alert ? #ffffff : touch.has-hover && root.enabled ? Theme.text : root.icon-color;
+        color: root.alert ? #ffffff : touch.has-hover && root.enabled ? Theme.icon-hover : root.icon-color;
         size: root.icon-size;
     }
 
@@ -116,9 +164,9 @@ export component TextField inherits Rectangle {
     forward-focus: input;
     height: Theme.control-height;
     border-radius: Theme.radius-m;
-    background: Theme.surface;
+    background: Theme.field-bg;
     border-width: 1px;
-    border-color: invalid ? Theme.danger : input.has-focus ? Theme.focus : touch.has-hover ? Theme.border-strong : Theme.border;
+    border-color: invalid ? Theme.danger : input.has-focus ? Theme.focus : touch.has-hover ? Theme.border-strong : Theme.field-border;
     animate border-color { duration: Theme.quick; }
     opacity: enabled ? 1.0 : 0.5;
 
@@ -148,9 +196,9 @@ export component TextField inherits Rectangle {
                 enabled: root.enabled;
                 single-line: true;
                 input-type: root.input-type;
-                color: Theme.text;
+                color: Theme.field-text;
                 selection-background-color: Theme.selection;
-                selection-foreground-color: Theme.text;
+                selection-foreground-color: Theme.field-text;
                 font-size: Theme.text-m;
                 font-family: root.monospace ? "Cascadia Mono" : "";
                 vertical-alignment: center;

@@ -2,7 +2,7 @@
 //! to, optionally shares its own screen (uploaded once to the host), and
 //! survives network interruptions by resuming its identity.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use orbit_network::{
 };
 use orbit_security::{AUTH_TAG_LEN, CertPin, EXPORTER_LABEL, Invite, auth_tag};
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
@@ -33,7 +33,6 @@ const WELCOME_TIMEOUT: Duration = Duration::from_secs(6);
 const APPROVAL_WAIT: Duration = Duration::from_secs(100);
 /// Delay between trying one invite address and the next.
 const ADDRESS_STAGGER: Duration = Duration::from_millis(300);
-const REORDER_TICK: Duration = Duration::from_millis(20);
 /// Frames queued between the presenter's encoder and its upload task.
 const UPLOAD_QUEUE: usize = 8;
 
@@ -314,6 +313,7 @@ pub struct ViewerSession {
     tx: mpsc::UnboundedSender<Command>,
     uplink: Uplink,
     _task: JoinHandle<()>,
+    closing: Arc<Notify>,
 }
 
 impl ViewerSession {
@@ -341,8 +341,9 @@ impl ViewerSession {
                 cmd: tx.clone(),
             }),
         };
-        let task = rt.spawn(run(settings, router, uplink.clone(), on_event, rx));
-        Self { tx, uplink, _task: task }
+        let closing = Arc::new(Notify::new());
+        let task = rt.spawn(run(settings, router, uplink.clone(), on_event, rx, closing.clone()));
+        Self { tx, uplink, _task: task, closing }
     }
 
     pub fn commands(&self) -> ViewerCommandHandle {
@@ -363,6 +364,7 @@ impl ViewerSession {
 
     /// Leaves gracefully; the session ends with [`EndReason::Left`].
     pub fn leave(&self) {
+        self.closing.notify_one();
         let _ = self.tx.send(Command::Leave);
     }
 
@@ -374,8 +376,9 @@ impl ViewerSession {
 
 impl Drop for ViewerSession {
     fn drop(&mut self) {
-        // The task finishes by itself after sending its close frame.
-        let _ = self.tx.send(Command::Leave);
+        // Also cancels a pending handshake or approval, before the normal
+        // room command loop exists.
+        self.leave();
     }
 }
 
@@ -385,6 +388,7 @@ async fn run(
     uplink: Uplink,
     on_event: EventSink<ViewerEvent>,
     mut commands: mpsc::UnboundedReceiver<Command>,
+    closing: Arc<Notify>,
 ) {
     let mut subs: Vec<Subscription> = Vec::new();
     let mut token: Option<[u8; 16]> = None;
@@ -393,8 +397,18 @@ async fn run(
     let mut preferred = None;
     let reason = loop {
         on_event(ViewerEvent::Connecting { attempt });
-        let outcome =
-            session(&settings, &router, &uplink, &on_event, &mut commands, &mut token, &mut subs, &mut preferred).await;
+        let outcome = session(
+            &settings,
+            &router,
+            &uplink,
+            &on_event,
+            &mut commands,
+            &mut token,
+            &mut subs,
+            &mut preferred,
+            &closing,
+        )
+        .await;
         let timed_out = matches!(outcome, Outcome::TimedOut);
         let outcome = if timed_out { Outcome::Retry { connected: false } } else { outcome };
         match outcome {
@@ -455,6 +469,7 @@ async fn session(
     token: &mut Option<[u8; 16]>,
     subs: &mut Vec<Subscription>,
     preferred: &mut Option<std::net::SocketAddr>,
+    closing: &Notify,
 ) -> Outcome {
     let inv = &settings.invite;
     let tuning = TransportTuning { idle_timeout: settings.idle_timeout };
@@ -478,7 +493,12 @@ async fn session(
     if let Some(i) = addrs.iter().position(|a| Some(*a) == *preferred) {
         addrs[..=i].rotate_right(1);
     }
-    let (endpoint, conn) = match connect_any(&addrs, inv.pin, tuning, settings.connect_timeout).await {
+    let connected = tokio::select! {
+        biased;
+        () = closing.notified() => return Outcome::Ended(EndReason::Left),
+        result = connect_any(&addrs, inv.pin, tuning, settings.connect_timeout) => result,
+    };
+    let (endpoint, conn) = match connected {
         Ok(c) => c,
         Err(None) => return Outcome::Ended(EndReason::Unreachable),
         Err(Some(quinn::ConnectionError::TimedOut)) => return Outcome::TimedOut,
@@ -498,7 +518,15 @@ async fn session(
     };
     tracing::info!(via, rtt_ms = conn.rtt().as_millis() as u64, "connected to the host");
 
-    let Ok((mut send, mut recv)) = conn.open_bi().await else {
+    let opened = tokio::select! {
+        biased;
+        () = closing.notified() => {
+            endpoint.close(CloseCode::Normal.varint(), b"join cancelled");
+            return Outcome::Ended(EndReason::Left);
+        }
+        result = conn.open_bi() => result,
+    };
+    let Ok((mut send, mut recv)) = opened else {
         return Outcome::Retry { connected: false };
     };
     let mut exporter = [0u8; AUTH_TAG_LEN];
@@ -514,13 +542,29 @@ async fn session(
         resume: *token,
         codecs: settings.codecs,
     };
-    if write_message(&mut send, &hello).await.is_err() {
+    let sent = tokio::select! {
+        biased;
+        () = closing.notified() => {
+            endpoint.close(CloseCode::Normal.varint(), b"join cancelled");
+            return Outcome::Ended(EndReason::Left);
+        }
+        result = write_message(&mut send, &hello) => result,
+    };
+    if sent.is_err() {
         return Outcome::Retry { connected: false };
     }
     let resumed = token.is_some();
     let mut wait = WELCOME_TIMEOUT;
     let welcome = loop {
-        match timeout(wait, read_message::<HostMessage>(&mut recv)).await {
+        let reply = tokio::select! {
+            biased;
+            () = closing.notified() => {
+                endpoint.close(CloseCode::Normal.varint(), b"join cancelled");
+                return Outcome::Ended(EndReason::Left);
+            }
+            result = timeout(wait, read_message::<HostMessage>(&mut recv)) => result,
+        };
+        match reply {
             Ok(Ok(HostMessage::Waiting)) => {
                 on_event(ViewerEvent::Waiting);
                 wait = APPROVAL_WAIT;
@@ -547,7 +591,7 @@ async fn session(
 
     // --- Joined: run media and control until the connection ends. ---
     let (frames_tx, frames_rx) = mpsc::channel::<Incoming>(64);
-    let (kf_tx, mut kf_rx) = mpsc::unbounded_channel::<u32>();
+    let keyframes = Arc::new(KeyframeRequests::default());
     let epochs: Arc<Mutex<HashMap<u32, u32>>> = Arc::new(Mutex::new(HashMap::new()));
 
     // Upload path (used only while sharing).
@@ -563,7 +607,7 @@ async fn session(
 
     let tasks = [
         tokio::spawn(accept_video(conn.clone(), frames_tx)),
-        tokio::spawn(reorder_task(frames_rx, router.clone(), kf_tx.clone(), epochs.clone())),
+        tokio::spawn(reorder_task(frames_rx, router.clone(), keyframes.clone(), epochs.clone())),
         tokio::spawn(accept_audio(conn.clone(), router.clone(), epochs.clone())),
         tokio::spawn(stats_loop(conn.clone(), uplink.clone(), on_event.clone())),
         tokio::spawn(run_sender(
@@ -596,6 +640,11 @@ async fn session(
     if ok {
         loop {
             tokio::select! {
+                () = closing.notified() => {
+                    conn.close(CloseCode::Normal.varint(), b"bye");
+                    ended = Some(EndReason::Left);
+                    break;
+                }
                 r = &mut reader => {
                     if let Some(r) = r { ended = Some(r); }
                     break;
@@ -633,7 +682,7 @@ async fn session(
                     };
                     if write_message(&mut send, &msg).await.is_err() { break; }
                 }
-                Some(stream) = kf_rx.recv() => {
+                stream = keyframes.recv() => {
                     let msg = ClientMessage::RequestKeyframe { stream };
                     if write_message(&mut send, &msg).await.is_err() { break; }
                 }
@@ -789,25 +838,60 @@ async fn accept_video(conn: quinn::Connection, frames: mpsc::Sender<Incoming>) {
     .await;
 }
 
+/// One outstanding repair request per live screen, even when control writes
+/// stall. On the receiving side only one task waits on this notification.
+#[derive(Default)]
+struct KeyframeRequests {
+    pending: Mutex<BTreeSet<u32>>,
+    ready: Notify,
+}
+
+impl KeyframeRequests {
+    fn request(&self, stream: u32, epochs: &Mutex<HashMap<u32, u32>>) {
+        let live = lock(epochs);
+        if !live.contains_key(&stream) {
+            return;
+        }
+        let mut pending = lock(&self.pending);
+        pending.retain(|id| live.contains_key(id));
+        if pending.insert(stream) {
+            self.ready.notify_one();
+        }
+    }
+
+    async fn recv(&self) -> u32 {
+        loop {
+            let stream = { lock(&self.pending).pop_first() };
+            if let Some(stream) = stream {
+                return stream;
+            }
+            self.ready.notified().await;
+        }
+    }
+}
+
 /// Restores order per screen and hands frames to the router.
 async fn reorder_task(
     mut rx: mpsc::Receiver<Incoming>,
     router: Arc<MediaRouter>,
-    kf: mpsc::UnboundedSender<u32>,
+    kf: Arc<KeyframeRequests>,
     epochs: Arc<Mutex<HashMap<u32, u32>>>,
 ) {
     let mut order: HashMap<u32, Reorder> = HashMap::new();
     let mut steps = Vec::new();
-    let mut tick = tokio::time::interval(REORDER_TICK);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        let deadline = order.values().filter_map(Reorder::deadline).min();
         let mut touched: Option<u32> = None;
         tokio::select! {
             m = rx.recv() => {
                 let Some(m) = m else { return };
                 match m {
                     Incoming::Started { stream, epoch, seq } => {
-                        if lock(&epochs).get(&stream) == Some(&epoch) {
+                        let live = lock(&epochs);
+                        if live.get(&stream) == Some(&epoch) {
+                            if !order.contains_key(&stream) {
+                                order.retain(|id, _| live.contains_key(id));
+                            }
                             order.entry(stream).or_insert_with(Reorder::new).started(epoch, seq);
                         }
                         continue;
@@ -818,30 +902,45 @@ async fn reorder_task(
                     }
                     Incoming::Frame(stream, f) => {
                         // Frames of a screen that stopped (or restarted) are ignored.
-                        if lock(&epochs).get(&stream) != Some(&f.epoch) { continue; }
+                        let live = lock(&epochs);
+                        if live.get(&stream) != Some(&f.epoch) { continue; }
+                        if !order.contains_key(&stream) {
+                            order.retain(|id, _| live.contains_key(id));
+                        }
+                        drop(live);
                         order.entry(stream).or_insert_with(Reorder::new).push(f, Instant::now(), &mut steps);
                         touched = Some(stream);
                     }
                 }
             }
-            _ = tick.tick() => {
-                let live: Vec<u32> = lock(&epochs).keys().copied().collect();
-                order.retain(|s, _| live.contains(s));
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.unwrap_or_else(Instant::now))), if deadline.is_some() => {
+                {
+                    let live = lock(&epochs);
+                    order.retain(|s, r| live.get(s).is_some_and(|e| r.epoch().is_none_or(|old| old == *e)));
+                }
+                let now = Instant::now();
                 for (stream, r) in order.iter_mut() {
-                    r.tick(Instant::now(), &mut steps);
-                    deliver(&router, &kf, *stream, r, &mut steps);
+                    r.tick(now, &mut steps);
+                    deliver(&router, &kf, &epochs, *stream, r, &mut steps);
                 }
             }
         }
         if let Some(stream) = touched
             && let Some(r) = order.get_mut(&stream)
         {
-            deliver(&router, &kf, stream, r, &mut steps);
+            deliver(&router, &kf, &epochs, stream, r, &mut steps);
         }
     }
 }
 
-fn deliver(router: &MediaRouter, kf: &mpsc::UnboundedSender<u32>, stream: u32, r: &mut Reorder, steps: &mut Vec<Step>) {
+fn deliver(
+    router: &MediaRouter,
+    kf: &KeyframeRequests,
+    epochs: &Mutex<HashMap<u32, u32>>,
+    stream: u32,
+    r: &mut Reorder,
+    steps: &mut Vec<Step>,
+) {
     for s in steps.drain(..) {
         match s {
             Step::Deliver(f) => match router.video(stream, f) {
@@ -849,14 +948,14 @@ fn deliver(router: &MediaRouter, kf: &mpsc::UnboundedSender<u32>, stream: u32, r
                 Delivery::Full => {
                     // Decoder is behind: resync on a keyframe instead of queueing.
                     r.note_decoder_lost_sync();
-                    let _ = kf.send(stream);
+                    kf.request(stream, epochs);
                     // Frames later in this batch depend on the dropped frame.
                     // Dropping the Drain discards them; wait for a new keyframe.
                     break;
                 }
             },
             Step::NeedKeyframe => {
-                let _ = kf.send(stream);
+                kf.request(stream, epochs);
             }
         }
     }
@@ -990,4 +1089,27 @@ pub fn probe_room(rt: &Handle, invite: Invite, wait: Duration, done: impl FnOnce
         };
         done(ok);
     });
+}
+
+#[cfg(test)]
+mod keyframe_request_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn duplicate_repair_requests_are_coalesced() {
+        let requests = KeyframeRequests::default();
+        let epochs = Mutex::new(HashMap::from([(1, 1), (2, 1)]));
+        requests.request(1, &epochs);
+        requests.request(1, &epochs);
+        requests.request(2, &epochs);
+        assert_eq!(lock(&requests.pending).len(), 2);
+        assert_eq!(requests.recv().await, 1);
+        assert_eq!(requests.recv().await, 2);
+        assert!(lock(&requests.pending).is_empty());
+        requests.request(1, &epochs);
+        lock(&epochs).remove(&1);
+        requests.request(2, &epochs);
+        assert_eq!(requests.recv().await, 2);
+        assert!(lock(&requests.pending).is_empty());
+    }
 }

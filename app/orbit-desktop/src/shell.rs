@@ -236,20 +236,22 @@ pub fn set_hotkey(mods: u32, vk: u32) -> bool {
 
 /// Tray state: whether a room is open and whether the own screen is shared.
 pub fn update(in_room: bool, sharing: bool, tip: &str) {
-    let changed = IN_ROOM.swap(in_room, Ordering::Relaxed) != in_room
-        || SHARING.swap(sharing, Ordering::Relaxed) != sharing
-        || TIP
-            .lock()
-            .map(|mut t| {
-                if *t != tip {
-                    *t = tip.to_owned();
-                    true
-                } else {
-                    false
-                }
-            })
-            .unwrap_or(false);
-    if changed && let Some(h) = hwnd() {
+    let room_changed = IN_ROOM.swap(in_room, Ordering::Relaxed) != in_room;
+    let share_changed = SHARING.swap(sharing, Ordering::Relaxed) != sharing;
+    let tip_changed = TIP
+        .lock()
+        .map(|mut t| {
+            if *t != tip {
+                *t = tip.to_owned();
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(false);
+    if (room_changed || share_changed || tip_changed)
+        && let Some(h) = hwnd()
+    {
         // SAFETY: posting to a window owned by the shell thread.
         unsafe {
             let _ = PostMessageW(Some(h), WM_UPDATE, WPARAM(0), LPARAM(0));

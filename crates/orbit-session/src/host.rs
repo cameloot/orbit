@@ -52,7 +52,6 @@ const TILE_KBPS: u32 = 4000;
 /// Keyframe requests toward one presenter encode are spaced at least this far.
 const KEYFRAME_REQUEST_GAP: Duration = Duration::from_millis(250);
 const PRESENT_GAP: Duration = Duration::from_millis(800);
-const UPLOAD_REORDER_TICK: Duration = Duration::from_millis(20);
 /// Internet rooms: invites never last longer than this.
 const INTERNET_INVITE_MAX: Duration = Duration::from_secs(60 * 60);
 /// Internet rooms: connection attempts being worked on at once.
@@ -71,6 +70,8 @@ const POINT_INTERVAL: Duration = Duration::from_millis(800);
 pub enum HostError {
     #[error("could not create room credentials")]
     Credentials,
+    #[error("room is closed or not accepting invitations")]
+    NotAccepting,
     #[error(transparent)]
     Endpoint(#[from] orbit_network::EndpointError),
 }
@@ -293,8 +294,9 @@ struct Departed {
 }
 
 struct HostState {
-    /// Index = secret epoch. Only the last one admits new viewers.
-    secrets: Vec<RoomSecret>,
+    /// Stable secret epochs. Only the newest admits new viewers; retain older
+    /// keys only while an active or resumable participant needs them.
+    secrets: BTreeMap<usize, RoomSecret>,
     invite: String,
     invite_expires_unix: u64,
     next_id: u32,
@@ -331,7 +333,7 @@ struct Shared {
     /// Keyframe requests for the host's own encodes, by `Tier::index()`.
     keyframe_wanted: [AtomicBool; 2],
     on_event: EventSink<HostEvent>,
-    endpoint: quinn::Endpoint,
+    endpoint: Mutex<Option<quinn::Endpoint>>,
     /// Internet-facing endpoints (internet rooms only).
     public: Mutex<Vec<quinn::Endpoint>>,
     stop_router_renewal: Notify,
@@ -397,6 +399,19 @@ impl Shared {
 
     fn make_invite(&self, addrs: &[SocketAddr], secret: &RoomSecret) -> String {
         Invite { addrs: addrs.to_vec(), pin: self.identity.pin(), secret: secret.clone() }.encode()
+    }
+
+    /// All changes to the invite, key epoch, and expiry happen together
+    /// under the admission lock. No background task can publish a stale key.
+    fn rotate_invite(&self, st: &mut HostState, secret: RoomSecret) {
+        let epoch = st.secrets.last_key_value().map_or(0, |(&epoch, _)| epoch + 1);
+        let expires =
+            if st.invite_expires_unix == u64::MAX { u64::MAX } else { unix_now() + self.invite_lifetime().as_secs() };
+        st.invite = self.make_invite(&st.addrs, &secret);
+        st.invite_expires_unix = expires;
+        st.secrets.insert(epoch, secret);
+        prune_secrets(st);
+        (self.on_event)(HostEvent::InviteChanged { invite: st.invite.clone(), expires_unix: expires });
     }
 
     fn invite_lifetime(&self) -> Duration {
@@ -705,7 +720,7 @@ pub struct HostRoom {
 
 impl HostRoom {
     pub fn start(rt: &Handle, mut settings: HostSettings, on_event: EventSink<HostEvent>) -> Result<Self, HostError> {
-        let saved = settings.saved.take().filter(|_| !settings.internet).and_then(Arc::into_inner);
+        let saved = settings.saved.take().filter(|_| !settings.internet).map(Arc::unwrap_or_clone);
         let fixed = saved.is_some();
         let (identity, secret) = match saved {
             Some(SavedRoom { identity, secret }) => (identity, secret),
@@ -751,7 +766,7 @@ impl HostRoom {
             identity,
             local_addr,
             state: Mutex::new(HostState {
-                secrets: Vec::new(),
+                secrets: BTreeMap::new(),
                 invite: String::new(),
                 invite_expires_unix: expires,
                 next_id: HOST_ID + 1,
@@ -777,7 +792,7 @@ impl HostRoom {
             }),
             keyframe_wanted: [AtomicBool::new(false), AtomicBool::new(false)],
             on_event,
-            endpoint: endpoint.clone(),
+            endpoint: Mutex::new(Some(endpoint.clone())),
             public: Mutex::new(public.endpoints.clone()),
             stop_router_renewal: Notify::new(),
             public_inflight: AtomicUsize::new(0),
@@ -786,7 +801,7 @@ impl HostRoom {
         {
             let mut st = shared.lock();
             st.invite = shared.make_invite(&st.addrs, &secret);
-            st.secrets.push(secret);
+            st.secrets.insert(0, secret);
         }
         tracing::info!(addr = %local_addr, room = ?room_id, internet, "room listening");
 
@@ -823,7 +838,7 @@ impl HostRoom {
         if st.invite_expires_unix != u64::MAX {
             return None;
         }
-        st.secrets.last().map(|s| SavedRoom::encode(&self.shared.identity, s))
+        st.secrets.last_key_value().map(|(_, s)| SavedRoom::encode(&self.shared.identity, s))
     }
 
     /// The room also accepts joins from the internet.
@@ -891,20 +906,35 @@ impl HostRoom {
         (st.invite.clone(), st.invite_expires_unix)
     }
 
+    /// Snapshot for copying/sending: renew an expired temporary invite only
+    /// when someone actually needs it. Never serve credentials for a closed
+    /// or locked room, and serialize refresh with single-use admissions.
+    pub fn invite_for_share(&self) -> Result<(String, u64), HostError> {
+        let mut st = self.shared.lock();
+        if st.closed || st.admissions_locked {
+            return Err(HostError::NotAccepting);
+        }
+        if unix_now() >= st.invite_expires_unix {
+            let secret = RoomSecret::generate().map_err(|_| HostError::Credentials)?;
+            self.shared.rotate_invite(&mut st, secret);
+        }
+        Ok((st.invite.clone(), st.invite_expires_unix))
+    }
+
     /// Revokes the current invite for new joins and issues a new one.
-    /// Connected viewers are unaffected.
-    pub fn regenerate_invite(&self) -> Result<(), HostError> {
+    /// Connected or resumable viewers are unaffected.
+    pub fn regenerate_invite(&self, persist_fixed: impl FnOnce(Vec<u8>) -> bool) -> Result<(), HostError> {
         let secret = RoomSecret::generate().map_err(|_| HostError::Credentials)?;
-        let expires = if self.fixed() { u64::MAX } else { unix_now() + self.shared.invite_lifetime().as_secs() };
-        let invite = {
-            let mut st = self.shared.lock();
-            let invite = self.shared.make_invite(&st.addrs, &secret);
-            st.secrets.push(secret);
-            st.invite = invite.clone();
-            st.invite_expires_unix = expires;
-            invite
-        };
-        (self.shared.on_event)(HostEvent::InviteChanged { invite, expires_unix: expires });
+        let mut st = self.shared.lock();
+        if st.closed {
+            return Err(HostError::NotAccepting);
+        }
+        // Persist before revoking the old credential. If disk/DPAPI fails,
+        // restarting must not silently revive a credential revoked in memory.
+        if st.invite_expires_unix == u64::MAX && !persist_fixed(SavedRoom::encode(&self.shared.identity, &secret)) {
+            return Err(HostError::Credentials);
+        }
+        self.shared.rotate_invite(&mut st, secret);
         Ok(())
     }
 
@@ -1038,7 +1068,11 @@ impl HostRoom {
             }
             st.closed = true;
             st.secrets.clear();
+            st.invite.clear();
+            st.invite_expires_unix = 0;
             st.local = None;
+            st.departed.clear();
+            st.streams.clear();
             // Unanswered join requests end with the room.
             st.pending.clear();
             self.shared.stop_router_renewal.notify_one();
@@ -1050,10 +1084,15 @@ impl HostRoom {
         for (control, _) in &viewers {
             let _ = control.try_send(farewell.clone());
         }
-        let mut endpoints = vec![self.shared.endpoint.clone()];
+        // Drop the endpoint out of Shared immediately. Background router
+        // discovery/renewal can outlive the room and must not retain its port.
+        let mut endpoints: Vec<_> =
+            self.shared.endpoint.lock().unwrap_or_else(|p| p.into_inner()).take().into_iter().collect();
         endpoints.extend(self.shared.public.lock().unwrap_or_else(|p| p.into_inner()).drain(..));
         self.rt.spawn(async move {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            if !viewers.is_empty() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
             for (_, conn) in viewers {
                 conn.close(CloseCode::RoomClosed.varint(), b"room closed");
             }
@@ -1273,7 +1312,7 @@ fn publish_access(
     // The PC's own public addresses (no IPv4 mapping needed) are already listed.
     let ipv4 = st.addrs.iter().skip(1).any(|a| a.is_ipv4());
     let ipv6 = st.addrs.iter().any(|a| a.is_ipv6());
-    if let Some(secret) = st.secrets.last() {
+    if let Some((_, secret)) = st.secrets.last_key_value() {
         let invite = shared.make_invite(&st.addrs, secret);
         if invite != st.invite {
             st.invite = invite;
@@ -1380,7 +1419,7 @@ async fn approve(
     let (tx, rx) = oneshot::channel();
     let req = {
         let mut st = shared.lock();
-        (st.pending.len() < MAX_PENDING).then(|| {
+        (!st.closed && st.pending.len() < MAX_PENDING).then(|| {
             let req = st.next_req;
             st.next_req += 1;
             st.pending.insert(req, tx);
@@ -1406,8 +1445,10 @@ async fn approve(
     }
     if !accepted {
         tracing::info!(req, "join request declined");
-        shared.lock().limiter.record_failure(admission_key(ip), Instant::now());
-        if conn.close_reason().is_none() {
+        // Cancelling a join or closing a room is not a failed credential.
+        // Do not punish a user who backs out and immediately tries again.
+        if conn.close_reason().is_none() && !shared.lock().closed {
+            shared.lock().limiter.record_failure(admission_key(ip), Instant::now());
             reject(conn, send, RejectReason::Denied).await;
         }
     }
@@ -1520,10 +1561,17 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
     let can_present = shared.lock().allow_presenting;
     let welcome = HostMessage::Welcome { participant_id: id, session_token: admitted.token.0, can_present };
     if write_message(&mut send, &welcome).await.is_err() {
+        conn.close(CloseCode::Normal.varint(), b"join cancelled");
+        remove_connection(&shared, id, &conn, false, admitted.resumed);
         return;
     }
     {
         let mut st = shared.lock();
+        // The room may have closed, or this connection may have been replaced
+        // while Welcome was being written.
+        if st.closed || !st.viewers.get(&id).is_some_and(|v| v.conn.stable_id() == conn.stable_id()) {
+            return;
+        }
         // Codec capability first: a presenter joining picks its codec from it.
         shared.update_codecs(&mut st);
         let _ = admitted.control_tx_clone.try_send(HostMessage::RoomCodecs { codecs: st.room_codecs });
@@ -1555,7 +1603,12 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
     tokio::spawn(uplink_audio(shared.clone(), id, conn.clone()));
     control_reader(shared.clone(), id, conn.clone(), recv).await;
 
-    // Connection ended: remove unless it was already replaced by a resume or removed.
+    remove_connection(&shared, id, &conn, true, true);
+}
+
+/// Release a reserved slot on every exit, even if Welcome never arrived.
+/// Stable connection IDs ensure an old connection cannot evict a resumed one.
+fn remove_connection(shared: &Shared, id: u32, conn: &quinn::Connection, announced: bool, resumable: bool) {
     let mut st = shared.lock();
     let still_ours = st.viewers.get(&id).is_some_and(|v| v.conn.stable_id() == conn.stable_id());
     if still_ours && let Some(v) = st.viewers.remove(&id) {
@@ -1567,7 +1620,7 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
             }
             _ => LeaveReason::ConnectionLost,
         };
-        if reason == LeaveReason::ConnectionLost {
+        if resumable && (!announced || reason == LeaveReason::ConnectionLost) {
             st.departed.insert(v.token.0, Departed { id, secret_epoch: v.secret_epoch, at: Instant::now() });
         }
         shared.end_stream(&mut st, id);
@@ -1577,7 +1630,9 @@ async fn admit(shared: Arc<Shared>, incoming: quinn::Incoming, public: bool) {
         shared.update_codecs(&mut st);
         drop(st);
         tracing::info!(id, ?reason, "viewer left");
-        (shared.on_event)(HostEvent::Left { id, name: v.name.to_string(), reason });
+        if announced {
+            (shared.on_event)(HostEvent::Left { id, name: v.name.to_string(), reason });
+        }
     }
 }
 
@@ -1593,8 +1648,23 @@ struct Admitted {
     dropped: Arc<AtomicUsize>,
 }
 
-/// Checks the credentials and whether this is someone coming back.
-/// Returns the secret epoch and the id being resumed, if any.
+/// Keep only the current key and keys needed to resume live/recent peers.
+fn prune_secrets(st: &mut HostState) {
+    st.departed.retain(|_, d| d.at.elapsed() < RESUME_WINDOW);
+    if st.secrets.len() <= 1 {
+        return;
+    }
+    let Some((&current, _)) = st.secrets.last_key_value() else { return };
+    let (viewers, departed) = (&st.viewers, &st.departed);
+    st.secrets.retain(|epoch, _| {
+        *epoch == current
+            || viewers.values().any(|v| v.secret_epoch == *epoch)
+            || departed.values().any(|d| d.secret_epoch == *epoch)
+    });
+}
+
+/// Validates the current invite or the exact key associated with a resume
+/// token. There is no linear scan of all previously generated invitations.
 fn validate(
     st: &mut HostState,
     exporter: &[u8],
@@ -1604,40 +1674,37 @@ fn validate(
     if st.closed {
         return Err(RejectReason::BadCredentials);
     }
-    let epoch =
-        st.secrets.iter().position(|s| verify_auth_tag(s, exporter, auth)).ok_or(RejectReason::BadCredentials)?;
-    let current_epoch = st.secrets.len() - 1;
-
-    if let Some(t) = resume
-        && st.removed_tokens.contains(&t)
+    let (&current_epoch, current) = st.secrets.last_key_value().ok_or(RejectReason::BadCredentials)?;
+    st.departed.retain(|_, d| d.at.elapsed() < RESUME_WINDOW);
+    let resumed = resume.and_then(|t| {
+        st.viewers
+            .iter()
+            .find(|(_, v)| v.token.0 == t)
+            .map(|(id, v)| (*id, v.secret_epoch))
+            .or_else(|| st.departed.get(&t).map(|d| (d.id, d.secret_epoch)))
+    });
+    if let Some((id, epoch)) = resumed
+        && st.secrets.get(&epoch).is_some_and(|s| verify_auth_tag(s, exporter, auth))
     {
+        if resume.is_some_and(|t| st.removed_tokens.contains(&t)) {
+            return Err(RejectReason::Removed);
+        }
+        // A valid resumption is unaffected by expiry, rotation or room lock.
+        return Ok((epoch, Some(id)));
+    }
+    if !verify_auth_tag(current, exporter, auth) {
+        return Err(RejectReason::BadCredentials);
+    }
+    if resume.is_some_and(|t| st.removed_tokens.contains(&t)) {
         return Err(RejectReason::Removed);
     }
-
-    // Resume: same token, matching secret epoch. Allowed even after the
-    // invite expired or was regenerated, so short outages never evict anyone.
-    st.departed.retain(|_, d| d.at.elapsed() < RESUME_WINDOW);
-    let resumed_id = resume.and_then(|t| {
-        if let Some((id, v)) = st.viewers.iter().find(|(_, v)| v.token.0 == t) {
-            return (v.secret_epoch == epoch).then_some(*id);
-        }
-        st.departed.get(&t).filter(|d| d.secret_epoch == epoch).map(|d| d.id)
-    });
-
-    if resumed_id.is_none() {
-        if st.admissions_locked {
-            // Existing protocol rejection is understood by older viewers.
-            return Err(RejectReason::Denied);
-        }
-        if epoch != current_epoch {
-            return Err(RejectReason::BadCredentials);
-        }
-        if unix_now() >= st.invite_expires_unix {
-            return Err(RejectReason::Expired);
-        }
+    if st.admissions_locked {
+        return Err(RejectReason::Denied);
     }
-
-    Ok((epoch, resumed_id))
+    if unix_now() >= st.invite_expires_unix {
+        return Err(RejectReason::Expired);
+    }
+    Ok((current_epoch, None))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1721,12 +1788,7 @@ fn decide(
         },
     );
     if let Some(secret) = next_secret {
-        let expires = unix_now() + shared.invite_lifetime().as_secs();
-        let invite = shared.make_invite(&st.addrs, &secret);
-        st.secrets.push(secret);
-        st.invite = invite.clone();
-        st.invite_expires_unix = expires;
-        (shared.on_event)(HostEvent::InviteChanged { invite, expires_unix: expires });
+        shared.rotate_invite(st, secret);
     }
     Ok(Admitted { id, token, resumed, control_rx, control_tx_clone: control_tx, video_rx, link, flow, dropped })
 }
@@ -1743,9 +1805,13 @@ async fn control_writer(mut send: quinn::SendStream, mut rx: mpsc::Receiver<Host
 
 async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, mut recv: quinn::RecvStream) {
     loop {
-        match read_message::<ClientMessage>(&mut recv).await {
+        let message = read_message::<ClientMessage>(&mut recv).await;
+        let mut st = shared.lock();
+        if st.closed || !st.viewers.get(&id).is_some_and(|v| v.conn.stable_id() == conn.stable_id()) {
+            break;
+        }
+        match message {
             Ok(ClientMessage::RequestKeyframe { stream }) => {
-                let mut st = shared.lock();
                 let lite_only = st.streams.get(&stream).is_some_and(|e| e.lite_only);
                 let Some(v) = st.viewers.get_mut(&id) else { continue };
                 let Some(sub) = v.subs.get(&stream).copied() else { continue };
@@ -1754,12 +1820,11 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
                 shared.request_keyframe(&mut st, stream, tier);
             }
             Ok(ClientMessage::Report(r)) => {
-                if let Some(v) = shared.lock().viewers.get_mut(&id) {
+                if let Some(v) = st.viewers.get_mut(&id) {
                     v.report = Some(r);
                 }
             }
             Ok(ClientMessage::Subscribe(list)) => {
-                let mut st = shared.lock();
                 let subs = sanitize_subscriptions(&st, id, list);
                 let mut asks = Vec::new();
                 if let Some(v) = st.viewers.get_mut(&id) {
@@ -1784,7 +1849,6 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
                     conn.close(CloseCode::ProtocolError.varint(), b"");
                     break;
                 }
-                let mut st = shared.lock();
                 let allowed = st.allow_presenting;
                 let full = !st.streams.contains_key(&id) && st.streams.len() >= MAX_STREAMS;
                 let Some(v) = st.viewers.get_mut(&id) else { continue };
@@ -1798,7 +1862,6 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
                 shared.announce_stream(&mut st, id, info);
             }
             Ok(ClientMessage::Present(None)) => {
-                let mut st = shared.lock();
                 if let Some(v) = st.viewers.get_mut(&id) {
                     v.presenting = false;
                 }
@@ -1806,7 +1869,6 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
                 shared.update_all_demands(&mut st);
             }
             Ok(ClientMessage::UploadLimited(limited)) => {
-                let mut st = shared.lock();
                 let Some(e) = st.streams.get_mut(&id) else { continue };
                 if e.lite_only == limited {
                     continue;
@@ -1841,11 +1903,9 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
                 break;
             }
             Ok(ClientMessage::AllowPointing(allowed)) => {
-                let mut st = shared.lock();
                 shared.set_pointing(&mut st, id, allowed);
             }
             Ok(ClientMessage::Point { stream, x, y }) => {
-                let mut st = shared.lock();
                 let Some(v) = st.viewers.get_mut(&id) else { continue };
                 if v.point_at.is_some_and(|t| t.elapsed() < POINT_INTERVAL) {
                     continue;
@@ -1854,7 +1914,6 @@ async fn control_reader(shared: Arc<Shared>, id: u32, conn: quinn::Connection, m
                 shared.point(&st, stream, id, x, y);
             }
             Ok(ClientMessage::ContactPresence(raw)) => {
-                let mut st = shared.lock();
                 let scope = st.contact_scope;
                 let host_contact = st.host_contact;
                 let Some(v) = st.viewers.get(&id) else { continue };
@@ -1935,9 +1994,8 @@ async fn uplink_video(shared: Arc<Shared>, id: u32, conn: quinn::Connection) {
     }));
     let mut order = [Reorder::new(), Reorder::new()];
     let mut steps = Vec::new();
-    let mut tick = tokio::time::interval(UPLOAD_REORDER_TICK);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        let deadline = order.iter().filter_map(Reorder::deadline).min();
         tokio::select! {
             m = rx.recv() => {
                 let Some(m) = m else { break };
@@ -1956,9 +2014,17 @@ async fn uplink_video(shared: Arc<Shared>, id: u32, conn: quinn::Connection) {
                 }
             }
             _ = conn.closed() => break,
-            _ = tick.tick() => {
+            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.unwrap_or_else(Instant::now))), if deadline.is_some() => {
+                let now = Instant::now();
                 for t in [Tier::Main, Tier::Lite] {
-                    order[t.index()].tick(Instant::now(), &mut steps);
+                    let r = &mut order[t.index()];
+                    if r.epoch().is_some_and(|e| !current_upload(&shared, id, &conn, e)) {
+                        // A stopped presentation must not retain a gap and
+                        // keep asking for keyframes after its epoch ended.
+                        *r = Reorder::new();
+                        continue;
+                    }
+                    r.tick(now, &mut steps);
                     flush_uplink(&shared, id, &conn, t, &mut steps);
                 }
             }
@@ -2018,6 +2084,7 @@ async fn stats_loop(shared: Arc<Shared>) {
         if st.closed {
             return;
         }
+        prune_secrets(&mut st);
         let now = Instant::now();
         let mut stats = Vec::with_capacity(st.viewers.len());
         let mut asks: Vec<(u32, Tier)> = Vec::new();
@@ -2089,5 +2156,193 @@ async fn stats_loop(shared: Arc<Shared>) {
         shared.update_all_demands(&mut st);
         drop(st);
         (shared.on_event)(HostEvent::Stats(stats));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orbit_security::auth_tag;
+
+    fn settings() -> HostSettings {
+        HostSettings {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            host_name: DisplayName::parse("Host").unwrap(),
+            max_viewers: 4,
+            invite_lifetime: Duration::from_secs(60),
+            idle_timeout: Duration::from_secs(10),
+            allow_presenting: true,
+            codecs: CodecSet::NONE,
+            internet: false,
+            saved: None,
+            approve_all: false,
+        }
+    }
+
+    fn start(settings: HostSettings) -> HostRoom {
+        HostRoom::start(&Handle::current(), settings, Arc::new(|_| {})).unwrap()
+    }
+
+    // A new invite must not accept an old code, but the people already in
+    // the room must still be able to resume using their own session tokens.
+    #[tokio::test]
+    async fn rotation_keeps_only_resumable_secrets() {
+        let room = start(settings());
+        let old = Invite::decode(&room.invite().0).unwrap();
+        let exporter = [7u8; AUTH_TAG_LEN];
+        let old_auth = auth_tag(&old.secret, &exporter);
+        let token = [9u8; 16];
+        {
+            let mut st = room.shared.lock();
+            assert_eq!(validate(&mut st, &exporter, &old_auth, None), Ok((0, None)));
+            st.departed.insert(token, Departed { id: 2, secret_epoch: 0, at: Instant::now() });
+        }
+        room.regenerate_invite(|_| unreachable!("temporary room")).unwrap();
+        let new = Invite::decode(&room.invite().0).unwrap();
+        let new_auth = auth_tag(&new.secret, &exporter);
+        {
+            let mut st = room.shared.lock();
+            assert_eq!(validate(&mut st, &exporter, &old_auth, None), Err(RejectReason::BadCredentials));
+            assert_eq!(validate(&mut st, &exporter, &new_auth, None), Ok((1, None)));
+            st.admissions_locked = true;
+            assert_eq!(validate(&mut st, &exporter, &old_auth, Some(token)), Ok((0, Some(2))));
+            assert_eq!(validate(&mut st, &exporter, &new_auth, None), Err(RejectReason::Denied));
+            st.departed.clear();
+            prune_secrets(&mut st);
+            assert_eq!(st.secrets.len(), 1);
+            assert_eq!(validate(&mut st, &exporter, &old_auth, Some(token)), Err(RejectReason::BadCredentials));
+        }
+    }
+
+    #[tokio::test]
+    async fn copying_expired_invite_renews_once_and_close_invalidates_it() {
+        let room = start(settings());
+        let previous = room.invite().0;
+        room.shared.lock().invite_expires_unix = 0;
+        let fresh = room.invite_for_share().unwrap();
+        assert_ne!(fresh.0, previous);
+        assert!(fresh.1 > unix_now());
+        assert_eq!(room.invite_for_share().unwrap(), fresh);
+        room.set_admissions_locked(true);
+        assert!(matches!(room.invite_for_share(), Err(HostError::NotAccepting)));
+        room.close();
+        assert!(matches!(room.invite_for_share(), Err(HostError::NotAccepting)));
+        assert!(room.shared.lock().secrets.is_empty());
+    }
+
+    #[tokio::test]
+    async fn cloned_fixed_credentials_survive_and_rotation_is_transactional() {
+        let saved = Arc::new(SavedRoom::generate().unwrap());
+        let mut config = settings();
+        config.saved = Some(saved.clone());
+        let first = start(config.clone());
+        let other = start(config);
+        assert!(first.fixed() && other.fixed());
+        let old = Invite::decode(&first.invite().0).unwrap();
+        let repeated = Invite::decode(&other.invite().0).unwrap();
+        assert_eq!(old.pin, repeated.pin);
+        let exporter = [8u8; AUTH_TAG_LEN];
+        assert_eq!(auth_tag(&old.secret, &exporter), auth_tag(&repeated.secret, &exporter));
+        let before = first.invite();
+        assert!(
+            first
+                .regenerate_invite(|mut bytes| {
+                    bytes.fill(0);
+                    false
+                })
+                .is_err()
+        );
+        assert_eq!(first.invite(), before);
+        let mut persisted = None;
+        first
+            .regenerate_invite(|mut bytes| {
+                persisted = SavedRoom::from_bytes(&bytes);
+                bytes.fill(0);
+                persisted.is_some()
+            })
+            .unwrap();
+        let updated = Invite::decode(&first.invite().0).unwrap();
+        let persisted = persisted.unwrap();
+        assert_eq!(updated.pin, persisted.identity.pin());
+        assert_eq!(auth_tag(&updated.secret, &exporter), auth_tag(&persisted.secret, &exporter));
+        assert_ne!(first.invite().0, before.0);
+    }
+
+    #[tokio::test]
+    async fn a_closed_room_releases_its_port_even_with_a_retained_media_handle() {
+        let old = start(settings());
+        let mut next = settings();
+        next.bind = old.local_addr();
+        let previous_invite = old.invite().0;
+        let retained = old.media();
+        old.close();
+        drop(old);
+        let reopened = timeout(Duration::from_secs(4), async {
+            loop {
+                match HostRoom::start(&Handle::current(), next.clone(), Arc::new(|_| {})) {
+                    Ok(room) => break room,
+                    Err(HostError::Endpoint(orbit_network::EndpointError::Bind(e)))
+                        if e.kind() == std::io::ErrorKind::AddrInUse =>
+                    {
+                        tokio::time::sleep(Duration::from_millis(40)).await;
+                    }
+                    Err(e) => panic!("unexpected room start failure: {e}"),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(reopened.local_addr(), next.bind);
+        assert_ne!(reopened.invite().0, previous_invite);
+        drop(retained);
+    }
+
+    #[tokio::test]
+    async fn cancelling_pending_approval_releases_room_slot() {
+        use crate::viewer::{EndReason, ViewerEvent, ViewerSession, ViewerSettings};
+        let mut config = settings();
+        config.approve_all = true;
+        let room = start(config);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let viewer = ViewerSession::start(
+            &Handle::current(),
+            ViewerSettings {
+                invite: Invite::decode(&room.invite().0).unwrap(),
+                name: DisplayName::parse("Viewer").unwrap(),
+                connect_timeout: Duration::from_secs(3),
+                idle_timeout: Duration::from_secs(10),
+                codecs: CodecSet::NONE,
+            },
+            MediaRouter::new(),
+            Arc::new(move |e| {
+                let _ = tx.send(e);
+            }),
+        );
+        timeout(Duration::from_secs(8), async {
+            loop {
+                match rx.recv().await.unwrap() {
+                    ViewerEvent::Waiting => break,
+                    ViewerEvent::Ended(reason) => panic!("unexpected join end: {reason:?}"),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        viewer.leave();
+        timeout(Duration::from_secs(3), async {
+            loop {
+                if let ViewerEvent::Ended(reason) = rx.recv().await.unwrap() {
+                    assert_eq!(reason, EndReason::Left);
+                    break;
+                }
+            }
+            while !room.shared.lock().pending.is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(room.viewer_count(), 0);
     }
 }

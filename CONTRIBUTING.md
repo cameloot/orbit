@@ -29,7 +29,7 @@ cargo build -p orbit-desktop
 cargo clippy --workspace --all-targets
 ```
 
-The project has no automated test suite on purpose. What counts is how the change behaves on real machines, so tell us how you tried it (see below). Testing with two PCs on a private network is ideal for anything that touches video, audio or the network; [docs/BUILD.md](docs/BUILD.md) has a checklist.
+Run the workspace tests (`cargo test --workspace --locked`) before submitting. Automated tests cover configuration, protocol and other platform-independent logic, but real-machine behavior also matters, so tell us how you tried it (see below). Testing with two PCs on a private network is ideal for anything that touches video, audio or the network; [docs/BUILD.md](docs/BUILD.md) has a checklist.
 
 ## Code guidelines
 

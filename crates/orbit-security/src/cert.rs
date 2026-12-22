@@ -71,6 +71,7 @@ impl fmt::Debug for Fingerprint {
 }
 
 /// Ephemeral host certificate (ECDSA P-256), one per room.
+#[derive(Clone)]
 pub struct HostIdentity {
     pub cert: CertificateDer<'static>,
     key_pkcs8: Vec<u8>,
@@ -102,6 +103,7 @@ impl HostIdentity {
 /// A room kept between sessions ("sala fixa"): its certificate, key and
 /// secret, so the invite stays the same. The bytes are secret: the app only
 /// stores them encrypted for the Windows user (DPAPI).
+#[derive(Clone)]
 pub struct SavedRoom {
     pub identity: HostIdentity,
     pub secret: crate::RoomSecret,
