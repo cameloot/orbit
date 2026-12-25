@@ -91,6 +91,12 @@ cuts every 3 s at most, raises every 10 s).
 2. **Decode:** Microsoft H.264 decoder MFT with a DXGI device manager (DXVA
    hardware decoding), low-latency mode. Software decode is not used silently:
    if DXVA is unavailable the viewer is told.
+   The decoder is never flushed: a repair keyframe resets it by itself, while
+   a flush makes it allocate a new set of surfaces, which AMD systems were seen
+   to accumulate. When the picture size changes or the decoder fails it is
+   released and created again, together with everything that references its
+   surfaces. A driver reset ends the playback so the screen is rebuilt on a
+   new device.
 3. **Convert:** NV12 (BT.709 limited) → RGBA at the on-screen size (capped at the
    stream size) with the video processor; display aperture (e.g. 1080 of 1088)
    respected.
@@ -108,7 +114,7 @@ cuts every 3 s at most, raises every 10 s).
 Every 5 s `orbit.log` records `video` (host: capture/encode fps, encode ms,
 kbps, drops, keyframes), `viewer link` (host: per-viewer RTT, loss, Mbps,
 drops, viewer fps), `playback` (viewer: decoded/presented fps, decode ms, late,
-pending, audio clock) and `network` (viewer: RTT, loss, Mbps, audio buffer).
+pending, audio clock, resyncs, decoders created) and `network` (viewer: RTT, loss, Mbps, audio buffer).
 
 ## UI renderer
 

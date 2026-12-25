@@ -70,6 +70,9 @@ pub enum PlaybackEvent {
 pub enum DecodeError {
     #[error("no video decoder available")]
     NoDecoder,
+    /// The stream changed shape: this decoder is finished, a new one takes over.
+    #[error("video format changed")]
+    FormatChanged,
     #[error("decoder error: {0}")]
     Api(String),
 }

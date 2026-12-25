@@ -190,10 +190,12 @@ impl H264Encoder {
         });
         let mut last_err = VideoError::NoEncoder;
         for c in candidates {
-            match Self::open(gpu, c, width, height, fps, rate, codec) {
+            match Self::open(gpu, &c, width, height, fps, rate, codec) {
                 Ok(e) => return Ok(e),
                 Err(e) => {
                     tracing::warn!(error = %e, "encoder candidate rejected");
+                    // SAFETY: plain COM call; the transform it created is gone.
+                    let _ = unsafe { c.activate.ShutdownObject() };
                     last_err = e;
                 }
             }
@@ -204,7 +206,7 @@ impl H264Encoder {
     #[allow(clippy::too_many_arguments)]
     fn open(
         gpu: &GpuDevice,
-        c: Candidate,
+        c: &Candidate,
         width: u32,
         height: u32,
         fps: u32,
@@ -316,7 +318,7 @@ impl H264Encoder {
                 events,
                 codec,
                 _manager: manager,
-                info: c.info,
+                info: c.info.clone(),
                 input_id,
                 output_id,
                 provides_samples,
@@ -510,6 +512,11 @@ impl Drop for H264Encoder {
             let _ = self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
             let _ = self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
             let _ = self.transform.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0);
+            // Asynchronous MFTs hold on to their event queue, session and
+            // surfaces until they are shut down explicitly.
+            if let Ok(s) = self.transform.cast::<IMFShutdown>() {
+                let _ = s.Shutdown();
+            }
         }
     }
 }

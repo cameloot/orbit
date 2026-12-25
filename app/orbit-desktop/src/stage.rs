@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_PLAYBACK_RETRIES: u8 = 2;
+const RETRIES_FORGOTTEN: Duration = Duration::from_secs(60);
 static WATCH_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 use orbit_audio::{AudioPlayback, PlaybackAudioStats};
@@ -866,9 +867,9 @@ impl Stage {
             let p = &w.stats;
             tracing::info!(
                 stream,
-                decoded_fps = p.decoded_fps,
-                presented_fps = p.presented_fps,
-                decode_ms = p.decode_ms,
+                decoded_fps = %format_args!("{:.1}", p.decoded_fps),
+                presented_fps = %format_args!("{:.1}", p.presented_fps),
+                decode_ms = %format_args!("{:.2}", p.decode_ms),
                 late = p.late_frames,
                 w = p.width,
                 h = p.height,
@@ -971,6 +972,10 @@ pub fn tick_health(app: &mut App) {
     for (&stream, w) in &mut stage.watched {
         if w.terminal || (visible.is_some() && visible != Some(stream as i32)) {
             continue;
+        }
+        // Played well for a while: an old failure no longer counts.
+        if w.retries > 0 && w.received_frame && !w.failed && w.started.elapsed() >= RETRIES_FORGOTTEN {
+            w.retries = 0;
         }
         if !w.received_frame && !w.requested_key && w.started.elapsed() >= Duration::from_secs(3) {
             (stage.keyframe)(stream);

@@ -76,6 +76,8 @@ pub struct H264Decoder {
     transform: IMFTransform,
     _manager: IMFDXGIDeviceManager,
     size: (u32, u32),
+    /// A picture came out: the output format is settled.
+    started: bool,
 }
 
 // SAFETY: used from a single playback thread.
@@ -132,7 +134,7 @@ impl H264Decoder {
             input.SetGUID(&MF_MT_SUBTYPE, &subtype)?;
             input.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             transform.SetInputType(0, &input, 0)?;
-            let mut d = Self { transform, _manager: manager, size: (0, 0) };
+            let mut d = Self { transform, _manager: manager, size: (0, 0), started: false };
             d.select_output()?;
             d.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             d.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
@@ -174,6 +176,9 @@ impl H264Decoder {
     }
 
     /// Feeds one access unit; appends any pictures that became available.
+    /// After `FormatChanged` the caller drops this decoder and feeds the same
+    /// unit to a new one. Renegotiating in place allocates another set of
+    /// surfaces, and some drivers keep the old set until the decoder is gone.
     pub fn decode(&mut self, data: &[u8], pts_100ns: i64, out: &mut Vec<DecodedFrame>) -> Result<(), DecodeError> {
         // SAFETY: the memory buffer is locked only while copying `data` into it.
         let sample = unsafe {
@@ -223,12 +228,16 @@ impl H264Decoder {
                 Ok(()) => {}
                 Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(()),
                 Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
+                    if self.started {
+                        return Err(DecodeError::FormatChanged);
+                    }
                     self.select_output()?;
                     continue;
                 }
                 Err(e) => return Err(e.into()),
             }
             let Some(sample) = sample else { continue };
+            self.started = true;
             // SAFETY: decoder output samples hold one DXGI buffer.
             unsafe {
                 let buffer = sample.GetBufferByIndex(0)?;
@@ -247,14 +256,6 @@ impl H264Decoder {
                     _sample: sample,
                 });
             }
-        }
-    }
-
-    /// Discards decoder state (e.g. on a new stream epoch).
-    pub fn flush(&mut self) {
-        // SAFETY: plain COM call.
-        unsafe {
-            let _ = self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
         }
     }
 }

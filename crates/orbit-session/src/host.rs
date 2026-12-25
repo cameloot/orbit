@@ -137,6 +137,7 @@ pub struct ViewerStat {
     pub rtt_ms: u32,
     pub loss_pct: f32,
     pub send_mbps: f32,
+    pub recv_mbps: f32,
     /// Frames dropped for this viewer during the last interval (congestion).
     pub dropped_frames: u64,
     pub report: Option<ViewerReport>,
@@ -275,6 +276,7 @@ struct Viewer {
     dropped_total: Arc<AtomicUsize>,
     report: Option<ViewerReport>,
     last_tx_bytes: u64,
+    last_rx_bytes: u64,
     last_lost: u64,
     last_sent: u64,
     last_dropped: usize,
@@ -1782,6 +1784,7 @@ fn decide(
             dropped_total: dropped.clone(),
             report: None,
             last_tx_bytes: stats.udp_tx.bytes,
+            last_rx_bytes: stats.udp_rx.bytes,
             last_lost: stats.path.lost_packets,
             last_sent: stats.path.sent_packets,
             last_dropped: 0,
@@ -2094,6 +2097,7 @@ async fn stats_loop(shared: Arc<Shared>) {
         for (id, v) in st.viewers.iter_mut() {
             let s = v.conn.stats();
             let tx = s.udp_tx.bytes - v.last_tx_bytes.min(s.udp_tx.bytes);
+            let rx = s.udp_rx.bytes.saturating_sub(v.last_rx_bytes);
             let sent = s.path.sent_packets.saturating_sub(v.last_sent);
             let lost = s.path.lost_packets.saturating_sub(v.last_lost);
             let dropped = v.dropped_total.load(Ordering::Relaxed);
@@ -2136,6 +2140,7 @@ async fn stats_loop(shared: Arc<Shared>) {
                 rtt_ms: v.conn.rtt().as_millis() as u32,
                 loss_pct: if sent > 0 { lost as f32 * 100.0 / sent as f32 } else { 0.0 },
                 send_mbps: tx as f32 * 8.0 / 1_000_000.0,
+                recv_mbps: rx as f32 * 8.0 / 1_000_000.0,
                 dropped_frames: (dropped - v.last_dropped.min(dropped)) as u64,
                 report: v.report,
                 lite: v.lite,
@@ -2146,6 +2151,7 @@ async fn stats_loop(shared: Arc<Shared>) {
                 watching: v.subs.len(),
             });
             v.last_tx_bytes = s.udp_tx.bytes;
+            v.last_rx_bytes = s.udp_rx.bytes;
             v.last_sent = s.path.sent_packets;
             v.last_lost = s.path.lost_packets;
             v.last_dropped = dropped;

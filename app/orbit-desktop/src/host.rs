@@ -507,7 +507,7 @@ pub fn dev_link(app: &mut App) -> Option<crate::devmode::Link> {
         people: h.room.viewer_count() as u32,
         rtt_ms: h.viewer_stats.iter().map(|s| s.rtt_ms).max().unwrap_or(0),
         loss_pct: h.viewer_stats.iter().map(|s| s.loss_pct).fold(0.0, f32::max),
-        down_mbps: 0.0,
+        down_mbps: h.viewer_stats.iter().map(|s| s.recv_mbps).sum(),
         up_mbps: h.viewer_stats.iter().map(|s| s.send_mbps).sum(),
     })
 }
@@ -523,8 +523,9 @@ pub fn tick(app: &mut App) {
             tracing::info!(
                 viewer = s.id,
                 rtt_ms = s.rtt_ms,
-                loss_pct = s.loss_pct,
-                send_mbps = s.send_mbps,
+                loss_pct = %format_args!("{:.1}", s.loss_pct),
+                send_mbps = %format_args!("{:.2}", s.send_mbps),
+                recv_mbps = %format_args!("{:.2}", s.recv_mbps),
                 dropped = s.dropped_frames,
                 fps = s.report.map_or(0.0, |r| f32::from(r.fps_x10) / 10.0),
                 late = s.report.map_or(0, |r| r.dropped_frames),

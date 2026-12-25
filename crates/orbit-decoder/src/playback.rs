@@ -13,16 +13,19 @@ use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_LITE, MFShutd
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
 use crate::decoder::{DecodedFrame, H264Decoder};
-use crate::{PlaybackEvent, PlaybackStats, ViewportSize};
+use crate::{DecodeError, PlaybackEvent, PlaybackStats, ViewportSize};
 
 /// Receives `(width, height, fill)`. The implementation provides a buffer of
 /// `width * height * 4` bytes and calls `fill` to write RGBA8 pixels into it.
 pub type Present = Box<dyn FnMut(u32, u32, &mut dyn FnMut(&mut [u8]) -> bool) + Send>;
 pub type Events = Arc<dyn Fn(PlaybackEvent) + Send + Sync>;
 
-/// Decoded pictures held ahead of presentation (decoder surfaces are scarce).
 /// Late frames this soon after the first picture are start-up noise.
 const STARTUP_GRACE: Duration = Duration::from_secs(3);
+/// Decode errors in a row, without a picture in between, that count as a
+/// dead decoder (the screen is then rebuilt with a bounded retry).
+const MAX_DECODE_ERRORS: u32 = 5;
+/// Decoded pictures held ahead of presentation (decoder surfaces are scarce).
 const MAX_DECODED: usize = 3;
 /// Compressed frames are decoded this long before they are due.
 const DECODE_AHEAD_US: i64 = 40_000;
@@ -112,6 +115,9 @@ impl VideoPlayback {
                 events: events.clone(),
                 epoch: None,
                 codec,
+                errors: 0,
+                resyncs: 0,
+                decoders: 0,
             };
             p.run(&frames, &s);
             drop(p);
@@ -170,6 +176,12 @@ struct Player {
     events: Events,
     epoch: Option<u32>,
     codec: orbit_core::VideoCodec,
+    /// Decode errors since the last picture.
+    errors: u32,
+    /// Resynchronizations and decoders created so far (logged: memory that
+    /// grows along with either one points at the driver).
+    resyncs: u32,
+    decoders: u32,
 }
 
 impl Player {
@@ -227,22 +239,36 @@ impl Player {
                     return;
                 }
                 let t0 = Instant::now();
-                let r = self.decoder.as_mut().expect("created above").decode(
-                    &f.data,
-                    f.pts_us.saturating_mul(10),
-                    &mut decoded,
-                );
+                let mut r = self.decode(&f, &mut decoded);
+                if matches!(r, Err(DecodeError::FormatChanged)) && f.keyframe {
+                    decoded.clear();
+                    self.release_decoder();
+                    if !self.ensure_decoder() {
+                        return;
+                    }
+                    r = self.decode(&f, &mut decoded);
+                }
                 stats.2 += t0.elapsed().as_secs_f32() * 1000.0;
                 if let Err(e) = r {
-                    tracing::debug!(error = %e, "decode error; requesting keyframe");
-                    self.discard_decode_queue();
                     decoded.clear();
+                    self.release_decoder();
+                    if self.gpu_lost() {
+                        return;
+                    }
+                    self.errors += 1;
+                    if self.errors >= MAX_DECODE_ERRORS {
+                        (self.events)(PlaybackEvent::Failed(e.to_string()));
+                        return;
+                    }
+                    tracing::warn!(error = %e, "decode error; requesting keyframe");
+                    self.skip_to_keyframe();
                     (self.request_keyframe)();
                     break;
                 }
                 stats.0 += decoded.len() as u32;
                 if let Some(last) = decoded.last() {
                     last_size = (last.width, last.height);
+                    self.errors = 0;
                 }
                 self.queue.extend(decoded.drain(..));
             }
@@ -282,6 +308,9 @@ impl Player {
 
             let el = stats_at.elapsed();
             if el >= Duration::from_secs(1) {
+                if self.gpu_lost() {
+                    return;
+                }
                 if self.clock.relax_extra() {
                     tracing::info!(extra_ms = self.clock.extra_ms(), "playout delay reduced");
                 }
@@ -298,12 +327,14 @@ impl Player {
                 if log_at.elapsed() >= Duration::from_secs(5) {
                     log_at = Instant::now();
                     tracing::info!(
-                        decoded_fps = st.decoded_fps,
-                        presented_fps = st.presented_fps,
-                        decode_ms = st.decode_ms,
+                        decoded_fps = %format_args!("{:.1}", st.decoded_fps),
+                        presented_fps = %format_args!("{:.1}", st.presented_fps),
+                        decode_ms = %format_args!("{:.2}", st.decode_ms),
                         late = st.late_frames,
                         pending = self.pending.len(),
                         audio_clock = self.clock.audio_active(),
+                        resyncs = self.resyncs,
+                        decoders = self.decoders,
                         "playback"
                     );
                 }
@@ -314,36 +345,61 @@ impl Player {
         }
     }
 
-    fn discard_decode_queue(&mut self) {
-        self.queue.clear();
+    fn decode(&mut self, f: &EncodedVideoFrame, out: &mut Vec<DecodedFrame>) -> Result<(), DecodeError> {
+        let decoder = self.decoder.as_mut().ok_or(DecodeError::NoDecoder)?;
+        decoder.decode(&f.data, f.pts_us.saturating_mul(10), out)
+    }
+
+    /// Drops the compressed backlog; decoding resumes on the next keyframe.
+    fn skip_to_keyframe(&mut self) {
         self.pending.clear();
         self.pending_bytes = 0;
         self.waiting_for_keyframe = true;
-        if let Some(d) = self.decoder.as_mut() {
-            d.flush();
+    }
+
+    /// Lets go of the decoder and of everything that keeps its surfaces
+    /// alive: pictures not shown yet and the converter's cached views.
+    fn release_decoder(&mut self) {
+        self.queue.clear();
+        self.converter = None;
+        if self.decoder.take().is_some() {
+            // D3D11 destroys released objects on the next flush.
+            self.gpu.flush();
         }
     }
 
+    /// After a driver reset nothing made on this device works again. Ending
+    /// here frees it (and all its memory) and has the screen rebuilt.
+    fn gpu_lost(&self) -> bool {
+        let lost = self.gpu.is_lost();
+        if lost {
+            (self.events)(PlaybackEvent::Failed("GPU device lost (driver reset)".into()));
+        }
+        lost
+    }
+
     fn accept(&mut self, f: EncodedVideoFrame) {
-        let new_epoch = self.epoch != Some(f.epoch);
-        if new_epoch || (f.keyframe && f.discontinuity) {
+        if self.epoch != Some(f.epoch) {
             self.epoch = Some(f.epoch);
-            self.discard_decode_queue();
-            // A repair keyframe in the same broadcast must stay synchronized
-            // with its existing audio clock.
-            if new_epoch {
-                self.clock.reset();
-                if !f.keyframe {
-                    (self.request_keyframe)();
-                }
+            self.skip_to_keyframe();
+            self.release_decoder();
+            self.clock.reset();
+            if !f.keyframe {
+                (self.request_keyframe)();
             }
+        } else if f.keyframe && f.discontinuity {
+            // A repair keyframe resets the decoder by itself. Frames received
+            // before the gap are intact and still play on time. Never flush
+            // the decoder here: it would allocate a new set of surfaces on
+            // every repair, tens of MB that some drivers never give back.
+            self.resyncs += 1;
         }
         if f.data.len() > MAX_PENDING_BYTES
             || self.pending.len() >= MAX_PENDING * 2
             || self.pending_bytes + f.data.len() > MAX_PENDING_BYTES
         {
             tracing::warn!(pending = self.pending.len(), bytes = self.pending_bytes, "video backlog; resynchronizing");
-            self.discard_decode_queue();
+            self.skip_to_keyframe();
             if !f.keyframe || f.data.len() > MAX_PENDING_BYTES {
                 (self.request_keyframe)();
                 return;
@@ -369,6 +425,7 @@ impl Player {
                     name: format!("{codec} DXVA · {}", self.gpu.adapter_name),
                 });
                 self.decoder = Some(d);
+                self.decoders += 1;
                 true
             }
             Err(e) => {

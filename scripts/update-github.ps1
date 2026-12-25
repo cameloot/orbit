@@ -22,15 +22,15 @@ function Get-OrbitVersion([string]$path) {
     return $match.Matches[0].Groups[1].Value
 }
 
-if ((Get-OrbitVersion $src) -ne '0.28.0') { throw 'Wrong source archive: expected version 0.28.0.' }
-if ((Get-OrbitVersion $root) -notin @('0.25.0', '0.26.0', '0.26.1', '0.27.0', '0.27.1', '0.27.2', '0.27.3', '0.27.4')) { throw 'Expected a 0.25.0 through 0.27.4 checkout; review and merge manually if the version differs.' }
+if ((Get-OrbitVersion $src) -ne '0.28.1') { throw 'Wrong source archive: expected version 0.28.1.' }
+if ((Get-OrbitVersion $root) -notin @('0.25.0', '0.26.0', '0.26.1', '0.27.0', '0.27.1', '0.27.2', '0.27.3', '0.27.4', '0.28.0')) { throw 'Expected a 0.25.0 through 0.28.0 checkout; review and merge manually if the version differs.' }
 $status = @(& git status --porcelain)
 if ($LASTEXITCODE -ne 0 -or $status.Count -gt 0) { throw 'Commit or stash all pending changes before importing.' }
-Write-Host 'Importing Orbit 0.28.0 (no history or local key changes)...'
+Write-Host 'Importing Orbit 0.28.1 (no history or local key changes)...'
 & robocopy $src $root /E /XD .git target dist .codex /XF update-key.txt NOVO_*.md ATUALIZACAO.md QOL_E_ESTABILIDADE.md /NFL /NDL /R:2 /W:1
 $copyResult = $LASTEXITCODE
 if ($copyResult -gt 7) { throw "Robocopy failed: $copyResult" }
-if ((Get-OrbitVersion $root) -ne '0.28.0') { throw 'Import did not update Cargo.toml.' }
+if ((Get-OrbitVersion $root) -ne '0.28.1') { throw 'Import did not update Cargo.toml.' }
 # Explicitly remove the retired files from the checkout. Never mirror-delete
 # arbitrary files or touch the encrypted local user-data directory.
 foreach ($retired in @('app/orbit-desktop/src/favorites.rs', 'scripts/apply-refinement.ps1', 'ATUALIZACAO.md', 'QOL_E_ESTABILIDADE.md', 'NOVO_0.25.0.md', 'NOVO_0.26.0.md', 'NOVO_0.26.1.md', 'NOVO_0.27.0.md', 'NOVO_0.27.1.md', 'NOVO_0.27.2.md', 'NOVO_0.27.3.md', 'NOVO_0.27.4.md')) {
